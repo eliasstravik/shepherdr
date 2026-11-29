@@ -9,7 +9,7 @@ import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { BODY_MAX, clip, lastReply, openCards, taskAlert, TITLE_MAX } from '../../shared/alerts.ts'
 import { deleteSection, moveSpace, newSection, PINNED, renameSection, sectionProblem, sortPlaces } from '../../shared/order.ts'
-import { asEmoji, doneNewestFirst, modeCard, NAME_MAX, nameProblem, slugify, STATUS_MAX, type Action, type ActivityAnswer, type ActivityAsk, type AddSpace, type Alert, type Artifact, type CardAsk, type Chat, type RestartInfo, type Question, type Folders, type Machine, type Place, type PortServer, type Section, type Snapshot, type Task, type TaskStatus, type UpdateCard, type WorktreeAsk } from '../../shared/types.ts'
+import { asEmoji, doneNewestFirst, modeCard, NAME_MAX, nameProblem, slugify, STATUS_MAX, type Action, type ActivityAnswer, type ActivityAsk, type AddSpace, type Alert, type Artifact, type CardAsk, type Chat, type RestartInfo, type Question, type Folders, type Machine, type Place, type PortServer, type Section, type Snapshot, type SpaceFilesAsk, type Task, type TaskStatus, type UpdateCard, type WorktreeAsk } from '../../shared/types.ts'
 import { Emitter, type Overview, type Source, type SourceEvents } from '../source.ts'
 import { HOME, readJson, writeJson } from '../store.ts'
 import { ROOT } from '../root.ts'
@@ -25,7 +25,7 @@ import { askQuestions, HELP, one, parseArgs, summaryOpts, type Parsed } from './
 import { Automations, type Automation, type Template } from './automations.ts'
 import { Heartbeats, heartbeatFile } from './heartbeat.ts'
 import { eventRules, eventsText, eventWords, matches, nextWords, runWords, timeRule, timeWords, triggerWords, type Happened, type TriggerEvent } from './trigger.ts'
-import { Browsers, type BrowserBridge, type BrowserClient } from './browser.ts'
+import { Browsers, isSpaceSession, spaceSession, type BrowserBridge, type BrowserClient } from './browser.ts'
 import { excerpt, line, tag } from './chatlines.ts'
 import { Chats, menuId, menuKeys, rememberReply } from './chats.ts'
 import { age, checkTitle, ended, Engine, fitStatus, type TaskRec } from './engine/engine.ts'
@@ -34,7 +34,7 @@ import { sh, validateBase } from './engine/git.ts'
 import * as G from './engine/git.ts'
 import { Artifacts, browserChecker, type ArtifactRec, type Checker } from './artifacts.ts'
 import { Machines } from './machines.ts'
-import { agentEnv, BOX, boxHome } from './box.ts'
+import { agentEnv, BOX, boxHome, run as onBox } from './box.ts'
 import { fileType } from '../../shared/files.ts'
 import { Mirror } from './mirror.ts'
 import { claudeProjectDir, piSessionDir } from './readers/find.ts'
@@ -50,8 +50,8 @@ import { carryOn, Retries, type Retry } from './retry.ts'
 import { CATALOG, CLI_NAME, CLIS, kindOf, refuse, setForTask, repositorySection, Settings, type Level } from './settings.ts'
 import { startVoice } from './voice.ts'
 import { SECRET_NAME, secretPages, Vault } from './secrets.ts'
-import { diffFiles, diffPatch, listFiles, pullRequest, readFile } from './worktree.ts'
-import { readPorts } from './ports.ts'
+import { diffFiles, diffPatch, listFiles, pullRequest, readFile, spaceTree } from './worktree.ts'
+import { parseRemotePorts, portsFrom, readPorts, REMOTE_PROC } from './ports.ts'
 import { RequestedNewsMailbox } from './requested-news.ts'
 import { Unread } from './unread.ts'
 import { Monitor, meters, procLines, summary, topProcs, type HealthEvent, type Kind } from './health.ts'
@@ -158,8 +158,13 @@ export class LiveSource extends Emitter<SourceEvents> implements Source {
         user: () => this.user,
         working: (task) => this.agents.status(`${task}/Agent`) === 'working',
         tell: (task, text) => void this.agents.send(`${task}/Agent`, hidden(text, 'browser')).catch(() => undefined),
-        idleClose: (task) => {
-          const t = this.engine.task(task)
+        idleClose: (session) => {
+          // a space's browser runs on the machine that runs the space, and idles by that space's setting
+          if (isSpaceSession(session)) {
+            const p = this.places.shown().find((x) => spaceSession(x.id) === session)
+            return this.settings.idleClose(p ? this.levelOf(p.id) : 'machine')
+          }
+          const t = this.engine.task(session)
           return this.settings.idleClose(t ? this.levelOf(t.project) : 'machine')
         },
       })
@@ -299,14 +304,15 @@ export class LiveSource extends Emitter<SourceEvents> implements Source {
     if (left.length && tries > 0) this.timers.push(setTimeout(() => this.retire(left, tries - 1), 5000) as unknown as ReturnType<typeof setInterval>)
   }
 
-  /** the shared browsers whose task stopped, is done or gone: closed (and a done or gone one's profile removed). Says
-   *  which tasks they were */
+  /** the shared browsers whose task stopped, is done or gone, or whose space is gone: closed (and a done or gone one's
+   *  profile removed). Says which sessions they were */
   async sweepBrowsers(): Promise<string[]> {
     if (!this.browsers) return []
     const task = (id: string) => this.engine.tasks.find((t) => t.id === id)
+    const space = (id: string) => this.places.shown().some((p) => spaceSession(p.id) === id)
     return this.browsers.sweep(
-      (id) => !!task(id) && !ended(task(id)!) && !task(id)!.stopped && !task(id)!.archived,
-      (id) => !task(id) || ended(task(id)!),
+      (id) => (isSpaceSession(id) ? space(id) : !!task(id) && !ended(task(id)!) && !task(id)!.stopped && !task(id)!.archived),
+      (id) => (isSpaceSession(id) ? !space(id) : !task(id) || ended(task(id)!)),
     )
   }
 
@@ -840,6 +846,82 @@ export class LiveSource extends Emitter<SourceEvents> implements Source {
     return v
   }
 
+  /* ---------- a space's own side panel: its folder and its browser ---------- */
+
+  /** a space's folder on the machine that runs it: the repo it was added as, or the home folder for a home space */
+  private spaceRoot(id: string) {
+    if (id === placeId.home()) return boxHome()
+    return this.places.space(id)?.path
+  }
+
+  /** a space's own folder, read only, for the space panel: its files and a file, by a task worktree's own rules (git
+   *  lists it there and it really lies inside the folder: no `..`, no absolute path, no link leading out). A space on
+   *  another machine answers over the peer link, never by reading that machine's disk here. */
+  async spaceFiles(ask: SpaceFilesAsk): Promise<unknown> {
+    if (!has('worktree')) throw new Error('The worktree plugin is off.')
+    const peer = this.peerFor(placeId.machineOf(ask.space))
+    if (peer) {
+      const q = new URLSearchParams({ space: ask.space, what: ask.what, ...('path' in ask ? { path: ask.path } : {}) })
+      return this.onPeer(peer, `/api/space-files?${q}`)
+    }
+    const root = this.spaceRoot(ask.space)
+    if (!root || !task.existsSync(root)) throw new Error(`No space ${ask.space} here.`)
+    return ask.what === 'files' ? spaceTree(root, 'files') : spaceTree(root, 'file', ask.path)
+  }
+
+  /** a space's own browser: its own session and profile, on the machine that runs the space, never a task's */
+  browserSpace(space: string, out: BrowserClient): BrowserBridge {
+    let peer: ReturnType<LiveSource['peerFor']> = null
+    try {
+      peer = this.peerFor(placeId.machineOf(space))
+    } catch (e) {
+      out.send(JSON.stringify({ type: 'error', gone: true, message: (e as Error).message }))
+      out.close()
+      return { message() {}, end() {} }
+    }
+    if (peer) {
+      const url = new URL(`${peer.rec.url}/api/browser?space=${encodeURIComponent(space)}`)
+      url.protocol = url.protocol.replace('http', 'ws')
+      const ws = new WebSocket(url)
+      const early: string[] = []
+      ws.onopen = () => early.splice(0).forEach((m) => ws.send(m))
+      ws.onmessage = (e) => {
+        const d = String(e.data)
+        if (d.length < 20_000 || (out.buffered?.() ?? 0) < 2_000_000) out.send(d)
+      }
+      ws.onclose = () => out.close()
+      return { message: (m) => (ws.readyState === WebSocket.OPEN ? ws.send(m) : early.push(m)), end: () => ws.close() }
+    }
+    if (!this.browsers || !this.places.find(space)) {
+      out.send(JSON.stringify({ type: 'error', gone: true, message: !this.browsers ? 'The browser is not in the plugin list.' : 'No such space here.' }))
+      out.close()
+      return { message() {}, end() {} }
+    }
+    return this.browsers.attach(spaceSession(space), out)
+  }
+
+  /** the localhost servers the machine that runs the space listens on, for its Servers list: read only */
+  async portsSpace(space: string): Promise<PortServer[]> {
+    const peer = this.peerFor(placeId.machineOf(space))
+    if (peer) {
+      const b = await this.onPeer<{ ports: PortServer[] }>(peer, `/api/ports?${new URLSearchParams({ space })}`)
+      return b.ports ?? []
+    }
+    const root = this.spaceRoot(space)
+    if (!root || !task.existsSync(root)) throw new Error(`No space ${space} here.`)
+    return this.listeners(root)
+  }
+
+  /** this user's loopback listeners on the machine this server is for: its own /proc here, or the other machine's over
+   *  SSH (a worker reads it, not the main machine's) */
+  private async listeners(worktree?: string): Promise<PortServer[]> {
+    if (!BOX) return readPorts({ worktree })
+    const r = await onBox(['perl', '-e', REMOTE_PROC], { timeoutMs: 20_000 })
+    if (r.code) return []
+    const { listeners, owners } = parseRemotePorts(r.out)
+    return portsFrom(listeners, { worktree, owners })
+  }
+
   /* ---------- the localhost servers a task's machine listens on, for its browser panel ---------- */
 
   /**
@@ -855,7 +937,7 @@ export class LiveSource extends Emitter<SourceEvents> implements Source {
     }
     const t = this.engine.tasks.find((x) => x.id === task && this.places.space(x.project))
     if (!t) throw new Error(`No task ${task}.`)
-    return readPorts({ worktree: t.worktree })
+    return this.listeners(t.worktree)
   }
 
   /* ---------- adding spaces ---------- */

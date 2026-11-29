@@ -1,16 +1,22 @@
 // An open task's side panel: its items (Terminal, Files, Diff, Pull request; plugins add them) as tabs in a column
 // right of the task's chat on a desktop, or as rows of the task header's ⋯ menu opening a full-screen sheet on a phone
-// or tablet (on a desktop the ⋯ lists them too, opening their tab). A coordinator chat has none.
+// or tablet (on a desktop the ⋯ lists them too, opening their tab). A space's own chat has a panel of its own, with its
+// two items (Browser, Files), in the same column, from its own ⋯ menu on a phone and its own header toggle.
 import clsx from 'clsx'
 import { Fragment, useEffect, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
-import { agentChat, closeSheet, focusHere, openItem, openSplit, panesHere, paneToPanel, placeOf, registry, setUI, taskInMiddle, taskOf, toggleFocus, togglePanel, toggleWide, useSnap, useStore, useUI, type PanelItem } from './kernel.ts'
-import type { Task } from '@shared/types.ts'
+import { agentChat, closeSheet, focusHere, openItem, openSpaceItem, openSplit, panesHere, paneToPanel, placeOf, registry, setUI, taskInMiddle, taskOf, toggleFocus, togglePanel, toggleWide, useSnap, useStore, useUI, type PanelItem, type SpacePanelItem } from './kernel.ts'
+import type { Place, Task } from '@shared/types.ts'
 import { Pushed } from './Stack.tsx'
 import { BackIcon, Head, ic, IconButton, Menu, MenuItem, MenuSeparator, MoreIcon, NarrowIcon, PanelIcon, PhoneTop, RoundButton, SidebarIcon, Small, SplitIcon, Who, WidenIcon, XIcon } from './ui.tsx'
 
 /** the item to show: the one picked, else the first */
 function itemOf(id: string | null): PanelItem | undefined {
   return registry.taskPanel.find((i) => i.id === id) ?? registry.taskPanel[0]
+}
+
+/** a space panel's item to show: the one picked, else the first */
+function spaceItemOf(id: string | null): SpacePanelItem | undefined {
+  return registry.spacePanel.find((i) => i.id === id) ?? registry.spacePanel[0]
 }
 
 /** The task header's toggle for the side panel (desktop) */
@@ -92,6 +98,134 @@ export function TaskPanel({ task }: { task: Task }) {
         <ItemBody key={item.id} item={item} task={task} chatKey={g.chat} />
       </div>
     </>
+  )
+}
+
+/** A space's side panel (desktop): its own items (Browser, Files) as tabs, the picked one under them */
+export function SpacePanel({ place }: { place: Place }) {
+  const ui = useUI()
+  const tabs = useRef<HTMLDivElement>(null)
+  const item = spaceItemOf(ui.sidebars.spaceItem)
+  useLayoutEffect(() => {
+    const el = tabs.current
+    if (!el) return
+    const ro = new ResizeObserver(() => edges(el))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [!!place])
+  if (!item) return null
+  const key = (e: KeyboardEvent<HTMLDivElement>) => {
+    const all = [...tabs.current!.querySelectorAll<HTMLButtonElement>('[role=tab]')]
+    const at = all.indexOf(document.activeElement as HTMLButtonElement)
+    const to = e.key === 'ArrowRight' ? at + 1 : e.key === 'ArrowLeft' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : null
+    if (to === null || at < 0) return
+    e.preventDefault()
+    all[(to + all.length) % all.length].focus()
+  }
+  return (
+    <>
+      <Head className="gap-1! pr-2! pl-2!">
+        <div
+          ref={tabs}
+          role="tablist"
+          aria-label="Space panel"
+          onKeyDown={key}
+          onScroll={(e) => edges(e.currentTarget)}
+          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [--fade-l:0px] [--fade-r:0px] [mask-image:linear-gradient(to_right,transparent,#000_var(--fade-l),#000_calc(100%-var(--fade-r)),transparent)] data-more-l:[--fade-l:1.5rem] data-more-r:[--fade-r:1.5rem]"
+        >
+          {registry.spacePanel.map((i) => (
+            <SpaceTab key={i.id} item={i} on={i.id === item.id} />
+          ))}
+        </div>
+        <IconButton label="Hide space panel" onClick={togglePanel}>
+          <XIcon className={ic} />
+        </IconButton>
+      </Head>
+      <div role="tabpanel" id="space-panel-body" aria-label={item.label} className="flex min-h-0 flex-1 flex-col">
+        <SpaceItemBody key={item.id} item={item} place={place} chatKey={place.chat} />
+      </div>
+    </>
+  )
+}
+
+function SpaceTab({ item, on }: { item: SpacePanelItem; on: boolean }) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={on}
+      aria-controls="space-panel-body"
+      tabIndex={on ? 0 : -1}
+      onClick={() => openSpaceItem(item.id)}
+      className="relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem] whitespace-nowrap text-fg2 after:absolute after:-inset-y-2 after:inset-x-0 hover:bg-hover aria-selected:bg-sel aria-selected:text-fg coarse:h-9"
+    >
+      <item.Icon className={ic} />
+      {item.label}
+    </button>
+  )
+}
+
+function SpaceItemBody({ item, place, chatKey }: { item: SpacePanelItem; place: Place; chatKey: string }) {
+  return <item.View key={`${place.id}|${item.id}`} place={place} chatKey={chatKey} />
+}
+
+/** A space panel item's rows in its chat's ⋯ menu: on a phone or tablet a full-screen sheet, on a desktop its tab */
+export function SpaceMenuRows({ place }: { place: Place }) {
+  if (!registry.spacePanel.length) return null
+  return (
+    <>
+      {registry.spacePanel.map((i) => (
+        <MenuItem key={i.id} icon={<i.Icon className={ic} />} onClick={() => openSpaceItem(i.id)}>
+          {i.label}
+        </MenuItem>
+      ))}
+    </>
+  )
+}
+
+/** A space panel item open over the whole screen (phone and tablet), from its chat's ⋯: Back or a swipe closes it */
+export function SpacePanelSheet() {
+  const ui = useUI()
+  const snap = useSnap()
+  const place = snap && placeOf(snap, ui.place)
+  const item = ui.sheet ? registry.spacePanel.find((i) => i.id === ui.sheet) : undefined
+  const open = ui.device !== 'desktop' && !!place && !!item && !(snap && agentChat(ui, snap))
+  useEffect(() => {
+    if (!open) return
+    const on = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || (e.target as HTMLElement)?.closest?.('input, textarea, [role=menu]')) return
+      e.preventDefault()
+      closeSheet()
+    }
+    addEventListener('keydown', on)
+    return () => removeEventListener('keydown', on)
+  }, [open])
+  if (!open) return null
+  const phone = ui.device === 'phone'
+  return (
+    <Pushed role="dialog" label={`${item.label} · ${place.name}`} onBack={closeSheet} className="z-6">
+      {phone ? (
+        <PhoneTop
+          left={
+            <RoundButton label="Back to the chat" onClick={closeSheet}>
+              <BackIcon className={ic} />
+            </RoundButton>
+          }
+          name={item.label}
+          kind={place.name}
+        />
+      ) : (
+        <Head>
+          <IconButton label="Back to the chat" onClick={closeSheet}>
+            <BackIcon className={ic} />
+          </IconButton>
+          <Who name={item.label} kind={place.name} />
+        </Head>
+      )}
+      <div className={clsx('flex min-h-0 flex-1 flex-col', phone && !ui.keyboard && 'pb-[env(safe-area-inset-bottom)]')}>
+        <SpaceItemBody key={`${place.id}|${item.id}`} item={item} place={place} chatKey={place.chat} />
+      </div>
+    </Pushed>
   )
 }
 

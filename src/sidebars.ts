@@ -9,10 +9,12 @@ export interface Sidebars {
   right: number
   /** places shows (desktop; a tablet or phone has it in a drawer) */
   open: boolean
-  /** an open task's side panel: its width while it shows, whether it shows (desktop), and the item it shows */
+  /** an open task's (or a space's) side panel: its width while it shows, whether it shows (desktop), and the item each
+   *  shows: a task's own, and the space's, which has its two of its own */
   panel: number
   panelOpen: boolean
   item: string
+  spaceItem: string
   /** focus: an open task takes the whole window, its coordinator chat and places hidden (desktop and tablet) */
   focus: boolean
   /** focus came on by itself, as the panel opened on a narrow window: it goes again as the panel closes */
@@ -46,7 +48,7 @@ export function canDock(sb: Sidebars, width: number, panel = false) {
 export const FOCUS_BELOW = 1600
 
 const KEY = 'shepherdr.sidebars'
-export const BASE: Sidebars = { left: LEFT.base, right: RIGHT.base, open: true, panel: PANEL.base, panelOpen: false, item: 'diff', focus: false, focusAuto: false, wide: false }
+export const BASE: Sidebars = { left: LEFT.base, right: RIGHT.base, open: true, panel: PANEL.base, panelOpen: false, item: 'diff', spaceItem: 'browser', focus: false, focusAuto: false, wide: false }
 
 /** a width within its span and the room the window leaves; the span's min wins over a window too narrow */
 export function clamp(w: number, s: Span, room = Infinity) {
@@ -127,6 +129,7 @@ export function loadSidebars(): Sidebars {
       panel: typeof v.panel === 'number' ? clamp(v.panel, PANEL) : PANEL.base,
       panelOpen: v.panelOpen === true,
       item: typeof v.item === 'string' && v.item ? v.item : BASE.item,
+      spaceItem: typeof v.spaceItem === 'string' && v.spaceItem ? v.spaceItem : BASE.spaceItem,
       focus: v.focus === true,
       focusAuto: v.focusAuto === true,
       wide: v.wide === true,

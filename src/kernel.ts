@@ -9,7 +9,7 @@ import { OPEN_WITHIN, PONG_WITHIN, retryIn, SAY_LOST_AFTER } from './link.ts'
 import { groupFor, groupTasks, loadAllDone, loadGroups, loadShut, namesFor, saveAllDone, saveGroups, saveShut, shownGroup, type GroupBy, type Groups, type TaskGroup } from './groups.ts'
 import { canDock, CHAT_READ, fit as fitSidebars, focused, loadSidebars, PANEL, RIGHT, saveSidebars, showPanel, toggleFocus as focusTo, type Sidebars } from './sidebars.ts'
 import { hush } from './motion.ts'
-import { closed, loadPanes, MAX_PANES, normal, only, opened, PANE_MIN, replaced, samePane, savePanes, type Pane, type Panes } from './panes.ts'
+import { closed, loadPanes, MAX_PANES, NO_PANES, normal, only, opened, PANE_MIN, replaced, samePane, savePanes, type Pane, type Panes } from './panes.ts'
 import { setupGuarded } from './guard.tsx'
 import { decide, screenOf, screenOfUrl, stepKey, stepsTo, systemSwipe, urlOf, type Entry } from './nav.ts'
 import { machineName, type Action, type Chat, type Message, type Place, type ReplyQuote, type ServerEvent, type Snapshot, type Task, type TermScreen, type UpdateStatus } from '@shared/types.ts'
@@ -57,6 +57,18 @@ export interface PanelItem {
   View: FC<{ task: Task; chatKey: string }>
 }
 
+/**
+ * An item of a space's own side panel (Browser, Files): a tab in the panel beside its coordinator chat on a desktop, a
+ * row of that chat's ⋯ menu opening it as a full-screen sheet on a phone or tablet. Not tied to any task.
+ */
+export interface SpacePanelItem {
+  id: string
+  order: number
+  label: string
+  Icon: FC<{ className?: string }>
+  View: FC<{ place: Place; chatKey: string }>
+}
+
 export interface Registry {
   views: Partial<Views>
   /** parts drawn under a message's bubble (the reaction picker, artifacts, question cards) */
@@ -79,6 +91,8 @@ export interface Registry {
   agentMenu: { order: number; View: FC<{ chatKey: string }> }[]
   /** the items of an open task's side panel */
   taskPanel: PanelItem[]
+  /** the items of a space's own side panel, beside its coordinator chat */
+  spacePanel: SpacePanelItem[]
   /** replaces a chat's body (the terminal) */
   chatBody: { when: (ui: UI, chatKey: string) => boolean; View: FC<{ chatKey: string }> }[]
   /** takes over the composer box while it is on: a voice call, talk to type */
@@ -118,6 +132,7 @@ export const registry: Registry = {
   agentHeader: [],
   agentMenu: [],
   taskPanel: [],
+  spacePanel: [],
   chatBody: [],
   composerLive: [],
   composerAbove: [],
@@ -160,6 +175,7 @@ export function installPlugins(plugins: ClientPlugin[], enabled: string[], user:
   registry.agentHeader.sort(byOrder)
   registry.agentMenu.sort(byOrder)
   registry.taskPanel.sort(byOrder)
+  registry.spacePanel.sort(byOrder)
   registry.composerAbove.sort(byOrder)
   registry.composerSettings.sort(byOrder)
   registry.keys.sort(byOrder)
@@ -1353,6 +1369,11 @@ export function panelHere(ui: UI, snap: Snapshot) {
   return ui.device === 'desktop' && !ui.settings && !!agentChat(ui, snap)
 }
 
+/** a space's own side panel has a column here: a desktop at its coordinator chat (no task's chat in the middle) */
+export function spacePanelHere(ui: UI, snap: Snapshot | null) {
+  return ui.device === 'desktop' && !ui.settings && !!snap && !agentChat(ui, snap) && !panesHere(ui).length
+}
+
 /** the side panel item on screen now, if any: the open panel's tab on a desktop, the sheet on a phone or tablet */
 export function shownItem(ui: UI, snap: Snapshot): string | null {
   if (!agentChat(ui, snap)) return null
@@ -1377,9 +1398,11 @@ function compactPanel(ui: UI, snap: Snapshot) {
   return panelHere(ui, snap) && ui.sidebars.panelOpen && innerWidth < CHAT_READ + RIGHT.min + PANEL.min
 }
 
-/** Places can dock independently of the device label, using the actual requested column widths. */
+/** Places can dock independently of the device label, using the actual requested column widths. A task's panel and a
+ *  space's own are the same column, so both count against the room places needs. */
 export function placesDocked(ui: UI, snap: Snapshot | null, width = innerWidth) {
-  return ui.device === 'desktop' && canDock(ui.sidebars, width, !!snap && panelHere(ui, snap))
+  const panel = !!snap && (panelHere(ui, snap) || (spacePanelHere(ui, snap) && ui.sidebars.panelOpen))
+  return ui.device === 'desktop' && canDock(ui.sidebars, width, panel)
 }
 
 /** Focus and the user's toggle hide docked places; insufficient room makes them a drawer instead. */
@@ -1390,6 +1413,16 @@ export function placesDrawn(ui: UI, snap: Snapshot | null, width = innerWidth) {
 /** open an item: the panel's tab on a desktop, a full-screen sheet on a phone or tablet */
 export function openItem(id: string) {
   setUI((ui) => (ui.device === 'desktop' ? { sidebars: { ...showPanel(ui.sidebars, true, innerWidth), item: id }, taskMenu: false } : { sheet: id, taskMenu: false, plus: null, pick: null }))
+}
+
+/** open one of a space's panel items: its tab on a desktop (bringing its chat up beside it, out of a split or an open
+ *  task), a full-screen sheet on a phone or tablet */
+export function openSpaceItem(id: string) {
+  setUI((ui) =>
+    ui.device === 'desktop'
+      ? { split: panesHere(ui).length ? NO_PANES : ui.split, task: null, sidebars: { ...showPanel(ui.sidebars, true, innerWidth), spaceItem: id }, menu: false, taskMenu: false }
+      : { sheet: id, menu: false, plus: null, pick: null },
+  )
 }
 
 /** close the sheet (its step in the history goes too) */

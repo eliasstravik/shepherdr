@@ -7,7 +7,7 @@ import { join } from 'node:path'
 
 const home = mkdtempSync(join(tmpdir(), 'shep-browser-'))
 process.env.SHEPHERDR_HOME = home
-const { Browsers, browserEnv, profileOf, usedMark, chromesIn, elapsed } = await import('../server/live/browser.ts')
+const { Browsers, browserEnv, isSpaceSession, profileOf, spaceEnv, spaceSession, usedMark, chromesIn, elapsed } = await import('../server/live/browser.ts')
 const { describe: describeEl } = await import('../server/live/pick.ts')
 const { line, parseBrowserNotes } = await import('../server/live/chatlines.ts')
 const { toUrl, shortUrl } = await import('../shared/browser.ts')
@@ -107,6 +107,36 @@ describe('a task’s browser', () => {
   test('every agent-browser command in the task’s terminal reaches its own session, in Shepherdr’s namespace, with a profile that keeps sign-ins', () => {
     expect(browserEnv('SHE-9')).toEqual({ AGENT_BROWSER_NAMESPACE: 'shepherdr', AGENT_BROWSER_SESSION: 'SHE-9', AGENT_BROWSER_PROFILE: profileOf('SHE-9') })
     expect(profileOf('SHE-9')).toEndWith('/browser/SHE-9')
+  })
+
+  test("a space's browser session is its own: never a task's name or profile, even when the space is called like one", () => {
+    const task = browserEnv('SHE-9')
+    const space = spaceEnv('p:vm-test:gtm')
+    expect(space.AGENT_BROWSER_NAMESPACE).toBe('shepherdr')
+    expect(space.AGENT_BROWSER_SESSION).not.toBe(task.AGENT_BROWSER_SESSION)
+    expect(space.AGENT_BROWSER_PROFILE).not.toBe(task.AGENT_BROWSER_PROFILE)
+    expect(profileOf(space.AGENT_BROWSER_SESSION)).toEndWith(`/browser/${space.AGENT_BROWSER_SESSION}`)
+    expect(isSpaceSession(space.AGENT_BROWSER_SESSION)).toBe(true)
+    // a space called "3" still makes no name the clean-up would take for a task's
+    expect(/^[A-Za-z0-9]+-\d+$/.test(spaceSession('p:vm-test:3'))).toBe(false)
+    // each space its own, and the same space the same: two names that differ only in a separator stay apart
+    expect(spaceSession('p:vm-test:gtm')).not.toBe(spaceSession('p:vm-test:acme'))
+    expect(spaceSession('p:vm-test:gtm')).toBe(spaceSession('p:vm-test:gtm'))
+    expect(spaceSession('p:vm-test:my_app')).not.toBe(spaceSession('p:vm-test:my-app'))
+    expect(spaceSession('p:vm_test:a')).not.toBe(spaceSession('p:vm-test:a'))
+    // and nothing that could lead out of the profiles folder is one
+    expect(isSpaceSession(spaceSession('p:vm-test:gtm'))).toBe(true)
+    expect(isSpaceSession('space_/../../inbox')).toBe(false)
+    expect(isSpaceSession('space_vm-test~..')).toBe(true)
+  })
+
+  test("a task's panel and a space's open their own sessions side by side, without fighting over one", async () => {
+    const { panel } = setup()
+    const space = spaceSession('p:vm-test:gtm')
+    panel('SHE-9')
+    panel(space)
+    await until(() => streamSocks.size === 2, 'both panels’ streams to the stand-in')
+    expect([...new Set(calls().map((c: { session?: string }) => c.session))].sort()).toEqual(['SHE-9', space].sort())
   })
 
   test('opening the panel starts the browser on demand and relays its stream; the port itself never reaches the screen', async () => {

@@ -68,6 +68,8 @@ export const placeId = {
   machine: (m = HOST) => `m:${m}`,
   space: (name: string, m = HOST) => `p:${m}:${name}`,
   home: (m = HOST) => `p:${m}:${HOME_KEY}`,
+  /** the machine of a place id ("vm-str" of "p:vm-str:gtm"); '' when it is not one */
+  machineOf: (id: string) => (id.startsWith('p:') ? id.slice(2).split(':')[0] : ''),
 }
 
 export function keyFor(name: string, taken: string[]) {

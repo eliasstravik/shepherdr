@@ -111,10 +111,18 @@ export function readPorts(o: ReadOptions = {}): PortServer[] {
   return portsFrom(listeners, { proc, worktree: o.worktree, cap: o.cap })
 }
 
-/** the list for listeners already parsed: who owns each socket, then the panel's answer */
-export function portsFrom(listeners: Listener[], o: { proc?: string; worktree?: string; cap?: number } = {}): PortServer[] {
+/** the process behind a socket: its pid, and what the kernel and its cwd say about it */
+export interface Owner {
+  pid: number
+  comm?: string
+  cwd?: string
+}
+
+/** the list for listeners already parsed: who owns each socket, then the panel's answer. `owners` is for another
+ *  machine's /proc, read there and handed over */
+export function portsFrom(listeners: Listener[], o: { proc?: string; worktree?: string; cap?: number; owners?: Map<number, Owner> } = {}): PortServer[] {
   const proc = o.proc ?? '/proc'
-  const owners = socketOwners(proc, new Set(listeners.map((l) => l.inode)))
+  const owners = o.owners ?? socketOwners(proc, new Set(listeners.map((l) => l.inode)))
   const tree = o.worktree ? real(o.worktree) : undefined
   const seen = new Set<number>()
   const out: PortServer[] = []
@@ -122,13 +130,12 @@ export function portsFrom(listeners: Listener[], o: { proc?: string; worktree?: 
     // a server on both 127.0.0.1 and ::1 is one server: the port is what a browser opens
     if (seen.has(l.port)) continue
     seen.add(l.port)
-    const pid = owners.get(l.inode)
-    const cwd = pid === undefined ? undefined : cwdOf(proc, pid)
+    const owner = owners.get(l.inode)
+    const cwd = owner?.cwd
     const server: PortServer = { port: l.port, url: portUrl(l.address, l.port) }
     // a port the directory cannot be read for is a plain port: neither its process nor its directory is shown
-    if (pid !== undefined && cwd) {
-      const name = commOf(proc, pid)
-      if (name) server.process = name
+    if (owner && cwd) {
+      if (owner.comm) server.process = owner.comm
       server.cwd = cwd
       if (tree && (cwd === tree || cwd.startsWith(tree + sep))) server.mine = true
     }
@@ -138,9 +145,10 @@ export function portsFrom(listeners: Listener[], o: { proc?: string; worktree?: 
   return out
 }
 
-/** socket inode → the pid whose file table holds it. Other users' processes can't be read: they are skipped. */
-function socketOwners(proc: string, wanted: Set<number>): Map<number, number> {
-  const found = new Map<number, number>()
+/** socket inode → the pid whose file table holds it, with its name and directory. Other users' processes can't be
+ *  read: they are skipped. */
+function socketOwners(proc: string, wanted: Set<number>): Map<number, Owner> {
+  const found = new Map<number, Owner>()
   const left = new Set(wanted)
   if (!left.size) return found
   let pids: string[]
@@ -167,7 +175,8 @@ function socketOwners(proc: string, wanted: Set<number>): Map<number, number> {
       const inode = Number(/^socket:\[(\d+)\]$/.exec(target)?.[1])
       if (!inode || !left.has(inode)) continue
       left.delete(inode)
-      found.set(inode, Number(name))
+      const pid = Number(name)
+      found.set(inode, { pid, comm: commOf(proc, pid), cwd: cwdOf(proc, pid) })
       if (!left.size) return found
     }
   }
@@ -190,6 +199,56 @@ function cwdOf(proc: string, pid: number): string | undefined {
   } catch {
     return undefined
   }
+}
+
+/** the perl that reads another machine's /proc, over SSH, as this user sees it: its LISTEN sockets and the pid, name
+ *  and directory behind each, one line each; the main machine parses it as its own (portsFrom) */
+export const REMOTE_PROC = `for my $f ('/proc/net/tcp','/proc/net/tcp6') {
+  open my $h, '<', $f or next;
+  my $v6 = $f =~ m{tcp6} ? 1 : 0;
+  while (<$h>) {
+    my @x = split ' ', $_;
+    next unless @x >= 10 && $x[3] eq '0A' && $x[7] == $>;
+    push @l, [$v6, $x[1], $x[9]];
+  }
+}
+my %want = map { $_->[2] => 1 } @l;
+my %own;
+for my $dir (glob('/proc/[0-9]*')) {
+  opendir my $d, "$dir/fd" or next;
+  for my $fd (readdir $d) {
+    next unless $fd =~ /^[0-9]+$/;
+    my $t = readlink "$dir/fd/$fd";
+    next unless defined $t && $t =~ /^socket:\[(\d+)\]$/;
+    my $i = $1;
+    next unless $want{$i} && !$own{$i};
+    (my $pid = $dir) =~ s{^/proc/}{};
+    my $comm = '';
+    if (open my $c, '<', "$dir/comm") { $comm = <$c> // ''; $comm =~ s/\s+$//; $comm = substr($comm, 0, 40); }
+    my $cwd = readlink "$dir/cwd" // '';
+    $cwd =~ s/ \(deleted\)$//;
+    $own{$i} = join("\t", $pid, $comm, $cwd);
+  }
+  closedir $d;
+}
+for my $x (@l) { print join("\t", $x->[0], $x->[1], $x->[2], ($own{$x->[2]} // "\t\t")), "\n" }`
+
+/** another machine's read, parsed here: its listeners, and who owns each */
+export function parseRemotePorts(out: string): { listeners: Listener[]; owners: Map<number, Owner> } {
+  const listeners: Listener[] = []
+  const owners = new Map<number, Owner>()
+  for (const line of out.split('\n')) {
+    if (!line.trim()) continue
+    const [v6, addrPort, inode, pid, comm, cwd] = line.split('\t')
+    const [addr, port] = (addrPort ?? '').split(':')
+    if (!addr || !port) continue
+    const address = procAddress(addr, v6 === '1')
+    const id = Number(inode)
+    if (!address || !id) continue
+    listeners.push({ port: parseInt(port, 16), address, inode: id, uid: 0 })
+    if (pid && Number(pid)) owners.set(id, { pid: Number(pid), comm: comm || undefined, cwd: cwd || undefined })
+  }
+  return { listeners, owners }
 }
 
 /** a worktree path as /proc writes a cwd: resolved through any symlink, when it can be */

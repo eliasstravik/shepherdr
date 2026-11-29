@@ -1,12 +1,14 @@
-// Browser: the task's shared browser, an item of its side panel. The agent drives it with agent-browser; you watch it
-// live, and take over (your mouse, keys and touches go in) or hand it back at any time. Mark up: tap elements,
-// write a note on each (numbered pins mark them on the page), and send the notes together into the task's chat.
+// Browser: a task's shared browser, an item of its side panel; and a space's own, an item of its own panel. The task's
+// agent drives its browser with agent-browser; you watch it live, and take over (your mouse, keys and touches go in) or
+// hand it back at any time. Mark up: tap elements, write a note on each (numbered pins mark them on the page), and send
+// the notes together into the chat. A space's browser is its own session, on the machine that runs the space, with no
+// agent of its own to hand back to.
 import clsx from 'clsx'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { act, definePlugin, useUI } from '@client/kernel.ts'
 import { FitIcon, Ghost, GlobeIcon, ic, IconButton, PageBackIcon, PageForwardIcon, MarkUpIcon, Primary, ReloadIcon, ServerIcon, Small, Tag, UnfitIcon, XIcon } from '@client/ui.tsx'
 import { shortUrl, type BrowserDown, type BrowserNote, type BrowserPick, type BrowserUp, type FrameMeta } from '@shared/browser.ts'
-import type { PortServer, Task } from '@shared/types.ts'
+import type { Place, PortServer, Task } from '@shared/types.ts'
 import { fit, keyEvent, modifiers, pinAt, shotRect, toPage, toPanel, type Rect, type Size } from './input.ts'
 
 type State = Extract<BrowserDown, { type: 'state' }>
@@ -16,7 +18,10 @@ const DESKTOP = { w: 1280, h: 720 }
 /** the agent counts as busy in the browser this long after its last command */
 const BUSY_MS = 8000
 
-/** notes not sent yet, by task: they stay while you look at another item or task */
+/** what a panel's browser belongs to: a task's, or a space's own */
+export type Scope = { kind: 'task' | 'space'; id: string }
+
+/** notes not sent yet, by task or space: they stay while you look at another item or task */
 const kept = new Map<string, BrowserNote[]>()
 
 /** what the key box holds, so a phone's Backspace has something to take */
@@ -45,7 +50,7 @@ async function upload(chatKey: string, blob: Blob, element: string) {
 /** the link to the task's browser: frames go straight to the canvas, the rest into state. A task on another machine
  *  may share its stream on the tailnet: then frames and your input go straight there, and only the rest through the
  *  server (a stream that can't be reached falls back to the server's) */
-function useLink(task: string, onFrame: (data: string, meta: FrameMeta) => void, onPicked: (m: Extract<BrowserDown, { type: 'picked' }>) => void) {
+function useLink(scope: Scope, onFrame: (data: string, meta: FrameMeta) => void, onPicked: (m: Extract<BrowserDown, { type: 'picked' }>) => void) {
   const [state, setState] = useState<State | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [ended, setEnded] = useState(false)
@@ -64,7 +69,7 @@ function useLink(task: string, onFrame: (data: string, meta: FrameMeta) => void,
     let wait = 500
     let timer: ReturnType<typeof setTimeout>
     const open = () => {
-      const url = new URL(`api/browser?task=${encodeURIComponent(task)}`, location.href)
+      const url = new URL(`api/browser?${scope.kind}=${encodeURIComponent(scope.id)}`, location.href)
       url.protocol = url.protocol.replace('http', 'ws')
       const s = new WebSocket(url)
       ws.current = s
@@ -126,7 +131,7 @@ function useLink(task: string, onFrame: (data: string, meta: FrameMeta) => void,
       direct.current?.ws.close()
       direct.current = null
     }
-  }, [task])
+  }, [scope.kind, scope.id])
   const send = useCallback((m: BrowserUp) => {
     // your input goes straight to the task's machine when its frames come that way, and only while you drive
     const d = direct.current
@@ -242,13 +247,23 @@ function useCanvas() {
 const shortPath = (p: string) => p.split('/').filter(Boolean).slice(-2).join('/') || p
 
 export function BrowserView({ task, chatKey }: { task: Task; chatKey: string }) {
+  return <BrowserPanel scope={{ kind: 'task', id: task.id }} chatKey={chatKey} space={false} />
+}
+
+/** A space's own browser: its own session and profile, on the machine that runs the space (never a task's) */
+export function SpaceBrowserView({ place, chatKey }: { place: Place; chatKey: string }) {
+  return <BrowserPanel scope={{ kind: 'space', id: place.id }} chatKey={chatKey} space />
+}
+
+function BrowserPanel({ scope, chatKey, space }: { scope: Scope; chatKey: string; space: boolean }) {
   const ui = useUI()
   const phone = ui.device === 'phone'
   const touch = ui.device !== 'desktop'
   const cv = useCanvas()
-  const [notes, setNotesState] = useState<BrowserNote[]>(() => kept.get(task.id) ?? [])
+  const key = `${scope.kind}:${scope.id}`
+  const [notes, setNotesState] = useState<BrowserNote[]>(() => kept.get(key) ?? [])
   const [draft, setDraft] = useState<{ id: number; at: { x: number; y: number }; tap: { x: number; y: number }; pick?: BrowserPick; error?: string; comment: string } | null>(null)
-  const [annotate, setAnnotate] = useState(() => (kept.get(task.id)?.length ?? 0) > 0)
+  const [annotate, setAnnotate] = useState(() => (kept.get(key)?.length ?? 0) > 0)
   const [address, setAddress] = useState<string | null>(null)
   const [hint, setHint] = useState<string | null>(null)
   const [sent, setSent] = useState<string | null>(null)
@@ -257,7 +272,7 @@ export function BrowserView({ task, chatKey }: { task: Task; chatKey: string }) 
   const setNotes = (f: (n: BrowserNote[]) => BrowserNote[]) =>
     setNotesState((was) => {
       const n = f(was)
-      kept.set(task.id, n)
+      kept.set(key, n)
       return n
     })
   const drafted = useRef(draft)
@@ -274,7 +289,7 @@ export function BrowserView({ task, chatKey }: { task: Task; chatKey: string }) 
     if (blob && thumb) shots.set(thumb, blob)
     setDraft((x) => (x && x.id === m.id ? { ...x, pick: { ...m.pick!, thumb } } : x))
   }
-  const link = useLink(task.id, cv.onFrame, onPicked)
+  const link = useLink(scope, cv.onFrame, onPicked)
   const st = link.state
   const you = st?.driver === 'you'
   const busy = !you && st?.agentAgo !== undefined && st.agentAgo < BUSY_MS
@@ -290,7 +305,7 @@ export function BrowserView({ task, chatKey }: { task: Task; chatKey: string }) 
   const loadServers = useCallback(async () => {
     setServersBusy(true)
     try {
-      const r = await fetch(`api/ports?task=${encodeURIComponent(task.id)}`, { cache: 'no-store' })
+      const r = await fetch(`api/ports?${scope.kind}=${encodeURIComponent(scope.id)}`, { cache: 'no-store' })
       const b = (await r.json().catch(() => ({}))) as { ports?: PortServer[]; error?: string }
       if (!r.ok) throw new Error(b.error ?? `It said ${r.status}.`)
       setServers(b.ports ?? [])
@@ -301,7 +316,7 @@ export function BrowserView({ task, chatKey }: { task: Task; chatKey: string }) 
     } finally {
       setServersBusy(false)
     }
-  }, [task.id])
+  }, [scope.kind, scope.id])
   /** a press opens it: that is you driving, so the agent's browser is taken over first when it has it */
   const openServer = (s: PortServer) => {
     if (!you) link.send({ type: 'take' })
@@ -516,6 +531,7 @@ export function BrowserView({ task, chatKey }: { task: Task; chatKey: string }) 
   const fitPanel = () => link.send(fitted ? { type: 'viewport', ...DESKTOP } : { type: 'viewport', w: Math.round(cv.box.w), h: Math.round(cv.box.h) })
 
   const pins = [...notes.map((n) => n.pick), ...(draft?.pick ? [draft.pick] : [])]
+  const agent = space ? 'Nobody is driving' : 'Agent is driving'
   const showing = st?.connected && cv.hasFrame()
   const shown = st ? (address ?? (st.url && st.url !== 'about:blank' ? shortUrl(st.url) : '')) : ''
 
@@ -559,7 +575,7 @@ export function BrowserView({ task, chatKey }: { task: Task; chatKey: string }) 
           }}
           className="h-7 min-w-0 flex-1 truncate rounded-full bg-bubble px-3 text-[0.8125rem] text-fg outline-none placeholder:text-fg3 read-only:text-fg2 focus:shadow-box-focus phone:h-10 phone:text-[1rem]"
         />
-        <IconButton label={serversShown ? 'Hide servers' : 'Servers on this task’s machine'} pressed={serversShown} onClick={toggleServers}>
+        <IconButton label={serversShown ? 'Hide servers' : `Servers on this ${space ? 'space’s' : 'task’s'} machine`} pressed={serversShown} onClick={toggleServers}>
           <ServerIcon className={ic} />
         </IconButton>
         <IconButton label={annotate ? 'Done marking up' : 'Mark up: point at things on the page to leave notes'} pressed={annotate} onClick={toggleAnnotate}>
@@ -570,6 +586,7 @@ export function BrowserView({ task, chatKey }: { task: Task; chatKey: string }) 
       {/* the localhost servers on the task's machine: a press opens one */}
       {serversShown ? (
         <Servers
+          space={space}
           servers={servers}
           error={serversError}
           busy={serversBusy}
@@ -583,13 +600,13 @@ export function BrowserView({ task, chatKey }: { task: Task; chatKey: string }) 
       <div className={clsx('flex min-h-9 shrink-0 items-center gap-2 pr-1.5 pl-3 text-[0.8125rem] phone:min-h-11 phone:text-[0.875rem]', you ? 'bg-accent/8' : 'bg-well')} aria-live="polite">
         <span className={clsx('size-2 shrink-0 rounded-full', you ? 'bg-accent' : busy ? 'bg-work motion-safe:animate-pulse' : 'bg-muted')} aria-hidden="true" />
         <div className="min-w-0 flex-1 truncate">
-          <span className="font-medium text-fg">{you ? 'You’re driving' : 'Agent is driving'}</span>
-          <span className="text-fg3">{you ? ' · the agent waits' : busy ? ' · at work' : ' · idle'}</span>
+          <span className="font-medium text-fg">{you ? 'You’re driving' : agent}</span>
+          <span className="text-fg3">{you ? (space ? '' : ' · the agent waits') : busy ? ' · at work' : space ? '' : ' · idle'}</span>
         </div>
         <IconButton label={fitted ? `Back to ${DESKTOP.w}×${DESKTOP.h}` : 'Fit the page to this panel'} pressed={fitted} disabled={!you} onClick={fitPanel}>
           {fitted ? <UnfitIcon className={ic} /> : <FitIcon className={ic} />}
         </IconButton>
-        {you ? <Ghost onClick={() => link.send({ type: 'handback' })}>Hand back</Ghost> : <Ghost onClick={() => link.send({ type: 'take' })}>Take over</Ghost>}
+        {you ? <Ghost onClick={() => link.send({ type: 'handback' })}>{space ? 'Done' : 'Hand back'}</Ghost> : <Ghost onClick={() => link.send({ type: 'take' })}>Take over</Ghost>}
       </div>
 
       {/* the page */}
@@ -691,11 +708,11 @@ export function BrowserView({ task, chatKey }: { task: Task; chatKey: string }) 
 }
 
 /** the localhost servers the task's machine listens on: a press opens one in the panel's browser */
-function Servers({ servers, error, busy, onRefresh, onOpen, onClose }: { servers: PortServer[] | null; error: string | null; busy: boolean; onRefresh: () => void; onOpen: (s: PortServer) => void; onClose: () => void }) {
+function Servers({ space, servers, error, busy, onRefresh, onOpen, onClose }: { space: boolean; servers: PortServer[] | null; error: string | null; busy: boolean; onRefresh: () => void; onOpen: (s: PortServer) => void; onClose: () => void }) {
   return (
     <section aria-label="Local servers" className="flex max-h-[45%] shrink-0 flex-col border-b border-line">
       <div className="flex min-h-9 shrink-0 items-center gap-2 pr-1 pl-3">
-        <Small className="min-w-0 flex-1 truncate font-medium text-fg2">Servers on this task’s machine</Small>
+        <Small className="min-w-0 flex-1 truncate font-medium text-fg2">Servers on this {space ? 'space’s' : 'task’s'} machine</Small>
         <IconButton label="Refresh the server list" disabled={busy} onClick={onRefresh}>
           <ReloadIcon className={ic} />
         </IconButton>
@@ -724,7 +741,7 @@ function Servers({ servers, error, busy, onRefresh, onOpen, onClose }: { servers
                   <span className="shrink-0 font-mono text-[0.8125rem] text-fg tabular-nums phone:text-[0.9375rem]">:{s.port}</span>
                   {s.process ? <span className="shrink-0 text-[0.8125rem] text-fg2 phone:text-[0.9375rem]">{s.process}</span> : null}
                   {s.mine ? (
-                    <Tag>This task</Tag>
+                    <Tag>{space ? 'This space' : 'This task'}</Tag>
                   ) : s.cwd ? (
                     <span className="min-w-0 flex-1 truncate text-right text-[0.75rem] text-fg3 phone:text-[0.8125rem]">{shortPath(s.cwd)}</span>
                   ) : null}
@@ -867,5 +884,7 @@ export default definePlugin({
   name: 'browser',
   setup(reg) {
     reg.taskPanel.push({ id: 'browser', order: 50, label: 'Browser', Icon: GlobeIcon, useOff: browserOff, View: BrowserView })
+    // a space's own browser: its own session and profile, on the machine that runs the space, never a task's
+    reg.spacePanel.push({ id: 'browser', order: 10, label: 'Browser', Icon: GlobeIcon, View: SpaceBrowserView })
   },
 })

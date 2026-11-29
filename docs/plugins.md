@@ -3,7 +3,8 @@
 Everything is a plugin: places, coordinators, tasks, chat, reactions, artifacts, terminal, worktree, browser, voice,
 health, alerts, keyboard, autopilot are the base ones, in `plugins/<name>/` and named in [plugins.json](../plugins.json).
 A task's side panel takes its items from plugins too (`taskPanel`: Terminal from terminal; Files, Diff and Pull request
-from worktree; Browser from browser). A plugin has a `client.tsx` (screen parts it adds to slots) and/or a `server.ts`.
+from worktree; Browser from browser), and a space's own side panel its two (`spacePanel`: Browser from browser, Files from
+worktree). A plugin has a `client.tsx` (screen parts it adds to slots) and/or a `server.ts`.
 
 ## Your own plugins
 
@@ -84,7 +85,9 @@ slots below are public: plugins outside the repo rely on them, so they change on
     use `composerSettings`. Model/effort changes use `restart-info` and `restart`; legacy `model`/`effort` actions
     return a restart-required error rather than claim an unapplied change. `Chat.agent` is optional launch metadata,
     not telemetry of terminal changes.
-  - the screen: `taskPanel` (side panel items), `overlays`, `topBars`, `tasksFooter`, `keys` (keyboard handlers)
+  - the screen: `taskPanel` (a task's side panel items), `spacePanel` (a space's own side panel items: an `id`, an
+    `order`, a `label`, an `Icon` and a `View` that gets `{ place, chatKey }`), `overlays`, `topBars`, `tasksFooter`, `keys`
+    (keyboard handlers)
   - the lists show what their chips hold, `listView(ui, snap)`: `tasks`, `artifacts` and `tasksMenu` still get the
     place picked (`placeId`, `place`), and `tasksFooter` also gets the `list` shown. `ListView.attention`
     optionally marks global Home’s default actionable view; explicit chips, locks and searches keep normal lists.

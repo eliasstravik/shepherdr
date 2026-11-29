@@ -1,5 +1,5 @@
 // The demo's made-up worktrees, for a task's side panel: a few files, what each task changed, and GTM-15's pull request.
-import type { Diff, DiffFile, FileText, Patch, PortServer, PullRequest, WorktreeAsk } from '../../shared/types.ts'
+import type { Diff, DiffFile, FileText, Patch, PortServer, PullRequest, SpaceFilesAsk, WorktreeAsk } from '../../shared/types.ts'
 
 const FILES: Record<string, string> = {
   'README.md': '# gtm\n\nGo-to-market workflows: webhooks in, enrichment, outbound.\n\n```sh\nbun install\nbun test\n```\n',
@@ -95,6 +95,15 @@ export function demoWorktree(ask: WorktreeAsk, has: boolean): unknown {
   return pr ? { pr } : { pr: null, why: 'No pull request yet.' }
 }
 
+/** a space's own folder, made up for the demo: the same files a task's worktree shows, read only */
+export function demoSpaceFiles(ask: SpaceFilesAsk, exists: boolean): unknown {
+  if (!exists) throw new Error(`No space ${ask.space}.`)
+  if (ask.what === 'files') return { files: Object.keys(FILES).sort() }
+  const text = FILES[ask.path]
+  if (text === undefined) throw new Error('No such file.')
+  return (text.includes('\0') ? { path: ask.path, size: 2048, binary: true } : { path: ask.path, size: text.length, text }) satisfies FileText
+}
+
 /** the demo tasks with a pull request open */
 export const DEMO_PRS = Object.fromEntries(Object.entries(PRS).map(([id, p]) => [id, { number: p.number, url: p.url }]))
 
@@ -105,3 +114,8 @@ export const DEMO_PORTS: PortServer[] = [
   { port: 5173, url: 'http://127.0.0.1:5173', process: 'vite', cwd: '~/dev/gtm/docs' },
   { port: 8080, url: 'http://127.0.0.1:8080' },
 ]
+
+/** the same, on the machine that runs a space: the space's own folder marked instead of a task's worktree */
+export function demoSpacePorts(root: string): PortServer[] {
+  return DEMO_PORTS.map((s) => ({ ...s, mine: !!s.cwd && (s.cwd === root || s.cwd.startsWith(`${root}/`)) }))
+}

@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseProcNet, PORT_CAP, portUrl, procAddress, reachable, readPorts } from '../server/live/ports.ts'
+import { parseProcNet, parseRemotePorts, PORT_CAP, portUrl, portsFrom, procAddress, reachable, readPorts } from '../server/live/ports.ts'
 
 const dirs: string[] = []
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
@@ -138,6 +138,20 @@ describe('the list', () => {
     expect(list.at(-1)!.port).toBe(7000 + PORT_CAP - 1)
     expect(readPorts({ proc: fakeProc({}), uid: 1000 })).toEqual([])
     expect(readPorts({ proc: join(tmpdir(), 'shep-proc-does-not-exist'), uid: 1000 })).toEqual([])
+  })
+
+  test("another machine's /proc, as its perl prints it: its listeners, with who owns each", () => {
+    const out = ['0\t0100007F:1F90\t111\t1234\tbun\t/home/a/gtm', '0\t0100007F:0BB8\t222\t\t\t', '1\t00000000000000000000000001000000:1538\t333\t2345\tvite\t/home/a/gtm/docs'].join('\n')
+    const { listeners, owners } = parseRemotePorts(out)
+    expect(listeners.map((l) => l.port)).toEqual([8080, 3000, 5432])
+    expect(owners.get(111)).toEqual({ pid: 1234, comm: 'bun', cwd: '/home/a/gtm' })
+    expect(owners.has(222)).toBe(false)
+    // the panel's answer is the same, whoever read /proc: the space's own folder marked
+    expect(portsFrom(listeners, { owners, worktree: '/home/a/gtm' }).map((s) => [s.port, s.process, !!s.mine])).toEqual([
+      [3000, undefined, false],
+      [5432, 'vite', true],
+      [8080, 'bun', true],
+    ])
   })
 
   test('the URL a press opens is one the socket answers on', () => {

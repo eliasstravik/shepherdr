@@ -1,6 +1,6 @@
 // A source fills the view model and carries out actions. The live source reads herdr and the CLIs' logs; the demo
 // source holds the prototype's fictional world, for side-by-side review and tests.
-import type { Action, ActivityAnswer, ActivityAsk, AddSpace, Alert, Chat, Folders, PortServer, Snapshot, TermScreen, WorktreeAsk } from '../shared/types.ts'
+import type { Action, ActivityAnswer, ActivityAsk, AddSpace, Alert, Chat, Folders, PortServer, Snapshot, SpaceFilesAsk, TermScreen, WorktreeAsk } from '../shared/types.ts'
 import type { WebConfig } from './web.ts'
 
 export type SourceEvents = {
@@ -58,15 +58,21 @@ export interface Source extends Emitter<SourceEvents> {
   /** a task's worktree, read only, for its side panel: its files, a file, its diff against its base, a file's diff,
    *  its pull request. Never anything outside that worktree. */
   worktree?(ask: WorktreeAsk): Promise<unknown>
+  /** a space's own folder, read only, for its side panel: its files, a file. Never anything outside that folder. */
+  spaceFiles?(ask: SpaceFilesAsk): Promise<unknown>
   /** this user's loopback listeners on a task's machine, for the Browser panel's Servers list: read only, and never
    *  anything a same-machine browser cannot open */
   ports?(task: string): Promise<PortServer[]>
+  /** the same, on the machine that runs the space */
+  portsSpace?(space: string): Promise<PortServer[]>
   /** a chat's activity: a turn's steps, a step's raw output, a background job's steps or output */
   activity?(ask: ActivityAsk): Promise<ActivityAnswer>
   /** a voice call's audio bridge (live) */
   voice?(chat: string, ws: { send(d: ArrayBuffer | string): void; close(): void }): { audio(d: ArrayBuffer): void; end(): void }
   /** a Browser panel's link to a task's shared browser (live, with the browser plugin) */
   browser?(task: string, ws: { send(d: string): void; close(): void; buffered?(): number }): { message(d: string): void; end(): void }
+  /** a space panel's link to the space's own browser: its own session, on the machine that runs the space */
+  browserSpace?(space: string, ws: { send(d: string): void; close(): void; buffered?(): number }): { message(d: string): void; end(): void }
   /** before it stops: what must not be cut halfway (a merge) finishes; true when it waited for something */
   drain?(): Promise<boolean>
   stop?(): void

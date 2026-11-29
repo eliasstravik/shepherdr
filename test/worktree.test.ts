@@ -6,7 +6,7 @@ import { execSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checksOf, diffFiles, diffPatch, ghRepo, listFiles, pullRequest, readFile, safeRel } from '../server/live/worktree.ts'
+import { checksOf, diffFiles, diffPatch, ghRepo, listFiles, pullRequest, readFile, safeRel, spaceTree } from '../server/live/worktree.ts'
 
 const sh = (cmd: string, cwd: string) => execSync(cmd, { cwd, shell: '/bin/sh', encoding: 'utf8' }).trim()
 
@@ -42,6 +42,45 @@ function setup() {
   symlinkSync(join(dir, 'outside.txt'), join(wt, 'escape.txt'))
   return { dir, repo, wt }
 }
+
+describe("a space's folder", () => {
+  test('lists what the folder holds, inside it and never outside: no .., no absolute path, no link leading out', async () => {
+    const { dir, repo } = setup()
+    const { files } = await spaceTree(repo, 'files')
+    expect(files).toContain('README.md')
+    expect(files).toContain('src/a.ts')
+    expect(files).not.toContain('.env')
+    // a file inside it reads, by the same rules as a task's worktree
+    expect(await spaceTree(repo, 'file', 'src/a.ts')).toEqual({ path: 'src/a.ts', size: 38, text: 'export const a = 1\nexport const b = 2\n' })
+    // and nothing outside it: a path out, an absolute one, a link that leads out, an ignored file
+    for (const bad of ['../outside.txt', '../repo/README.md', '/etc/passwd', 'src/../../outside.txt', '', '.env']) {
+      await expect(spaceTree(repo, 'file', bad)).rejects.toThrow('No such file.')
+    }
+    // a link in the folder that leads out is not read either
+    symlinkSync(join(dir, 'outside.txt'), join(repo, 'escape.txt'))
+    sh('git add escape.txt && git commit -qm link', repo)
+    await expect(spaceTree(repo, 'file', 'escape.txt')).rejects.toThrow('No such file.')
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('a folder that is not a git repo (a home space) is walked instead, and confined the same way', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shep-home-'))
+    mkdirSync(join(dir, 'notes'))
+    writeFileSync(join(dir, 'notes/today.md'), '# today\n')
+    mkdirSync(join(dir, 'node_modules/x'), { recursive: true })
+    writeFileSync(join(dir, 'node_modules/x/index.js'), 'x\n')
+    writeFileSync(join(dir, 'outside.txt'), 'not yours\n')
+    writeFileSync(join(tmpdir(), 'shep-home-outside.txt'), 'not yours\n')
+    symlinkSync(join(tmpdir(), 'shep-home-outside.txt'), join(dir, 'escape.txt'))
+    const { files } = await spaceTree(dir, 'files')
+    expect(files).toContain('notes/today.md')
+    expect(files).not.toContain('node_modules/x/index.js')
+    expect(await spaceTree(dir, 'file', 'notes/today.md')).toEqual({ path: 'notes/today.md', size: 8, text: '# today\n' })
+    for (const bad of ['../elsewhere', '/etc/passwd', 'escape.txt']) await expect(spaceTree(dir, 'file', bad)).rejects.toThrow('No such file.')
+    rmSync(join(tmpdir(), 'shep-home-outside.txt'), { force: true })
+    rmSync(dir, { recursive: true, force: true })
+  })
+})
 
 describe("a task's files", () => {
   test('listed: tracked and new ones, never ignored ones or .git', async () => {

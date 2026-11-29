@@ -6,7 +6,7 @@ import { basename, dirname, join, normalize } from 'node:path'
 import { notifies, waiting } from '../shared/alerts.ts'
 import { buildId } from '../shared/build.ts'
 import { fileType } from '../shared/files.ts'
-import type { Action, AddSpace, ServerEvent, UpdateStatus, WorktreeAsk } from '../shared/types.ts'
+import type { Action, AddSpace, ServerEvent, SpaceFilesAsk, UpdateStatus, WorktreeAsk } from '../shared/types.ts'
 import { frameResponse, wrapPage } from './frame.ts'
 import type { Source } from './source.ts'
 import type { Push } from './push.ts'
@@ -25,7 +25,7 @@ type LiveSock = {
   /** it has said once what it shows */
   ready?: boolean
 }
-type Sock = LiveSock | { kind: 'voice'; chat: string; bridge?: ReturnType<NonNullable<Source['voice']>> } | { kind: 'browser'; task: string; bridge?: ReturnType<NonNullable<Source['browser']>> }
+type Sock = LiveSock | { kind: 'voice'; chat: string; bridge?: ReturnType<NonNullable<Source['voice']>> } | { kind: 'browser'; task: string; space: string; bridge?: ReturnType<NonNullable<Source['browser']>> }
 
 const FONT = join(import.meta.dir, '..', 'node_modules', 'inter-ui', 'variable', 'InterVariable.woff2')
 
@@ -159,7 +159,7 @@ export function startApp({ source, dist, push, port, host = '127.0.0.1', updates
       if (path === '/api/voice') return srv.upgrade(req, { data: { kind: 'voice', chat: q.get('chat') ?? '' } }) ? undefined : new Response('upgrade failed', { status: 400 })
       if (path === '/api/browser') {
         if (!source.browser) return new Response('no browser here', { status: 404 })
-        return srv.upgrade(req, { data: { kind: 'browser', task: q.get('task') ?? '' } }) ? undefined : new Response('upgrade failed', { status: 400 })
+        return srv.upgrade(req, { data: { kind: 'browser', task: q.get('task') ?? '', space: q.get('space') ?? '' } }) ? undefined : new Response('upgrade failed', { status: 400 })
       }
 
       try {
@@ -192,10 +192,22 @@ export function startApp({ source, dist, push, port, host = '127.0.0.1', updates
           const ask = { task: q.get('task') ?? '', what, path: q.get('path') ?? '' } as WorktreeAsk
           return json(await source.worktree(ask))
         }
+        if (path === '/api/space-files') {
+          if (!source.spaceFiles) return json({ error: 'Not possible here.' }, 404)
+          const what = q.get('what')
+          if (what !== 'files' && what !== 'file') return json({ error: 'Ask for files or file.' }, 400)
+          const ask = { space: q.get('space') ?? '', what, path: q.get('path') ?? '' } as SpaceFilesAsk
+          return json(await source.spaceFiles(ask))
+        }
         if (path === '/api/ports') {
-          if (!source.ports) return json({ error: 'Not possible here.' }, 404)
           const task = q.get('task') ?? ''
-          if (!task) return json({ error: 'Ask for a task.' }, 400)
+          const space = q.get('space') ?? ''
+          if (space) {
+            if (!source.portsSpace) return json({ error: 'Not possible here.' }, 404)
+            return json({ ports: await source.portsSpace(space) })
+          }
+          if (!source.ports) return json({ error: 'Not possible here.' }, 404)
+          if (!task) return json({ error: 'Ask for a task or a space.' }, 400)
           return json({ ports: await source.ports(task) })
         }
         if (path === '/api/activity') {
@@ -275,6 +287,8 @@ export function startApp({ source, dist, push, port, host = '127.0.0.1', updates
         } else if (ws.data.kind === 'voice' && source.voice) {
           calls.add(ws)
           ws.data.bridge = source.voice(ws.data.chat, { send: (d) => ws.send(d), close: () => ws.close() })
+        } else if (ws.data.kind === 'browser' && ws.data.space && source.browserSpace) {
+          ws.data.bridge = source.browserSpace(ws.data.space, { send: (d) => ws.send(d), close: () => ws.close(), buffered: () => ws.getBufferedAmount() })
         } else if (ws.data.kind === 'browser' && source.browser) {
           ws.data.bridge = source.browser(ws.data.task, { send: (d) => ws.send(d), close: () => ws.close(), buffered: () => ws.getBufferedAmount() })
         }
@@ -374,7 +388,7 @@ export function sameSite(req: Request, path: string, host = req.headers.get('hos
   if (writes && origin !== null && req.headers.get('x-shepherdr') !== '1') return false
   // fetch metadata: a cross-site request is never let through, Origin or not
   const site = req.headers.get('sec-fetch-site')
-  if (site === 'cross-site' && (writes || path === '/api/ws' || path === '/api/voice' || path === '/api/browser' || path === '/api/file' || path === '/api/folders' || path === '/api/worktree' || path === '/api/ports' || path === '/api/activity' || path === '/api/chat')) return false
+  if (site === 'cross-site' && (writes || path === '/api/ws' || path === '/api/voice' || path === '/api/browser' || path === '/api/file' || path === '/api/folders' || path === '/api/worktree' || path === '/api/space-files' || path === '/api/ports' || path === '/api/activity' || path === '/api/chat')) return false
   return true
 }
 

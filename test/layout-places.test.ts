@@ -207,7 +207,7 @@ describe.skipIf(!browser)("a place's Autopilot", () => {
       const pop = page.getByRole('menu', { name: 'Menu' })
       const sw = pop.getByRole('menuitemcheckbox', { name: 'Autopilot' })
       await sw.waitFor()
-      expect(await pop.getByRole('menuitem').allTextContents()).toEqual(['Search in this chat', 'Search this chat and beyond', 'Restart agent…', expect.stringContaining('Terminal'), 'Artifacts'])
+      expect(await pop.getByRole('menuitem').allTextContents()).toEqual(['Search in this chat', 'Search this chat and beyond', 'Restart agent…', expect.stringContaining('Terminal'), 'Artifacts', 'Browser', 'Files'])
       expect(await pop.locator('[role=group]').count()).toBe(0)
       expect(await sw.getAttribute('aria-checked')).toBe('false')
       expect(await pop.getByText('Off: does what you ask').count()).toBe(1)
@@ -364,10 +364,11 @@ describe.skipIf(!browser)('the ⋯ menu is one design', () => {
       const more = page.getByRole('button', { name: 'Menu', exact: true })
       const menus = page.getByRole('menu')
       const gone = () => menus.waitFor({ state: 'detached' })
-      // a tap or click on the chat, well away from it (under the ⋯ menu, which comes down a third of a phone's height)
+      // a tap or click on the chat, well away from it (the ⋯ menu comes down past the middle: space, search, the
+      // terminal, artifacts and the space's own panel; the phone keeps to the gutter left of the messages)
       const outside = async () => {
-        if (name === 'phone') await page.touchscreen.tap(viewport.width / 2, viewport.height / 2)
-        else await page.mouse.click(viewport.width / 2, viewport.height / 2)
+        if (name === 'phone') await page.touchscreen.tap(8, viewport.height - 180)
+        else await page.mouse.click(viewport.width / 2, viewport.height - 120)
       }
       await plus.click()
       await menus.waitFor()
@@ -423,9 +424,13 @@ describe.skipIf(!browser)('the ⋯ menu is one design', () => {
     await page.keyboard.press('ArrowDown')
     expect(await focused()).toBe('Artifacts')
     await page.keyboard.press('ArrowDown')
+    expect(await focused()).toBe('Browser')
+    await page.keyboard.press('ArrowDown')
+    expect(await focused()).toBe('Files')
+    await page.keyboard.press('ArrowDown')
     expect(await focused()).toBe('Autopilot')
     await page.keyboard.press('End')
-    expect(await focused()).toBe('Artifacts')
+    expect(await focused()).toBe('Files')
     // the focused row shows the ring inside its own corners
     expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineOffset)).toBe('-2px')
     await page.keyboard.press('Escape')

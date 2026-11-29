@@ -1,0 +1,80 @@
+- generic [ref=f11e7]:
+  - generic [ref=f11e8]:
+    - button "Places" [ref=f11e10] [cursor=pointer]
+    - generic [ref=f11e13]:
+      - generic [ref=f11e14]: gtm
+      - generic [ref=f11e18]: Space on vm-str
+    - button "Menu" [ref=f11e22] [cursor=pointer]
+  - generic [ref=f11e26]:
+    - generic [ref=f11e30]:
+      - generic [ref=f11e33]:
+        - 'button "Ready GTM-15 is ready to merge · PR #128" [ref=f11e34] [cursor=pointer]':
+          - img "Ready" [ref=f11e35]
+          - generic [ref=f11e36]:
+            - generic [ref=f11e37]: GTM-15 is ready to merge
+            - generic [ref=f11e38]:
+              - text: ·
+              - 'link "PR #128" [ref=f11e39]'
+        - generic [ref=f11e40]:
+          - button "React" [ref=f11e41] [cursor=pointer]
+          - button "Reply" [ref=f11e44] [cursor=pointer]
+      - generic [ref=f11e49]:
+        - 'button "Needs you GTM-14 needs you: Asks permission" [ref=f11e50] [cursor=pointer]':
+          - img "Needs you" [ref=f11e51]
+          - generic [ref=f11e52]: "GTM-14 needs you: Asks permission"
+        - generic [ref=f11e54]:
+          - button "React" [ref=f11e55] [cursor=pointer]
+          - button "Reply" [ref=f11e58] [cursor=pointer]
+      - generic [ref=f11e63]:
+        - 'button "Needs you GTM-16 needs you: Plan to approve" [ref=f11e64] [cursor=pointer]':
+          - img "Needs you" [ref=f11e65]
+          - generic [ref=f11e66]: "GTM-16 needs you: Plan to approve"
+        - generic [ref=f11e68]:
+          - button "React" [ref=f11e69] [cursor=pointer]
+          - button "Reply" [ref=f11e72] [cursor=pointer]
+      - generic [ref=f11e77]:
+        - 'button "Done GTM-12 is merged · PR #45" [ref=f11e78] [cursor=pointer]':
+          - img "Done" [ref=f11e79]
+          - generic [ref=f11e80]:
+            - generic [ref=f11e81]: GTM-12 is merged
+            - generic [ref=f11e82]:
+              - text: ·
+              - 'link "PR #45" [ref=f11e83]'
+        - generic [ref=f11e84]:
+          - button "React" [ref=f11e85] [cursor=pointer]
+          - button "Reply" [ref=f11e88] [cursor=pointer]
+      - generic [ref=f11e92]:
+        - generic [ref=f11e93]:
+          - 'generic "Message: press Enter to react" [ref=f11e94]': CI on main failed once on a flaky test. What should I do?
+          - generic [ref=f11e99]:
+            - button "React" [ref=f11e100] [cursor=pointer]
+            - button "Reply" [ref=f11e103] [cursor=pointer]
+        - generic [ref=f11e106]:
+          - generic [ref=f11e107]: Rerun CI on main?
+          - generic [ref=f11e111]:
+            - button "Rerun it" [ref=f11e112] [cursor=pointer]
+            - button "Skip the flaky test" [ref=f11e114] [cursor=pointer]
+            - button "Leave it for now" [ref=f11e116] [cursor=pointer]
+            - textbox "Note" [ref=f11e118]:
+              - /placeholder: Add a note (optional)
+            - button "Send" [disabled] [ref=f11e120]
+    - generic [ref=f11e123]:
+      - button "Attach files and more" [ref=f11e124] [cursor=pointer]
+      - generic [ref=f11e127]:
+        - textbox "Message gtm…" [ref=f11e128]:
+          - /placeholder: ""
+        - generic [aria-hidden]:
+          - generic: Message gtm…
+      - generic [ref=f11e129]:
+        - button "Talk to type" [ref=f11e130] [cursor=pointer]
+        - button "Voice call" [ref=f11e134] [cursor=pointer]
+  - generic [ref=f11e137]:
+    - group "View" [ref=f11e138]:
+      - button "Chat" [pressed] [ref=f11e139] [cursor=pointer]
+      - button [ref=f11e142] [cursor=pointer]:
+        - text: Tasks
+        - img "2 needs you, 1 ready · panel scope" [ref=f11e145]:
+          - generic [aria-hidden] [ref=f11e146]: "2"
+          - generic [aria-hidden] [ref=f11e147]: "1"
+      - button "Artifacts" [ref=f11e148] [cursor=pointer]
+    - button "Search" [ref=f11e151] [cursor=pointer]

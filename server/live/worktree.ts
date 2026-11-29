@@ -4,7 +4,8 @@
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { Diff, DiffFile, FileText, Patch, PullRequest, PrCheck, TreeFiles } from '../../shared/types.ts'
 import { actionJobs, git, mergeBase, noChecksAccess, sh } from './engine/git.ts'
-import { lstatSync, readHead, realpathSync, statSync } from './mfs.ts'
+import { lstatSync, readHead, readdirSync, realpathSync, statSync } from './mfs.ts'
+import { isRepo } from './engine/git.ts'
 
 /** the most files a tree lists */
 export const MAX_FILES = 20_000
@@ -68,6 +69,68 @@ function inside(wt: string, rel: string) {
 }
 
 const isBinary = (b: Uint8Array) => b.subarray(0, 8000).includes(0)
+
+/* ---------- a space's folder ---------- */
+
+/** folders never walked for a space's files: no .git (versions, not the folder's own work), no node_modules (thousands
+ *  of a dependency's files) */
+const SKIP_DIRS = new Set(['.git', 'node_modules'])
+
+/** a folder that is not a git repo, read only: what it holds, sorted, bounded, never a link followed into a folder */
+export async function walkFiles(root: string): Promise<TreeFiles> {
+  const real = realpathSync(root)
+  const files: string[] = []
+  const walk = (dir: string, rel: string) => {
+    let names: string[]
+    try {
+      names = readdirSync(dir).sort()
+    } catch {
+      return
+    }
+    for (const name of names) {
+      if (files.length >= MAX_FILES) return
+      const path = rel ? `${rel}/${name}` : name
+      const at = join(dir, name)
+      try {
+        const st = lstatSync(at)
+        if (st.isDirectory()) {
+          if (!SKIP_DIRS.has(name)) walk(at, path)
+        } else if (st.isFile()) files.push(path)
+        // a link is listed as a file: readFilePlain refuses one leading out of the folder
+        else if (st.isSymbolicLink() && !SKIP_DIRS.has(name)) files.push(path)
+      } catch {
+        continue
+      }
+    }
+  }
+  walk(real, '')
+  files.sort()
+  return { files: files.slice(0, MAX_FILES), more: files.length > MAX_FILES || undefined }
+}
+
+/** one file of a folder that is not a git repo: only inside it, a link only to something also inside it, and a binary
+ *  or a file past MAX_BYTES said as the worktree's own reader says them */
+export async function readFolderFile(root: string, path: unknown): Promise<FileText> {
+  const rel = safeRel(path)
+  const real = inside(root, rel)
+  const size = statSync(real).size
+  const head = readHead(real, Math.min(size, MAX_BYTES))
+  if (isBinary(head)) return { path: rel, size, binary: true }
+  return { path: rel, size, text: new TextDecoder().decode(head), tooBig: size > MAX_BYTES || undefined }
+}
+
+/**
+ * A space's own folder, read only, for the space panel: its files, or one file, by the same rules as a task's worktree
+ * (git lists it there, and only when it really lies inside the folder: no `..`, no absolute path, no link leading out)
+ * and nothing it ignores. A folder that is not a git repo (a home space) is walked instead, with the same confinement.
+ */
+export async function spaceTree(root: string, what: 'files'): Promise<TreeFiles>
+export async function spaceTree(root: string, what: 'file', path: unknown): Promise<FileText>
+export async function spaceTree(root: string, what: 'files' | 'file', path?: unknown): Promise<TreeFiles | FileText> {
+  const git = await isRepo(root)
+  if (what === 'files') return git ? listFiles(root) : walkFiles(root)
+  return git ? readFile(root, path) : readFolderFile(root, path)
+}
 
 const STATUS: Record<string, DiffFile['status']> = { A: 'added', M: 'modified', D: 'deleted', R: 'renamed', C: 'added', T: 'modified' }
 

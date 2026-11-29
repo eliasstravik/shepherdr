@@ -2,11 +2,11 @@
 // the real thing would, so every screen and case can be walked through without touching real agents.
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apart, asEmoji, artifactQuote, cardMessage, modeCard, nameProblem, slugify, type Action, type ActivityAsk, type AddSpace, type Artifact, type Chat, type FolderEntry, type Folders, type Machine, type Message, type Place, type Snapshot, type Task, type TaskStatus, type TermScreen, type UpdateCard, type WorktreeAsk } from '../../shared/types.ts'
+import { apart, asEmoji, artifactQuote, cardMessage, modeCard, nameProblem, slugify, type Action, type ActivityAsk, type AddSpace, type Artifact, type Chat, type FolderEntry, type Folders, type Machine, type Message, type Place, type Snapshot, type SpaceFilesAsk, type Task, type TaskStatus, type TermScreen, type UpdateCard, type WorktreeAsk } from '../../shared/types.ts'
 import { Emitter, type Source, type SourceEvents } from '../source.ts'
 import * as D from './data.ts'
 import { ARTIFACT_DATA, ARTIFACT_HTML, thumb } from './artifacts.ts'
-import { DEMO_PORTS, DEMO_PRS, demoWorktree } from './code.ts'
+import { DEMO_PORTS, DEMO_PRS, demoSpaceFiles, demoSpacePorts, demoWorktree } from './code.ts'
 import { demoActivity } from './activity.ts'
 import { settingsBlock } from '../live/prompts.ts'
 import { CLI_NAME, repositorySection, defaultOf, kindOf } from '../live/settings.ts'
@@ -18,7 +18,7 @@ const DEFAULT_WAYS = { review: defaultOf('brief.review') !== 'off', mustFix: def
 const DEFAULT_REVIEWER = { kind: kindOf(defaultOf('reviewer.agent')!)! }
 import { excerpt } from '../live/chatlines.ts'
 import { TABLE } from '../live/models.ts'
-import { Browsers } from '../live/browser.ts'
+import { Browsers, spaceSession } from '../live/browser.ts'
 import { shortUrl } from '../../shared/browser.ts'
 import { deleteSection, moveSpace, newSection, PINNED, renameSection, sectionProblem, setOrder, sortPlaces, type PlaceOrder, type SectionDefs } from '../../shared/order.ts'
 
@@ -162,6 +162,36 @@ export class DemoWorld extends Emitter<SourceEvents> implements Source {
   async ports(task: string) {
     if (!this.tasks.some((t) => t.id === task && t.agent)) throw new Error(`No task ${task}.`)
     return DEMO_PORTS
+  }
+
+  /* ---------- a space's own side panel: its folder and its browser ---------- */
+
+  private demoPlace(id: string) {
+    return this.places.find((p) => p.id === id || p.chat === id)
+  }
+
+  async spaceFiles(ask: SpaceFilesAsk) {
+    return demoSpaceFiles(ask, !!this.demoPlace(ask.space))
+  }
+
+  async portsSpace(space: string) {
+    const p = this.demoPlace(space)
+    if (!p) throw new Error(`No space ${space}.`)
+    return demoSpacePorts(p.home ? '~' : this.projectPath(p))
+  }
+
+  browserSpace(space: string, out: { send(d: string): void; close(): void; buffered?(): number }) {
+    if (!this.demoPlace(space)) {
+      out.send(JSON.stringify({ type: 'error', gone: true, message: 'No such space here.' }))
+      out.close()
+      return { message() {}, end() {} }
+    }
+    if (!this.browsers) {
+      out.send(JSON.stringify({ type: 'error', message: 'The demo has no browser.' }))
+      out.close()
+      return { message() {}, end() {} }
+    }
+    return this.browsers.attach(spaceSession(space), out)
   }
 
   async folders(machine: string, path: string): Promise<Folders> {

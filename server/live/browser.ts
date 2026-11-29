@@ -33,6 +33,31 @@ export const isTaskId = (s: string) => /^[A-Za-z0-9]+-\d+$/.test(s)
 /** where a task's browser keeps its sign-ins between restarts */
 export const profileOf = (task: string) => join(boxDir(), 'browser', task)
 
+/** a space's browser session: named for its place, never a task's (a task id is `SHE-61`, which a session name with
+ *  an underscore can never be), so the two never share a session or a profile */
+export const SPACE_PREFIX = 'space_'
+
+/** one part of a place id, one way only: anything but letters, digits, dots and dashes as %<hex>, so no two places can
+ *  make the same session (a machine with an underscore and a space with a dash stay apart) */
+const part = (s: string) => s.replace(/[^A-Za-z0-9.-]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)
+
+/** `space_<machine>~<space>`, from a place id `p:<machine>:<space>`: unique per space, and a `~` no part can hold */
+export function spaceSession(place: string) {
+  const id = place.replace(/^p:/, '')
+  const at = id.indexOf(':')
+  const machine = at < 0 ? '' : id.slice(0, at)
+  const name = at < 0 ? id : id.slice(at + 1)
+  return `${SPACE_PREFIX}${part(machine)}~${part(name)}`
+}
+
+/** one of Shepherdr's sessions for a space: exactly that shape, no path in it (never closed or swept as a task's) */
+export const isSpaceSession = (s: string) => /^space_[A-Za-z0-9.%-]*~[A-Za-z0-9.%-]+$/.test(s)
+
+/** the environment that puts a space's browser in its own session and profile */
+export function spaceEnv(place: string): Record<string, string> {
+  return browserEnv(spaceSession(place))
+}
+
 /** the environment that puts every agent-browser command in a task's terminal on its shared browser */
 export function browserEnv(task: string): Record<string, string> {
   return { AGENT_BROWSER_NAMESPACE: NAMESPACE, AGENT_BROWSER_SESSION: task, AGENT_BROWSER_PROFILE: profileOf(task) }
@@ -591,7 +616,7 @@ export class Browsers {
 
   /** a task stopped or merged: its browser closes (and with forget, a merged task's sign-ins go too) */
   async close(task: string, forget = false) {
-    if (!isTaskId(task)) return
+    if (!isTaskId(task) && !isSpaceSession(task)) return
     const h = this.hubs.get(task)
     if (h) {
       this.hubs.delete(task)
@@ -661,7 +686,7 @@ export class Browsers {
         const h = this.hubs.get(task)
         return !h?.clients.size && !h?.starting
       }
-      const due = [...since.keys()].filter((t) => isTaskId(t) && this.o.idleClose!(t) !== null && quiet(t))
+      const due = [...since.keys()].filter((t) => (isTaskId(t) || isSpaceSession(t)) && this.o.idleClose!(t) !== null && quiet(t))
       if (!due.length) return []
       const used = await this.usedAt(due)
       const closed: string[] = []
@@ -687,12 +712,12 @@ export class Browsers {
     }
   }
 
-  /** browsers whose task is gone, stopped or done (left over from a restart, or opened again after): closed. Says
-   *  which tasks they were */
-  async sweep(keep: (task: string) => boolean, forget: (task: string) => boolean): Promise<string[]> {
+  /** browsers whose task or space is gone, stopped or done (left over from a restart, or opened again after): closed.
+   *  Says which sessions they were */
+  async sweep(keep: (session: string) => boolean, forget: (session: string) => boolean): Promise<string[]> {
     const open = new Set((await this.chromes()).map((c) => c.task))
     if (await this.usable()) for (const s of await this.sessions()) open.add(s)
-    const closed = [...open].filter((s) => isTaskId(s) && !keep(s))
+    const closed = [...open].filter((s) => (isTaskId(s) || isSpaceSession(s)) && !keep(s))
     for (const s of closed) await this.close(s, forget(s))
     return closed
   }
@@ -710,7 +735,7 @@ export function chromesIn(ps: string, flag: string): Chrome[] {
     const at = m ? m[3].indexOf(flag) : -1
     if (!m || at < 0) continue
     const task = m[3].slice(at + flag.length).split(' ')[0]
-    if (isTaskId(task)) out.push({ pid: Number(m[1]), task, age: elapsed(m[2]) })
+    if (isTaskId(task) || isSpaceSession(task)) out.push({ pid: Number(m[1]), task, age: elapsed(m[2]) })
   }
   return out
 }

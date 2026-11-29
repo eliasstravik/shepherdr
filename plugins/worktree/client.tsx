@@ -1,7 +1,8 @@
 // Worktree: three items of a task's side panel, all read only. Files browses the task's worktree and shows a file,
 // highlighted; Diff shows what the task changed against main (its files as a tree, each file's unified diff, lines
 // added and taken out); Pull request shows the task's PR on GitHub (state, checks, a link), greyed out until one is
-// open. The server reads only that worktree (server/live/worktree.ts).
+// open. The server reads only that worktree (server/live/worktree.ts). A space's own panel gets Files only, read only,
+// rooted at the space's folder: the same tree and the same rendering, no diff.
 import clsx from 'clsx'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { definePlugin, setUI, useStore } from '@client/kernel.ts'
@@ -9,11 +10,13 @@ import { Markdown } from '@plugins/chat/markdown.tsx'
 import { sealedPage } from '@shared/sealed.ts'
 import { escapeHtml, highlighter, HIGHLIGHT_MAX, highlightLine, highlightLines, languageOf, loadHighlighter } from '@client/highlight.ts'
 import { BackIcon, CheckCircleIcon, ClockIcon, DiffIcon, FileIcon, FolderIcon, FolderOpenIcon, ic, IconButton, MinusCircleIcon, NextIcon, OpenIcon, PrIcon, ReloadIcon, SearchIcon, Small, XCircleIcon } from '@client/ui.tsx'
-import type { Diff, DiffFile, FileText, Patch, PrCheck, PullRequest, Task, TreeFiles } from '@shared/types.ts'
+import type { Diff, DiffFile, FileText, Patch, Place, PrCheck, PullRequest, Task, TreeFiles } from '@shared/types.ts'
 
 /* ---------- asking the server ---------- */
 
 type Ask = { what: 'files' | 'diff' | 'pr' } | { what: 'file' | 'patch'; path: string }
+/** what a panel reads: a task's worktree, or a space's own folder */
+type Scope = { kind: 'task' | 'space'; id: string }
 /** manual: asked by a press of Refresh (it spins then; the asks every few seconds don't) */
 type Got<T> = { data?: T; error?: string; loading: boolean; manual?: boolean }
 
@@ -22,15 +25,15 @@ const got = new Map<string, Got<unknown>>()
 const listeners = new Set<() => void>()
 const changed = () => listeners.forEach((l) => l())
 
-const keyOf = (task: string, a: Ask) => `${task}|${a.what}|${'path' in a ? a.path : ''}`
+const keyOf = (scope: Scope, a: Ask) => `${scope.kind}:${scope.id}|${a.what}|${'path' in a ? a.path : ''}`
 
-async function ask(task: string, a: Ask, manual = false) {
-  const k = keyOf(task, a)
+async function ask(scope: Scope, a: Ask, manual = false) {
+  const k = keyOf(scope, a)
   got.set(k, { ...(got.get(k) ?? {}), loading: true, manual })
   changed()
   try {
-    const q = new URLSearchParams({ task, what: a.what, ...('path' in a ? { path: a.path } : {}) })
-    const r = await fetch(`api/worktree?${q}`)
+    const q = new URLSearchParams({ [scope.kind]: scope.id, what: a.what, ...('path' in a ? { path: a.path } : {}) })
+    const r = await fetch(scope.kind === 'space' ? `api/space-files?${q}` : `api/worktree?${q}`)
     const b = (await r.json().catch(() => ({}))) as { error?: string }
     got.set(k, r.ok ? { data: b, loading: false } : { error: b.error ?? `It said ${r.status}.`, loading: false })
   } catch {
@@ -40,8 +43,8 @@ async function ask(task: string, a: Ask, manual = false) {
 }
 
 /** an ask's answer, asked when shown and again every `every` ms while it shows */
-function useAsk<T>(task: string, a: Ask | null, every = 0): Got<T> & { reload: () => void; spin: boolean } {
-  const k = a ? keyOf(task, a) : ''
+function useAsk<T>(scope: Scope, a: Ask | null, every = 0): Got<T> & { reload: () => void; spin: boolean } {
+  const k = a ? keyOf(scope, a) : ''
   const v = useSyncExternalStore(
     (l) => {
       listeners.add(l)
@@ -51,16 +54,16 @@ function useAsk<T>(task: string, a: Ask | null, every = 0): Got<T> & { reload: (
   ) as Got<T> | undefined
   useEffect(() => {
     if (!a) return
-    ask(task, a)
+    ask(scope, a)
     if (!every) return
-    const t = setInterval(() => document.visibilityState === 'visible' && ask(task, a), every)
+    const t = setInterval(() => document.visibilityState === 'visible' && ask(scope, a), every)
     return () => clearInterval(t)
     // the key says all an ask is
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [k, every])
   const now = v ?? { loading: !!a }
   // Refresh spins while you asked, or while nothing has come yet; a quiet ask now and then doesn't spin it
-  return { ...now, spin: now.loading && (!!now.manual || !now.data), reload: () => a && ask(task, a, true) }
+  return { ...now, spin: now.loading && (!!now.manual || !now.data), reload: () => a && ask(scope, a, true) }
 }
 
 /* ---------- a tree of paths ---------- */
@@ -336,9 +339,9 @@ function walk(e: KeyboardEvent<HTMLDivElement>) {
   to.focus()
 }
 
-function FilesView({ task }: { task: Task }) {
-  const tree = useAsk<TreeFiles>(task.id, { what: 'files' })
-  const [picked, pick] = usePicked(task.id, 'files')
+function FilesView({ scope, keyId }: { scope: Scope; keyId: string }) {
+  const tree = useAsk<TreeFiles>(scope, { what: 'files' })
+  const [picked, pick] = usePicked(keyId, 'files')
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(() => new Set<string>(picked ? picked.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/')) : []))
   const files = tree.data?.files ?? []
@@ -393,11 +396,11 @@ function FilesView({ task }: { task: Task }) {
       </div>
     </>
   )
-  return <Panes list={list} picked={!!picked} onBack={() => pick(undefined)} pick={picked ? <FileView key={picked} task={task} path={picked} /> : null} />
+  return <Panes list={list} picked={!!picked} onBack={() => pick(undefined)} pick={picked ? <FileView key={picked} scope={scope} path={picked} /> : null} />
 }
 
-function FileView({ task, path }: { task: Task; path: string }) {
-  const f = useAsk<FileText>(task.id, { what: 'file', path })
+function FileView({ scope, path }: { scope: Scope; path: string }) {
+  const f = useAsk<FileText>(scope, { what: 'file', path })
   const kind = kindOf(path)
   const text = f.data?.text ?? ''
   return (
@@ -457,7 +460,8 @@ function Counts({ add, del, className }: { add: number; del: number; className?:
 }
 
 function DiffView({ task }: { task: Task }) {
-  const d = useAsk<Diff>(task.id, { what: 'diff' }, 15_000)
+  const scope: Scope = { kind: 'task', id: task.id }
+  const d = useAsk<Diff>(scope, { what: 'diff' }, 15_000)
   const [picked, pick] = usePicked(task.id, 'diff')
   const files = d.data?.files ?? []
   const nodes = useMemo(() => treeOf(files.map((f) => f.path), true), [files])
@@ -550,7 +554,7 @@ export function patchLines(patch: string): Line[] {
 }
 
 function PatchView({ task, file }: { task: Task; file: DiffFile }) {
-  const p = useAsk<Patch>(task.id, { what: 'patch', path: file.path })
+  const p = useAsk<Patch>({ kind: 'task', id: task.id }, { what: 'patch', path: file.path })
   const h = useHighlighter()
   const lines = useMemo(() => (p.data?.text ? patchLines(p.data.text) : []), [p.data?.text])
   const lang = h ? languageOf(file.path, h) : null
@@ -610,7 +614,7 @@ function PatchView({ task, file }: { task: Task; file: DiffFile }) {
 
 /** the task's PR, as gh tells it (kept a little while on the server) */
 function usePr(task: Task) {
-  return useAsk<{ pr: PullRequest | null; why?: string }>(task.id, { what: 'pr' }, 60_000)
+  return useAsk<{ pr: PullRequest | null; why?: string }>({ kind: 'task', id: task.id }, { what: 'pr' }, 60_000)
 }
 
 /** greyed out until the task has a PR: what the snapshot says (SHE-59), else what gh said */
@@ -720,6 +724,17 @@ function PrView({ task }: { task: Task }) {
   )
 }
 
+/** a task's Files item: its worktree */
+function TaskFilesView({ task }: { task: Task; chatKey: string }) {
+  return <FilesView scope={{ kind: 'task', id: task.id }} keyId={task.id} />
+}
+
+/** A space's own folder, read only, for its panel: the same tree and the same rendering as a task's Files, no diff, no
+ *  writes and nothing outside the folder */
+export function SpaceFilesView({ place }: { place: Place; chatKey: string }) {
+  return <FilesView scope={{ kind: 'space', id: place.id }} keyId={`space:${place.id}`} />
+}
+
 /** a done task's worktree is put away: nothing left to browse or compare (worded as the browser's) */
 const mergedOff = (task: Task) => (task.status === 'done' ? `${task.id} is done: its worktree was put away.` : null)
 
@@ -727,9 +742,11 @@ export default definePlugin({
   name: 'worktree',
   setup(reg) {
     reg.taskPanel.push(
-      { id: 'files', order: 20, label: 'Files', Icon: FolderIcon, useOff: mergedOff, View: FilesView },
+      { id: 'files', order: 20, label: 'Files', Icon: FolderIcon, useOff: mergedOff, View: TaskFilesView },
       { id: 'diff', order: 30, label: 'Diff', Icon: DiffIcon, useOff: mergedOff, View: DiffView },
       { id: 'pr', order: 40, label: 'Pull request', Icon: PrIcon, useOff: usePrOff, View: PrView },
     )
+    // a space's own folder, read only: for looking
+    reg.spacePanel.push({ id: 'files', order: 20, label: 'Files', Icon: FolderIcon, View: SpaceFilesView })
   },
 })

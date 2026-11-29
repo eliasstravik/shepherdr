@@ -850,6 +850,9 @@ export interface PullRequest {
 /** what the side panel asks of a task's worktree */
 export type WorktreeAsk = { task: string } & ({ what: 'files' } | { what: 'file'; path: string } | { what: 'diff' } | { what: 'patch'; path: string } | { what: 'pr' })
 
+/** what a space's own Files panel asks of its folder: its files, or one file. Never anything outside that folder */
+export type SpaceFilesAsk = { space: string } & ({ what: 'files' } | { what: 'file'; path: string })
+
 /** a localhost server the Browser panel can open: a listener of this user's on the task's machine, read from /proc */
 export interface PortServer {
   port: number
@@ -859,7 +862,7 @@ export interface PortServer {
   process?: string
   /** the directory it runs in, when it can be read */
   cwd?: string
-  /** its directory is inside the task's own worktree */
+  /** its directory is inside the task's own worktree (or the space's own folder) */
   mine?: boolean
 }
 

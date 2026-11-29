@@ -94,12 +94,12 @@ export function ChatColumn({ children }: { children: ReactNode }) {
   )
 }
 
-/** An open task's side panel, right of its chat; hidden, it is out of reach of Tab and screen readers too */
-export function PanelColumn({ children }: { children: ReactNode }) {
+/** An open task's (or a space's) side panel, right of its chat; hidden, it is out of reach of Tab and screen readers too */
+export function PanelColumn({ children, id = 'task-panel', label = 'Task panel' }: { children: ReactNode; id?: string; label?: string }) {
   const open = useUI((u) => u.sidebars.panelOpen)
   return (
     <div className="min-w-0 overflow-hidden" inert={!open}>
-      <aside id="task-panel" aria-label="Task panel" className="flex h-full w-(--panel-open) flex-col border-l border-line bg-bg">
+      <aside id={id} aria-label={label} className="flex h-full w-(--panel-open) flex-col border-l border-line bg-bg">
         {children}
       </aside>
     </div>
