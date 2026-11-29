@@ -7,8 +7,8 @@ or any agent that takes an MCP server on stdio.
 ## What shows views
 
 With MCP Apps on (Settings › Plugins), for agents Shepherdr starts (tasks and Assistant chats), on this computer and on
-linked VMs alike. Every row is a case in `service/mcp/matrix.test.ts` (Claude Code and Codex, Mac and VM), except
-where it says otherwise.
+linked VMs alike. `service/mcp/matrix.test.ts` runs these rows as cases (Claude Code and Codex, Mac and VM); the
+SSE, own-terminal and Codex plugin HTTP rows follow from the code and aren't run.
 
 | Where the server comes from | Claude Code | Codex |
 | --- | --- | --- |

@@ -309,6 +309,8 @@ test("Codex plugin: its server replaced by one behind herdr-mcp with the plugin'
   // Codex that can't list without its plugins: as before, command and args only
   const old = (argv: string[]) => (argv[1] === "--disable" ? { code: 2, stdout: "" } : { code: 0, stdout: JSON.stringify([board]) });
   expect(wrapArgv(["codex"], { ...o, run: old })).toEqual(["codex", "-c", `mcp_servers.board.command="${SELF}"`, "-c", `mcp_servers.board.args=["board","--","node","/p/server/board.mjs"]`]);
+});
+
 test("Claude: a folder's HTTP server goes behind herdr-mcp --url only when it needs no sign-in", () => {
   const { repo, o } = place();
   json(join(repo, ".mcp.json"), { mcpServers: {

@@ -47,11 +47,19 @@ function machine(off = false, company?: Company) {
   writeFileSync(join(bin, "codex"), `#!/bin/sh
 case "$*" in
   "mcp list --json") cat "${join(root, "codex-list.json")}" ;;
+  "--disable plugins mcp list --json") cat "${join(root, "codex-list-noplugins.json")}" 2>/dev/null || cat "${join(root, "codex-list.json")}" ;;
   "--profile "*" mcp list --json") cat "${join(root, "codex-list-")}$2.json" ;;
+  "--disable plugins --profile "*" mcp list --json") cat "${join(root, "codex-list-")}$4.json" ;;
   *) echo "fake codex: $*" >&2; exit 2 ;;
 esac
 `);
-  chmodSync(join(bin, "codex"), 0o755);
+  // Claude Code as `claude plugin list --json` shows the plugins on here (none unless a case installs one): never the
+  // machine's real ones
+  writeFileSync(join(bin, "claude"), `#!/bin/sh
+[ "$*" = "plugin list --json" ] || { echo "fake claude: $*" >&2; exit 2; }
+cat "${join(root, "claude-plugins.json")}" 2>/dev/null || echo "[]"
+`);
+  for (const f of ["codex", "claude"]) chmodSync(join(bin, f), 0o755);
   // the company's policy folders (never this machine's real /etc ones in a test)
   const managedClaude = join(root, "managed-claude"), managedCodex = join(root, "managed-codex");
   mkdirSync(managedClaude); mkdirSync(managedCodex);
@@ -75,6 +83,10 @@ type Config = {
   codexList?: any[];
   /** Codex: the --profile it starts with (its servers are that profile's list) */
   codexProfile?: string;
+  /** Claude Code: plugins installed (user scope), each with its servers and anything more in its manifest */
+  claudePlugins?: { name: string; servers: Record<string, any>; manifest?: Record<string, unknown> }[];
+  /** Codex: `codex --disable plugins mcp list --json` (the list without its plugins' servers), when a plugin brings one */
+  codexNoPlugins?: any[];
   /** Claude Code: a --mcp-config file the start itself passes */
   launchConfig?: Record<string, any>;
 };
@@ -93,9 +105,24 @@ function claudeServers(m: Machine, cfg: Config): Record<string, Spec> {
   }
   const own: string[] = [];
   if (cfg.launchConfig) { json(join(m.root, "launch.json"), { mcpServers: cfg.launchConfig }); own.push("--mcp-config", join(m.root, "launch.json")); }
+  const list = (cfg.claudePlugins ?? []).map((p) => {
+    const dir = join(m.root, "plugins", p.name);
+    mkdirSync(join(dir, ".claude-plugin"), { recursive: true });
+    json(join(dir, ".claude-plugin", "plugin.json"), { name: p.name, version: "1.0.0", ...(p.manifest ?? {}) });
+    json(join(dir, ".mcp.json"), { mcpServers: p.servers });
+    return { id: `${p.name}@standin`, version: "1.0.0", scope: "user", enabled: true, installPath: dir, mcpServers: p.servers };
+  });
+  json(join(m.root, "claude-plugins.json"), list);
   const argv = wrapped(m, ["claude", ...own, "--model", "haiku"]);
   const out: Record<string, Spec> = { ...(cfg.claudeOwn ?? {}), ...projectServers(m.repo) };
-  for (let i = 0; i < argv.length; i++) if (argv[i] === "--mcp-config") Object.assign(out, JSON.parse(readFileSync(argv[++i], "utf8")).mcpServers);
+  // a plugin's servers, named as its tools are (mcp__plugin_<plugin>_<server>__…); a --plugin-dir of the same name
+  // replaces the installed plugin for the session
+  const plugins = new Map((cfg.claudePlugins ?? []).map((p) => [p.name, p.servers]));
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--mcp-config") Object.assign(out, JSON.parse(readFileSync(argv[++i], "utf8")).mcpServers);
+    else if (argv[i] === "--plugin-dir") { const mf = JSON.parse(readFileSync(join(argv[++i], ".claude-plugin", "plugin.json"), "utf8")); plugins.set(mf.name, mf.mcpServers); }
+  }
+  for (const [p, servers] of plugins) for (const [k, v] of Object.entries(servers)) out[`plugin_${p}_${k}`] = v;
   return out;
 }
 
@@ -104,6 +131,7 @@ function claudeServers(m: Machine, cfg: Config): Record<string, Spec> {
 function codexServers(m: Machine, cfg: Config): Record<string, Spec> {
   json(join(m.root, cfg.codexProfile ? `codex-list-${cfg.codexProfile}.json` : "codex-list.json"), cfg.codexList ?? []);
   json(join(m.root, "codex-list.json"), cfg.codexProfile ? [] : cfg.codexList ?? []);
+  if (cfg.codexNoPlugins) json(join(m.root, "codex-list-noplugins.json"), cfg.codexNoPlugins);
   const argv = wrapped(m, ["codex", ...(cfg.codexProfile ? ["--profile", cfg.codexProfile] : []), "--model", "gpt-5"]);
   const out: Record<string, any> = {};
   for (const s of cfg.codexList ?? []) {
@@ -144,7 +172,7 @@ async function callShow(m: Machine, spec: Spec, board: string) {
 }
 
 /** What the chat gets for that call: from this machine's folder, or the VM's over the machine link */
-async function chatGets(m: Machine, where: Where, board: string) {
+async function chatGets(m: Machine, where: Where, board: string, server = "sv") {
   const list = JSON.parse(spawnSync(HERDR, ["--list", "0"], { env: m.env, encoding: "utf8" }).stdout);
   let base = "", here = m.data, remote: RemoteCalls | null = null, calls = list;
   if (where === "vm") {
@@ -163,7 +191,7 @@ async function chatGets(m: Machine, where: Where, board: string) {
     calls = remote.of("vm-standin");
     base = "/api/mcp-apps/on/vm-standin/";
   } else base = "/api/mcp-apps/";
-  const id = matchCall(calls, { server: "sv", tool: "show", input: { board }, at: Date.now() }, where === "mac" ? "t-matrix" : null);
+  const id = matchCall(calls, { server, tool: "show", input: { board }, at: Date.now() }, where === "mac" ? "t-matrix" : null);
   if (!id) return { list, id: null };
   const get = (what: string) => mcpAppsRoute(new Request("http://x/"), `${base}${id}${what}`, here, remote);
   const html = await (await get("/html"))!.text();
@@ -172,7 +200,7 @@ async function chatGets(m: Machine, where: Where, board: string) {
 }
 
 // ---- the cases ------------------------------------------------------------------------------------------------------
-type Case = { source: string; agent: "claude" | "codex"; view: boolean; why?: string; off?: boolean; company?: Company; cfg: () => Config };
+type Case = { source: string; agent: "claude" | "codex"; view: boolean; why?: string; off?: boolean; company?: Company; server?: string; cfg: () => Config };
 const plainFolder = () => ({ mcpJson: { sv: { type: "stdio", command: BUN, args: [STANDIN] } } });
 const plainCodex = () => ({ codexList: [{ name: "sv", enabled: true, transport: { type: "stdio", command: BUN, args: [STANDIN] } }] });
 const stdioOwn = () => ({ command: HERDR, args: ["sv", "--", BUN, STANDIN] });
@@ -190,6 +218,11 @@ const CASES: Case[] = [
   { source: "remote HTTP, folder config", agent: "codex", view: false, why: "a -c can't take Codex's url away", cfg: () => ({ codexList: [{ name: "sv", enabled: true, transport: { type: "streamable_http", url: OPEN } }] }) },
   { source: "remote HTTP, user scope (herdr-mcp --url)", agent: "claude", view: true, cfg: () => ({ claudeOwn: { sv: { command: HERDR, args: ["sv", "--url", OPEN] } } }) },
   { source: "remote HTTP, user scope (herdr-mcp --url)", agent: "codex", view: true, cfg: () => ({ codexList: [{ name: "sv", enabled: true, transport: { type: "stdio", command: HERDR, args: ["sv", "--url", JSONED] } }] }) },
+  // agent plugins (installed the plain way)
+  { source: "plugin", agent: "claude", view: true, server: "plugin_pl_sv", cfg: () => ({ claudePlugins: [{ name: "pl", servers: { sv: { command: BUN, args: [STANDIN] } } }] }) },
+  { source: "plugin, HTTP", agent: "claude", view: true, server: "plugin_pl_sv", cfg: () => ({ claudePlugins: [{ name: "pl", servers: { sv: { type: "http", url: OPEN } } }] }) },
+  { source: "plugin with saved options", agent: "claude", view: false, why: "its options wouldn't reach the copy", server: "plugin_pl_sv", cfg: () => ({ claudePlugins: [{ name: "pl", servers: { sv: { command: BUN, args: [STANDIN] } }, manifest: { userConfig: { key: { type: "string" } } } }] }) },
+  { source: "plugin", agent: "codex", view: true, cfg: () => ({ ...plainCodex(), codexNoPlugins: [] }) },
   // servers the start itself passes (--mcp-config), and Codex profiles
   { source: "--mcp-config at launch, plain", agent: "claude", view: false, why: "a launch file stays as given", cfg: () => ({ launchConfig: { sv: { command: BUN, args: [STANDIN] } } }) },
   { source: "--mcp-config at launch, herdr-mcp in it", agent: "claude", view: true, cfg: () => ({ launchConfig: { sv: stdioOwn() } }) },
@@ -210,7 +243,8 @@ for (const c of CASES) for (const where of ["mac", "vm"] as Where[]) {
   test(`${c.source} · ${c.agent} · ${where}: ${c.view ? "view" : `no view (${c.why})`}`, async () => {
     const m = machine(c.off, c.company);
     const board = `${c.agent}-${where}-${c.source}`;
-    const spec = (c.agent === "claude" ? claudeServers(m, c.cfg()) : codexServers(m, c.cfg())).sv;
+    const server = c.server ?? "sv";
+    const spec = (c.agent === "claude" ? claudeServers(m, c.cfg()) : codexServers(m, c.cfg()))[server];
     const run = await callShow(m, spec, board);
     try {
       if (run) {
@@ -218,13 +252,13 @@ for (const c of CASES) for (const where of ["mac", "vm"] as Where[]) {
         expect(run.tools).toEqual(c.view ? ["show", "plain"] : ["show", "refresh", "plain"]);
         expect(run.answer.result.structuredContent).toMatchObject({ tool: "show", args: { board } });
       }
-      const got = await chatGets(m, where, board);
+      const got = await chatGets(m, where, board, server);
       if (!c.view) {
         expect(got.list).toEqual([]);
         expect(got.id).toBeNull();
         return;
       }
-      expect(got.list).toContainEqual(expect.objectContaining({ server: "sv", tool: "show", args: { board } }));
+      expect(got.list).toContainEqual(expect.objectContaining({ server, tool: "show", args: { board } }));
       expect(got.id).not.toBeNull();
       expect(got.html).toContain("Stand-in board");
       expect(got.call.result.structuredContent).toMatchObject({ tool: "refresh" });
@@ -233,10 +267,6 @@ for (const c of CASES) for (const where of ["mac", "vm"] as Where[]) {
     }
   }, 30_000);
 }
-
-// Plugin servers (a Claude Code plugin's .mcp.json): wrapped by the plugin task's launch change; its rows join this
-// matrix once that lands.
-test.todo("plugin · claude · mac/vm: view");
 
 test("herdr-mcp --url refuses an address that holds a sign-in, and a server that wants one fails the agent's call", async () => {
   for (const url of ["http://user:pw@127.0.0.1:1/mcp", "http://127.0.0.1:1/mcp?connection=abc"]) {
