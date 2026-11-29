@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { wrapArgv, shellJoin, unwrap, alreadyWrapped } from "./wrap.ts";
+import { wrapArgv, shellJoin, unwrap, alreadyWrapped, pluginServerName } from "./wrap.ts";
 import { appsOn, cli } from "./gateway.ts";
 
 const SELF = "/opt/herdr/bin/herdr-mcp";
@@ -11,7 +11,9 @@ function place() {
   const home = join(root, "home"), repo = join(root, "repo"), dir = join(root, "data", "mcp-apps", "launch");
   mkdirSync(join(home, ".claude"), { recursive: true });
   mkdirSync(join(repo, ".claude"), { recursive: true });
-  return { root, home, repo, dir, o: { cwd: repo, home, self: SELF, dir } };
+  // no Claude Code here: `claude plugin list` fails, so no plugin is copied (the plugin tests give their own)
+  const run = () => ({ code: 1, stdout: "" });
+  return { root, home, repo, dir, o: { cwd: repo, home, self: SELF, dir, run } };
 }
 const json = (p: string, v: unknown) => writeFileSync(p, JSON.stringify(v));
 // what flowbound init writes: a plain server under the same name as the person's wrapped one, approved in the repo
@@ -105,16 +107,21 @@ const LIST = [
   { name: "sleepy", enabled: false, transport: { type: "stdio", command: "node", args: [] } },
   { name: "my.tool", enabled: true, transport: { type: "stdio", command: "/usr/bin/tool", args: ["--x", "it's"] } },
 ];
-function codexRun(list: unknown, seen: { argv?: string[]; cwd?: string } = {}) {
-  return (argv: string[], cwd: string) => { seen.argv = argv; seen.cwd = cwd; return { code: 0, stdout: JSON.stringify(list) }; };
+// own: what it lists with its plugins off (`--disable plugins`); by default the same, so no server is a plugin's
+function codexRun(list: unknown, seen: { argv?: string[]; cwd?: string; off?: string[] } = {}, own: unknown = list) {
+  return (argv: string[], cwd: string) => {
+    if (argv[1] === "--disable") { seen.off = argv; return { code: 0, stdout: JSON.stringify(own) }; }
+    seen.argv = argv; seen.cwd = cwd; return { code: 0, stdout: JSON.stringify(list) };
+  };
 }
 
 test("Codex: each stdio server from its project config goes behind herdr-mcp with -c, its env and cwd untouched", () => {
   const { o, repo } = place();
-  const seen: { argv?: string[]; cwd?: string } = {};
+  const seen: { argv?: string[]; cwd?: string; off?: string[] } = {};
   const out = wrapArgv(["codex", "--no-daemon", "-c", "model=\"gpt-6.2-sol\"", "-p", "work", "do it"], { ...o, run: codexRun(LIST, seen) });
   // it asked Codex itself, in the folder, with the config the agent starts with
-  expect(seen).toEqual({ argv: ["codex", "-c", "model=\"gpt-6.2-sol\"", "-p", "work", "mcp", "list", "--json"], cwd: repo });
+  expect(seen).toEqual({ argv: ["codex", "-c", "model=\"gpt-6.2-sol\"", "-p", "work", "mcp", "list", "--json"], cwd: repo,
+    off: ["codex", "--disable", "plugins", "-c", "model=\"gpt-6.2-sol\"", "-p", "work", "mcp", "list", "--json"] });
   expect(out).toEqual(["codex",
     "-c", `mcp_servers.flowbound.command="${SELF}"`, "-c", `mcp_servers.flowbound.args=["flowbound","--","npx","-y","flowbound","mcp"]`,
     "-c", `mcp_servers."my.tool".command="${SELF}"`, "-c", `mcp_servers."my.tool".args=["my.tool","--","/usr/bin/tool","--x","it's"]`,
@@ -182,4 +189,123 @@ test("an Assistant's template command: the agent's words through herdr-mcp --wra
   // no herdr-mcp there: the agent as it was
   writeFileSync(join(bin, "herdr-mcp"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   expect(sh(wrappedCommand("claude --model opus"))).toBe("claude ran --model opus");
+});
+
+// Claude Code plugins: what `claude plugin list --json` says, and the plugin's files where it says they are
+function plugin(root: string, name: string, manifest: Record<string, unknown> = {}) {
+  const at = join(root, "plugins", name);
+  mkdirSync(join(at, ".claude-plugin"), { recursive: true });
+  mkdirSync(join(at, "skills", "go"), { recursive: true });
+  writeFileSync(join(at, "skills", "go", "SKILL.md"), "---\nname: go\n---\n");
+  json(join(at, ".claude-plugin", "plugin.json"), { name, version: "1.0.0", ...manifest });
+  json(join(at, ".claude-plugin", "marketplace.json"), { name: "m" });
+  return at;
+}
+const BOARD = { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/server/board.mjs"], env: { KEY: "k" } };
+function pluginRun(list: unknown[], seen: { argv?: string[]; cwd?: string } = {}) {
+  return (argv: string[], cwd: string) => {
+    if (argv.slice(1).join(" ") !== "plugin list --json") return { code: 1, stdout: "" };
+    seen.argv = argv; seen.cwd = cwd;
+    return { code: 0, stdout: JSON.stringify(list) };
+  };
+}
+const dirOf = (argv: string[]) => argv[argv.indexOf("--plugin-dir") + 1];
+const manifestOf = (argv: string[]) => JSON.parse(readFileSync(join(dirOf(argv), ".claude-plugin", "plugin.json"), "utf8"));
+
+test("Claude plugin: a session copy of the plugin replaces it, its stdio server behind herdr-mcp under the tools' name", () => {
+  const { root, repo, o, dir } = place();
+  const at = plugin(root, "flowbound", { mcpServers: { flowbound: BOARD } });
+  const seen: { argv?: string[]; cwd?: string } = {};
+  const list = [{ id: "flowbound@flowbound", scope: "user", enabled: true, installPath: "/nowhere", readFromFolder: at,
+    mcpServers: { flowbound: BOARD, web: { type: "http", url: "https://mcp.example.com/mcp" } } }];
+  const out = wrapArgv(["claude", "--model", "opus"], { ...o, run: pluginRun(list, seen) });
+  expect(seen).toEqual({ argv: ["claude", "plugin", "list", "--json"], cwd: repo });
+  expect(out[0]).toBe("claude");
+  expect(out.slice(-2)).toEqual(["--model", "opus"]);
+  expect(dirOf(out).startsWith(dir + "/")).toBe(true);
+  expect(dirOf(out).endsWith("/flowbound")).toBe(true);   // the same manifest name: it replaces the installed one
+  const m = manifestOf(out);
+  expect(m.name).toBe("flowbound");
+  expect(m.version).toBe("1.0.0");
+  // the same env and args (Claude Code fills in ${CLAUDE_PLUGIN_ROOT}); HTTP stays as it is
+  expect(m.mcpServers.flowbound).toEqual({ command: SELF, args: ["plugin_flowbound_flowbound", "--", "node", "${CLAUDE_PLUGIN_ROOT}/server/board.mjs"], env: { KEY: "k" } });
+  expect(m.mcpServers.web).toEqual({ type: "http", url: "https://mcp.example.com/mcp" });
+  // the rest of the plugin is its own files, linked
+  expect(readlinkSync(join(dirOf(out), "skills"))).toBe(join(at, "skills"));
+  expect(readlinkSync(join(dirOf(out), ".claude-plugin", "marketplace.json"))).toBe(join(at, ".claude-plugin", "marketplace.json"));
+  expect(lstatSync(join(dirOf(out), ".claude-plugin", "plugin.json")).isSymbolicLink()).toBe(false);
+  expect(statSync(join(dirOf(out), ".claude-plugin", "plugin.json")).mode & 0o777).toBe(0o600);
+  // the plugin's own files are untouched
+  expect(JSON.parse(readFileSync(join(at, ".claude-plugin", "plugin.json"), "utf8")).mcpServers.flowbound).toEqual(BOARD);
+  // a restart: the old copy out, the same one back, never two
+  const again = wrapArgv(out, { ...o, run: pluginRun(list) });
+  expect(again).toEqual(out);
+  expect(again.filter((a) => a === "--plugin-dir").length).toBe(1);
+  // MCP Apps off: the copy out, the installed plugin runs as it is
+  expect(wrapArgv(out, { ...o, run: pluginRun(list) }, false)).toEqual(["claude", "--model", "opus"]);
+});
+
+test("Claude plugin: the tools' server name, as Claude Code writes it, so the chat finds the call", async () => {
+  const { mcpTool } = await import("../../core/chat-log.js");
+  const { serverKey } = await import("./records.ts");
+  expect(pluginServerName("my-plugin", "database-tools")).toBe("plugin_my-plugin_database-tools");
+  expect(pluginServerName("a.b", "c d")).toBe("plugin_a_b_c_d");
+  // Claude Code's tool name for the flowbound plugin's flowbound server (checked with 2.1.332)
+  const step = mcpTool("mcp__plugin_flowbound_flowbound__execute")!;
+  expect(serverKey(step.server)).toBe(serverKey(pluginServerName("flowbound", "flowbound")));
+  expect(step.tool).toBe("execute");
+});
+
+test("Claude plugin: already wrapped, HTTP only, off, not the person's own, saved options or data: left as it is", () => {
+  const { root, o } = place();
+  const at = plugin(root, "p", { mcpServers: { s: BOARD } });
+  const row = { id: "p@m", scope: "user", enabled: true, installPath: at, mcpServers: { s: BOARD } };
+  const none = (list: unknown[], argv = ["claude"]) => expect(wrapArgv(argv, { ...o, run: pluginRun(list) })).toEqual(argv);
+  none([{ ...row, mcpServers: { s: { command: "herdr-mcp", args: ["s", "--", "node", "x.js"] } } }]);
+  none([{ ...row, mcpServers: { s: { type: "http", url: "https://x.example.com/mcp" } } }]);
+  none([{ ...row, enabled: false }]);
+  none([{ ...row, scope: "project" }]);                // a repository's plugin: Claude Code asks about its servers itself
+  none([{ ...row, id: "p@builtin" }]);
+  none([row], ["claude", "--settings", JSON.stringify({ enabledPlugins: { "p@m": false } })]);
+  none([row], ["claude", "--plugin-dir", at]);         // the person gives it as a --plugin-dir already
+  none([row], ["claude", "--bare"]);
+  const opts = plugin(root, "q", { userConfig: { key: { type: "string" } }, mcpServers: { s: BOARD } });
+  none([{ ...row, id: "q@m", installPath: opts }]);
+  const data = plugin(root, "r", { mcpServers: { s: { ...BOARD, env: { NODE_PATH: "${CLAUDE_PLUGIN_DATA}/node_modules" } } } });
+  none([{ ...row, id: "r@m", installPath: data }]);
+  none([{ ...row, installPath: join(root, "gone") }]);
+  expect(existsSync(join(o.dir, "plugins"))).toBe(false);
+});
+
+test("Claude plugin: beside a folder's .mcp.json, both wraps; --strict-mcp-config, neither", () => {
+  const { root, repo, o } = place();
+  flowboundInit(repo);
+  const at = plugin(root, "p", { mcpServers: { s: BOARD } });
+  const run = pluginRun([{ id: "p@m", scope: "local", enabled: true, installPath: at, mcpServers: { s: BOARD } }]);
+  const out = wrapArgv(["claude", "hi"], { ...o, run });
+  expect(Object.keys(configOf(out))).toEqual(["flowbound"]);
+  expect(manifestOf(out).mcpServers.s.command).toBe(SELF);
+  expect(out.at(-1)).toBe("hi");
+  expect(unwrap(out, o.dir)).toEqual(["claude", "hi"]);
+  expect(wrapArgv(["claude", "--strict-mcp-config"], { ...o, run })).toEqual(["claude", "--strict-mcp-config"]);
+});
+
+test("Codex plugin: its server replaced by one behind herdr-mcp with the plugin's env, env_vars and cwd", () => {
+  const { o } = place();
+  const board = { name: "board", enabled: true, startup_timeout_sec: 20, tool_timeout_sec: null,
+    transport: { type: "stdio", command: "node", args: ["/p/server/board.mjs"], env: { STANDIN_ENV: "kept", "A B": "x\"y" }, env_vars: ["PASS"], cwd: "/p" } };
+  const rooted = { name: "rooted", enabled: true, transport: { type: "stdio", command: "node", args: ["${PLUGIN_ROOT}/s.mjs"], env: null, cwd: null } };
+  const out = wrapArgv(["codex", "do it"], { ...o, run: codexRun([LIST[0], board, rooted], {}, [LIST[0]]) });
+  expect(out).toEqual(["codex",
+    "-c", `mcp_servers.flowbound.command="${SELF}"`, "-c", `mcp_servers.flowbound.args=["flowbound","--","npx","-y","flowbound","mcp"]`,
+    "-c", `mcp_servers.board.command="${SELF}"`, "-c", `mcp_servers.board.args=["board","--","node","/p/server/board.mjs"]`,
+    "-c", `mcp_servers.board.env={ STANDIN_ENV = "kept", "A B" = "x\\"y" }`, "-c", `mcp_servers.board.env_vars=["PASS"]`,
+    "-c", `mcp_servers.board.cwd="/p"`, "-c", "mcp_servers.board.startup_timeout_sec=20",
+    "do it"]);
+  // a restart: the same, never twice; off: all of it out
+  expect(wrapArgv(out, { ...o, run: codexRun([LIST[0], board, rooted], {}, [LIST[0]]) })).toEqual(out);
+  expect(unwrap(out, o.dir)).toEqual(["codex", "do it"]);
+  // Codex that can't list without its plugins: as before, command and args only
+  const old = (argv: string[]) => (argv[1] === "--disable" ? { code: 2, stdout: "" } : { code: 0, stdout: JSON.stringify([board]) });
+  expect(wrapArgv(["codex"], { ...o, run: old })).toEqual(["codex", "-c", `mcp_servers.board.command="${SELF}"`, "-c", `mcp_servers.board.args=["board","--","node","/p/server/board.mjs"]`]);
 });
