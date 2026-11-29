@@ -14,6 +14,7 @@ function place() {
   // no Claude Code here: `claude plugin list` fails, so no plugin is copied (the plugin tests give their own)
   const run = () => ({ code: 1, stdout: "" });
   return { root, home, repo, dir, o: { cwd: repo, home, self: SELF, dir, run } };
+  return { root, home, repo, dir, o: { cwd: repo, home, self: SELF, dir, managed: { claude: join(root, "no-policy"), codex: join(root, "no-policy") } } };
 }
 const json = (p: string, v: unknown) => writeFileSync(p, JSON.stringify(v));
 // what flowbound init writes: a plain server under the same name as the person's wrapped one, approved in the repo
@@ -308,4 +309,39 @@ test("Codex plugin: its server replaced by one behind herdr-mcp with the plugin'
   // Codex that can't list without its plugins: as before, command and args only
   const old = (argv: string[]) => (argv[1] === "--disable" ? { code: 2, stdout: "" } : { code: 0, stdout: JSON.stringify([board]) });
   expect(wrapArgv(["codex"], { ...o, run: old })).toEqual(["codex", "-c", `mcp_servers.board.command="${SELF}"`, "-c", `mcp_servers.board.args=["board","--","node","/p/server/board.mjs"]`]);
+test("Claude: a folder's HTTP server goes behind herdr-mcp --url only when it needs no sign-in", () => {
+  const { repo, o } = place();
+  json(join(repo, ".mcp.json"), { mcpServers: {
+    open: { type: "http", url: "http://127.0.0.1:7/mcp" },
+    oauth: { type: "http", url: "https://wants-oauth.example.com/mcp" },
+    header: { type: "http", url: "http://127.0.0.1:7/mcp", headers: { Authorization: "Bearer x" } },
+    helper: { type: "http", url: "http://127.0.0.1:7/mcp", headersHelper: "get-token" },
+    keyed: { type: "http", url: "http://127.0.0.1:7/mcp?connection=abc" },
+    envurl: { type: "http", url: "http://127.0.0.1:7/${KEY}/mcp" },
+    sse: { type: "sse", url: "http://127.0.0.1:7/sse" },
+  } });
+  json(join(repo, ".claude", "settings.json"), { enableAllProjectMcpServers: true });
+  const probed: string[] = [];
+  const out = wrapArgv(["claude"], { ...o, probe: (u) => { probed.push(u); return !u.includes("oauth"); } });
+  expect(configOf(out)).toEqual({ open: { type: "stdio", command: SELF, args: ["open", "--url", "http://127.0.0.1:7/mcp"] } });
+  // only an entry with nothing of a sign-in in it is even asked
+  expect(probed.sort()).toEqual(["http://127.0.0.1:7/mcp", "https://wants-oauth.example.com/mcp"]);
+});
+
+test("A company policy decides the servers: nothing is wrapped", () => {
+  const { root, repo, o } = place();
+  flowboundInit(repo);
+  const claude = join(root, "mc"), codex = join(root, "mx");
+  mkdirSync(claude); mkdirSync(codex);
+  const managed = { claude, codex };
+  const list = () => ({ code: 0, stdout: JSON.stringify([{ name: "fb", enabled: true, transport: { type: "stdio", command: "npx", args: ["fb"] } }]) });
+  expect(wrapArgv(["claude"], { ...o, managed })).not.toEqual(["claude"]);
+  json(join(claude, "managed-settings.json"), { deniedMcpServers: [{ serverName: "x" }] });
+  expect(wrapArgv(["claude"], { ...o, managed })).toEqual(["claude"]);
+  writeFileSync(join(claude, "managed-settings.json"), "{}");
+  json(join(claude, "managed-mcp.json"), { mcpServers: {} });
+  expect(wrapArgv(["claude"], { ...o, managed })).toEqual(["claude"]);
+  expect(wrapArgv(["codex"], { ...o, managed, run: list }).length).toBe(5);
+  writeFileSync(join(codex, "requirements.toml"), "[mcp_servers.fb.identity]\ncommand = \"npx\"\n");
+  expect(wrapArgv(["codex"], { ...o, managed, run: list })).toEqual(["codex"]);
 });

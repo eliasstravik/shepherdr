@@ -4,6 +4,37 @@ When an agent calls an MCP tool that has a view (the [MCP Apps standard](https:/
 2026-01-26), Shepherdr draws that view in the chat, under the call, on a computer and on a phone. Claude Code, Codex
 or any agent that takes an MCP server on stdio.
 
+## What shows views
+
+With MCP Apps on (Settings › Plugins), for agents Shepherdr starts (tasks and Assistant chats), on this computer and on
+linked VMs alike. Every row is a case in `service/mcp/matrix.test.ts` (Claude Code and Codex, Mac and VM), except
+where it says otherwise.
+
+| Where the server comes from | Claude Code | Codex |
+| --- | --- | --- |
+| Your own entry with `herdr-mcp` in it (`claude mcp add --scope user …`, `codex mcp add …`) | ✅ view | ✅ view |
+| Your own plain entry, stdio (`claude mcp add` without `herdr-mcp`) | ❌ Shepherdr never reads `~/.claude.json` (it holds your sign-in): add it with `herdr-mcp` | ✅ wrapped at start (Codex lists its servers itself) |
+| A folder's config, stdio (`.mcp.json`, `.codex/config.toml`) | ✅ wrapped at start (servers you approved) | ✅ wrapped at start (trusted folders) |
+| A Codex profile (`--profile`) | — | ✅ wrapped at start (that profile's servers) |
+| An agent plugin's server, stdio (your own install) | ✅ wrapped at start (`--plugin-dir` copy, see Plugins below) | ✅ wrapped at start |
+| An agent plugin's server, HTTP with no sign-in | ✅ wrapped at start as `herdr-mcp --url` | ❌ as other Codex HTTP servers |
+| A plugin with saved options or its own data folder, a repository's (project scope) plugin, a Codex plugin server using `${PLUGIN_ROOT}` | ❌ left as it is (see Plugins below) | ❌ same |
+| `--mcp-config` given at start (e.g. in a task's agent command) | ❌ left as given: write `herdr-mcp` into that file (✅ then) | — |
+| HTTP, no sign-in, in a folder's `.mcp.json` | ✅ wrapped at start as `herdr-mcp <name> --url <address>` | ❌ a `-c` can't take Codex's `url` away: add it yourself with `herdr-mcp --url` (✅ then) |
+| HTTP, no sign-in, your own entry with `herdr-mcp <name> --url <address>` | ✅ view | ✅ view |
+| HTTP with a sign-in (OAuth, a header, a bearer env var, a key in the address) | ❌ by design: the sign-in stays the agent's | ❌ by design |
+| claude.ai connectors synced into Claude Code | ❌ by design: remote, signed in with your claude.ai account | — |
+| Company policy: Claude Code's `managed-mcp.json`, or `allowedMcpServers`/`deniedMcpServers` in managed settings; Codex's `requirements.toml` with `mcp_servers` | ❌ left as they are: the company's file is the only servers, and a rule may match a server by its command, which `herdr-mcp` would change (an admin can put `herdr-mcp` in the company's own entries: ✅ then) | ❌ same |
+| SSE (the older HTTP transport) | ❌ not covered | ❌ not covered |
+| Any agent Shepherdr didn't start (your own terminal) | only your own `herdr-mcp` entries (the start wrap isn't there) | same |
+
+Why no views for servers with a sign-in: a view's HTML and its own calls come from the server, so whatever shows them
+must talk to it. For a server with a sign-in that would mean using the agent's token, which Shepherdr never reads,
+copies, keeps or uses. The agents' hooks (Claude Code's `PostToolUse`) carry a tool's result, but not the tool's view
+or its HTML, and no documented option lets another program read a resource through the agent's own MCP link. What
+works today: a server that also ships a stdio command holding its own sign-in (Flowbound's `npx flowbound connect
+<address>`, or a bridge like `mcp-remote`) is a stdio server, and `herdr-mcp` goes in front of it as in the first rows.
+
 ## Set it up
 
 Put `herdr-mcp` in front of the server, with the agent's own MCP command. The first word after `herdr-mcp` is the
@@ -56,7 +87,10 @@ the folder's ones too. Nothing to set up per folder, and nothing in the folder c
   - Codex: a plugin's servers show in `codex mcp list --json` too; Shepherdr tells them from your config's with the
     same list run with `--disable plugins`, and gives them as `-c mcp_servers.<name>.…` with the plugin's env,
     `env_vars` and cwd. One using `${PLUGIN_ROOT}` (filled in only for the plugin) stays as it is.
-- Never twice (a server already behind `herdr-mcp` stays as it is), never an HTTP or SSE server, and a restart takes
+- A company policy (Claude Code's `managed-mcp.json` or an MCP allow/deny list in its managed settings, Codex's
+  `requirements.toml` with `mcp_servers`) turns the wrap off for that agent: the table above says why.
+- Never twice (a server already behind `herdr-mcp` stays as it is), never an SSE server or an HTTP one with a sign-in
+  (a folder's HTTP server without one goes behind `herdr-mcp --url`, as above), and a restart takes
   the last start's wrap out before adding it again. The generated `--mcp-config` files are kept in the service's
   folder (`mcp-apps/launch/`, readable only by you: a server's env may hold a key).
 - MCP Apps off: agents start as they are. Other machines hear it from the service (`herdr-mcp --switch on|off`, sent
@@ -64,6 +98,23 @@ the folder's ones too. Nothing to set up per folder, and nothing in the folder c
 
 How: each start runs `herdr-mcp --wrap -- <agent command>` in the agent's folder on its machine just before the agent
 starts (`service/mcp/wrap.ts`); without `herdr-mcp` there, or if anything fails, the agent starts as it was.
+
+### Servers over HTTP
+
+A server over Streamable HTTP that needs no sign-in (one you run yourself, a public one) goes behind `herdr-mcp` with
+`--url` instead of a command:
+
+```bash
+claude mcp add --scope user board -- herdr-mcp board --url http://127.0.0.1:8080/mcp
+codex mcp add board -- herdr-mcp board --url http://127.0.0.1:8080/mcp
+```
+
+The agent starts `herdr-mcp` on stdio and it talks HTTP to the server, sending nothing of the agent's: no token, header
+or cookie. It refuses an address with a user, a password or a query in it (where a key often sits, like a
+`?connection=` link), and a server that answers 401 or 403 fails the call with a note to leave it to the agent. A
+folder's `.mcp.json` HTTP server is put behind it at each start (Claude Code only) when its entry has nothing of a
+sign-in (no `headers`, `headersHelper`, `oauth`, `${VAR}` or query) and it answers an `initialize` with none
+(`herdr-mcp --probe <address>`, the agent's own first request, ended at once); any other stays the agent's.
 
 ### On another machine
 
@@ -113,8 +164,31 @@ Shepherdr service ─────────────┘ /api/mcp-apps/on/<m
   the service already uses for other machines' tasks and artifacts: private, never public.
 - `herdr-mcp` on other machines: `bun run build` makes `web/dist/herdr-mcp.mjs`, one file with no Bun in it;
   `herdr-task machines sync` copies it and the launcher to `~/.local/share/herdr/mcp/`, linked from `~/.local/bin`.
-- Not yet: servers over HTTP that need their own sign-in, `ui/update-model-context` reaching the agent, and plugins
-  that the wrap leaves as they are (a repository's Claude Code plugin, one with saved options or its own data folder,
-  a Codex plugin server using `${PLUGIN_ROOT}`).
+- `service/mcp/http.ts`: the Streamable HTTP link for `herdr-mcp --url` (POST each message, JSON or event-stream
+  replies, the server's GET stream, DELETE at the end) and `--probe`.
+- Not yet: `ui/update-model-context` reaching the agent, and plugins that the wrap leaves as they are (a
+  repository's Claude Code plugin, one with saved options or its own data folder, a Codex plugin server using
+  `${PLUGIN_ROOT}`). Never: servers with a sign-in (above).
+
+## The matrix
+
+`bun test service/mcp/matrix.test.ts` runs every row of the table (GitHub runs it on each pull request) with real
+processes: the real `herdr-mcp --wrap`, the real gateway, a stand-in server with a view (`service/mcp/standin.ts`, on
+stdio or HTTP on 127.0.0.1, with and without a sign-in), and a stand-in agent that starts the servers its config names
+the way Claude Code or Codex does. Each case checks the call shows in `herdr-mcp --list` and the service hands the chat
+its view (its HTML, and the view's own call through the gateway), on this machine and on a VM read over a stand-in
+machine link (`herdr-mcp --list/--html/--call`, as `service/mcp/remote.ts` does).
+
+What CI can't run is the real agents. The manual run, on a Mac and on a linked VM, with MCP Apps on:
+
+1. `bun service/mcp/standin.ts --http` (note its port), and in a scratch folder a `.mcp.json` with
+   `{"mcpServers":{"sv":{"type":"http","url":"http://127.0.0.1:<port>/mcp"},"st":{"command":"bun","args":["<repo>/service/mcp/standin.ts"]}}}`,
+   approved in Claude Code; for Codex the same two in that folder's `.codex/config.toml` (trusted).
+2. Start a task there from Shepherdr with Claude Code, then one with Codex. Ask each: "call the show tool on st and
+   on sv".
+3. Check: `herdr-mcp --list 0` on that machine has both calls (Codex: only `st`, as the table says), and the chat shows
+   the "Stand-in board" card under each; its view's own call (the `refresh` tool) asks first.
+4. Again with `--token k` on the stand-in: no view, and the agent signs in itself (or fails) as it would without
+   Shepherdr.
 
 The switch: Settings › Plugins › MCP Apps.
