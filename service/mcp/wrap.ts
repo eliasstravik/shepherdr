@@ -20,7 +20,10 @@
 //     servers) for each server, then `-c mcp_servers.<name>.command=… -c mcp_servers.<name>.args=…`: only command and
 //     args change, its env, cwd and the rest stay from the config. A plugin's server (see wrapCodex) gets its env and
 //     cwd given the same way.
-// Never twice (a server already behind herdr-mcp stays), never an HTTP or SSE server, the same name (the same tools),
+// A folder's HTTP server for Claude Code goes behind `herdr-mcp <name> --url <address>` only when it needs no sign-in
+// (openHttp): one that does stays the agent's. Codex can't: a -c can't take a server's url away (Codex 0.172 refuses a
+// stdio server with a url), so its HTTP servers stay as they are.
+// Never twice (a server already behind herdr-mcp stays), never an SSE server, the same name (the same tools),
 // the same command, args and env behind herdr-mcp. A wrap from an earlier start (a restart keeps the old flags) is
 // taken out first. Off (Settings › Plugins › MCP Apps, or `herdr-mcp --switch off` the service sends to other
 // machines): the command as it was, without an earlier wrap. Anything that fails: the command as it was.
@@ -29,6 +32,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync, chmodSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { urlRefused } from "./http.ts";
 
 export type WrapOpts = {
   cwd: string;
@@ -39,7 +43,32 @@ export type WrapOpts = {
   dir: string;
   /** runs a command in a folder (codex mcp list, claude plugin list): its exit code and output */
   run?: (argv: string[], cwd: string) => { code: number; stdout: string };
+  /** whether an HTTP server answers with no sign-in (herdr-mcp --probe): only then does it go behind herdr-mcp */
+  probe?: (url: string) => boolean;
+  /** where the company's own agent policy lives (Claude Code's managed-mcp.json and managed-settings.json, Codex's
+   *  requirements.toml): tests point it elsewhere */
+  managed?: { claude: string; codex: string };
 };
+
+/** The company-wide policy folders: Claude Code's managed settings and Codex's system config */
+export const MANAGED = {
+  claude: process.platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code",
+  codex: "/etc/codex",
+};
+
+/** Whether a company policy decides the agent's MCP servers. Then nothing is wrapped: a managed-mcp.json is the only
+ *  servers Claude Code runs (no --mcp-config of ours), and an allow or deny list (Claude Code's allowedMcpServers /
+ *  deniedMcpServers, Codex's requirements.toml mcp_servers) may match a server by its command, which herdr-mcp would
+ *  change, so the server would be blocked. */
+export function companyRules(agent: "claude" | "codex", o: WrapOpts): boolean {
+  const m = o.managed ?? MANAGED;
+  if (agent === "claude") {
+    if (existsSync(join(m.claude, "managed-mcp.json"))) return true;
+    const s = readJson(join(m.claude, "managed-settings.json"));
+    return !!s && (s.allowedMcpServers !== undefined || s.deniedMcpServers !== undefined);
+  }
+  try { return /^\s*\[\s*mcp_servers\b/m.test(readFileSync(join(m.codex, "requirements.toml"), "utf8")); } catch { return false; }
+}
 
 const NAME = /^\w[\w.-]{0,63}$/;   // herdr-mcp's own rule for a server's name (gateway.ts main)
 const isHerdrMcp = (w: unknown) => typeof w === "string" && /^herdr-mcp(\.mjs)?$/.test(basename(w));
@@ -212,6 +241,7 @@ function pluginCopy(p: any, off: Set<string>, given: Set<string>, o: WrapOpts): 
     if (!s || typeof s !== "object") continue;
     servers[k] = s;
     const herdrName = pluginServerName(name, k);
+    if (s.type === "http" && NAME.test(herdrName) && openHttp(s, o)) { servers[k] = { type: "stdio", command: o.self, args: [herdrName, "--url", s.url] }; wrapped++; continue; }
     if (!NAME.test(herdrName) || (s.type ?? "stdio") !== "stdio" || typeof s.command !== "string" || !s.command || alreadyWrapped(s.command, s.args)) continue;
     servers[k] = { ...s, command: o.self, args: [herdrName, "--", s.command, ...strings(s.args)] };
     wrapped++;
@@ -238,13 +268,25 @@ function pluginCopy(p: any, off: Set<string>, given: Set<string>, o: WrapOpts): 
   return existsSync(join(dir, ".claude-plugin", "plugin.json")) ? dir : null;
 }
 
+/** A folder's HTTP server that needs no sign-in: nothing of a sign-in in its entry (no headers, headersHelper or
+ *  oauth, no ${VAR} or query in its address) and it answers an initialize with none (probe). Any other stays the
+ *  agent's: it signs in itself, and herdr-mcp never sees a token. */
+function openHttp(s: any, o: WrapOpts): boolean {
+  if (typeof s.url !== "string" || /\$\{/.test(s.url) || urlRefused(s.url)) return false;
+  if (s.headers !== undefined || s.headersHelper !== undefined || s.oauth !== undefined) return false;
+  const probe = o.probe ?? ((url: string) => spawnSync(o.self, ["--probe", url], { env: process.env, stdio: "ignore", timeout: 8000 }).status === 0);
+  try { return probe(s.url); } catch { return false; }
+}
+
 function wrapClaude(argv: string[], at: number, o: WrapOpts): string[] {
   if (argv.includes("--strict-mcp-config")) return argv;   // only the servers it was given (a reviewer)
+  if (companyRules("claude", o)) return argv;
   const plugins = pluginDirs(argv, at, o);
   const mine = ownConfigNames(argv, o.cwd), ok = approval(o.cwd, o.home, argv);
   const servers: Record<string, any> = {};
   for (const [name, s] of Object.entries(projectServers(o.cwd))) {
     if (!s || typeof s !== "object" || !NAME.test(name) || mine.has(name) || !ok(name)) continue;
+    if (s.type === "http" && openHttp(s, o)) { servers[name] = { type: "stdio", command: o.self, args: [name, "--url", s.url] }; continue; }
     if ((s.type ?? "stdio") !== "stdio" || typeof s.command !== "string" || !s.command) continue;
     if (alreadyWrapped(s.command, s.args)) continue;
     servers[name] = { ...s, command: o.self, args: [name, "--", s.command, ...strings(s.args)] };
@@ -262,6 +304,7 @@ function wrapClaude(argv: string[], at: number, o: WrapOpts): string[] {
 const tomlKey = (k: string) => (/^[\w-]+$/.test(k) ? k : JSON.stringify(k));
 
 function wrapCodex(argv: string[], at: number, o: WrapOpts): string[] {
+  if (companyRules("codex", o)) return argv;
   const rest = argv.slice(at + 1);
   // the config it starts with: its own -c and --profile, and -C's folder
   const flags: string[] = [];
