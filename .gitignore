@@ -6,3 +6,6 @@ generated/
 *.log
 user-plugins/
 user-plugins.json
+
+# playwright-mcp leaves page snapshots in the tree as it works
+.playwright-mcp/
