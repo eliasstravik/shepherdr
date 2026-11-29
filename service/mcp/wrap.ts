@@ -8,9 +8,18 @@
 //     enabledMcpjsonServers / enableAllProjectMcpServers, never disabledMcpjsonServers): an unapproved one stays for
 //     Claude Code to ask about. Never ~/.claude.json (it holds the sign-in too): servers added there with `claude mcp
 //     add` stay as the person added them.
-//   - Codex: its own `codex mcp list --json` (user and trusted project config, as Codex merges them) for each server,
-//     then `-c mcp_servers.<name>.command=… -c mcp_servers.<name>.args=…`: only command and args change, its env, cwd
-//     and the rest stay from the config.
+//   - Claude Code plugins: a plugin's own servers (`plugin:<plugin>:<server>`, tools mcp__plugin_<plugin>_<server>__…)
+//     can't be given again under that name with --mcp-config, so the plugin itself is: `--plugin-dir <copy>`, a
+//     session-only copy that Claude Code's docs say replaces the installed plugin of the same manifest name
+//     (plugins/loading.md, "Name conflicts"): every file of it linked to the plugin's own, only its manifest written
+//     with its stdio servers behind herdr-mcp. The plugins and servers come from Claude Code itself (`claude plugin list
+//     --json`, in the folder). Only the person's own installs (user or local scope) it has on here, never one with saved
+//     options (userConfig) or its own data folder (${CLAUDE_PLUGIN_DATA}): the copy's id differs, so those wouldn't
+//     carry over, and such a plugin stays as it is. Checked with Claude Code 2.1.332.
+//   - Codex: its own `codex mcp list --json` (user and trusted project config, as Codex merges them, and its plugins'
+//     servers) for each server, then `-c mcp_servers.<name>.command=… -c mcp_servers.<name>.args=…`: only command and
+//     args change, its env, cwd and the rest stay from the config. A plugin's server (see wrapCodex) gets its env and
+//     cwd given the same way.
 // Never twice (a server already behind herdr-mcp stays), never an HTTP or SSE server, the same name (the same tools),
 // the same command, args and env behind herdr-mcp. A wrap from an earlier start (a restart keeps the old flags) is
 // taken out first. Off (Settings › Plugins › MCP Apps, or `herdr-mcp --switch off` the service sends to other
@@ -18,7 +27,7 @@
 // Node's own modules only: this ships in web/dist/herdr-mcp.mjs (gateway.ts).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync, chmodSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 export type WrapOpts = {
@@ -28,7 +37,7 @@ export type WrapOpts = {
   self: string;
   /** where the --mcp-config files go (0700, each 0600: a server's env may hold a key) */
   dir: string;
-  /** runs a command in a folder (codex mcp list): its exit code and output */
+  /** runs a command in a folder (codex mcp list, claude plugin list): its exit code and output */
   run?: (argv: string[], cwd: string) => { code: number; stdout: string };
 };
 
@@ -61,12 +70,14 @@ export function unwrap(argv: string[], dir: string): string[] {
     for (let i = 0; i < rest.length; i++) {
       if (rest[i] === "--mcp-config" && i + 1 < rest.length && ours(rest[i + 1])) { i++; continue; }
       if (rest[i].startsWith("--mcp-config=") && ours(rest[i].slice(13))) continue;
+      if (rest[i] === "--plugin-dir" && i + 1 < rest.length && ours(rest[i + 1])) { i++; continue; }
+      if (rest[i].startsWith("--plugin-dir=") && ours(rest[i].slice(13))) continue;
       out.push(rest[i]);
     }
     return [...head, ...out];
   }
   // codex: -c mcp_servers.<name>.command="…herdr-mcp…" and that name's -c mcp_servers.<name>.args=[…]
-  const key = (v: string) => v.match(/^mcp_servers\.("[^"]*"|[\w-]+)\.(command|args)=/);
+  const key = (v: string) => v.match(/^mcp_servers\.("[^"]*"|[\w-]+)\.(command|args|env|env_vars|cwd|startup_timeout_sec|tool_timeout_sec)=/);
   const names = new Set<string>();
   for (let i = 0; i < rest.length - 1; i++) {
     const m = (rest[i] === "-c" || rest[i] === "--config") ? key(rest[i + 1]) : null;
@@ -141,8 +152,95 @@ function ownConfigNames(argv: string[], cwd: string): Set<string> {
   return out;
 }
 
+function runner(o: WrapOpts) {
+  return o.run ?? ((a: string[], c: string) => {
+    const r = spawnSync(a[0], a.slice(1), { cwd: c, env: process.env, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "ignore"] });
+    return { code: r.status ?? 1, stdout: r.stdout ?? "" };
+  });
+}
+
+/** A plugin server's name for herdr-mcp: the one Claude Code puts in its tools' names (mcp__plugin_<plugin>_<server>__…),
+ *  so the chat finds its calls */
+export const pluginServerName = (plugin: string, server: string) => `plugin_${plugin}_${server}`.replace(/[^A-Za-z0-9_-]/g, "_");
+
+/** The plugins' --plugin-dir copies with their stdio servers behind herdr-mcp (see the top of this file) */
+function pluginDirs(argv: string[], at: number, o: WrapOpts): string[] {
+  if (["--bare", "--safe-mode"].some((f) => argv.includes(f))) return [];
+  const r = runner(o)([argv[at], "plugin", "list", "--json"], o.cwd);
+  if (r.code !== 0) return [];
+  let list: any[] = [];
+  try { list = JSON.parse(r.stdout); } catch { return []; }
+  // a plugin the agent starts with off (--settings), or one it's given as a --plugin-dir already: left alone
+  const off = new Set<string>(), given = new Set<string>();
+  for (const v of values(argv, "--settings")) {
+    let j: any = null;
+    try { j = JSON.parse(v); } catch { j = readJson(resolve(o.cwd, v.replace(/^~(?=\/)/, o.home))); }
+    for (const [id, on] of Object.entries(j?.enabledPlugins ?? {})) if (on === false) off.add(id);
+  }
+  for (const v of values(argv, "--plugin-dir")) {
+    const n = readJson(join(resolve(o.cwd, v), ".claude-plugin", "plugin.json"))?.name;
+    if (typeof n === "string") given.add(n);
+  }
+  const out: string[] = [];
+  for (const p of Array.isArray(list) ? list : []) {
+    try {
+      const dir = pluginCopy(p, off, given, o);
+      if (dir) out.push("--plugin-dir", dir);
+    } catch {}
+  }
+  return out;
+}
+
+function pluginCopy(p: any, off: Set<string>, given: Set<string>, o: WrapOpts): string | null {
+  const id = p?.id;
+  if (typeof id !== "string" || p.enabled !== true || off.has(id) || !["user", "local"].includes(p.scope)) return null;
+  if (/@(inline|builtin|synced|skills-dir)$/.test(id)) return null;
+  const root = typeof p.readFromFolder === "string" && p.readFromFolder ? p.readFromFolder : p.installPath;
+  if (typeof root !== "string" || !root) return null;
+  const manifestText = readFileSync(join(root, ".claude-plugin", "plugin.json"), "utf8");
+  const manifest = JSON.parse(manifestText);
+  const name = manifest?.name;
+  if (typeof name !== "string" || !NAME.test(name) || given.has(name)) return null;
+  if (manifest.userConfig && Object.keys(manifest.userConfig).length) return null;
+  if (manifest.mcpServers !== undefined && (typeof manifest.mcpServers !== "object" || Array.isArray(manifest.mcpServers))) return null;
+  const read = (f: string) => { try { return readFileSync(join(root, f), "utf8"); } catch { return ""; } };
+  if (/CLAUDE_PLUGIN_DATA|user_config/.test(manifestText + read(".mcp.json") + read(join("hooks", "hooks.json")))) return null;
+  const listed = p.mcpServers && typeof p.mcpServers === "object" ? p.mcpServers : {};
+  const servers: Record<string, any> = {};
+  let wrapped = 0;
+  for (const [k, s] of Object.entries<any>(listed)) {
+    if (!s || typeof s !== "object") continue;
+    servers[k] = s;
+    const herdrName = pluginServerName(name, k);
+    if (!NAME.test(herdrName) || (s.type ?? "stdio") !== "stdio" || typeof s.command !== "string" || !s.command || alreadyWrapped(s.command, s.args)) continue;
+    servers[k] = { ...s, command: o.self, args: [herdrName, "--", s.command, ...strings(s.args)] };
+    wrapped++;
+  }
+  if (!wrapped) return null;
+  // the copy: the plugin's own files linked, its manifest with the servers behind herdr-mcp (a manifest server
+  // replaces a .mcp.json one of the same name), named by what's in it, so a start reuses the last one
+  const text = JSON.stringify({ ...manifest, mcpServers: servers }, null, 2) + "\n";
+  const entries = readdirSync(root).filter((e) => e !== ".claude-plugin").sort();
+  const meta = readdirSync(join(root, ".claude-plugin")).filter((e) => e !== "plugin.json").sort();
+  const key = createHash("sha256").update(JSON.stringify([id, root, text, entries, meta])).digest("hex").slice(0, 32);
+  const base = join(o.dir, "plugins");
+  const dir = join(base, key, name);
+  if (existsSync(join(dir, ".claude-plugin", "plugin.json"))) return dir;
+  mkdirSync(base, { recursive: true, mode: 0o700 });
+  try { chmodSync(o.dir, 0o700); } catch {}
+  const tmp = join(base, `.${key}-${process.pid}`);
+  rmSync(tmp, { recursive: true, force: true });
+  mkdirSync(join(tmp, name, ".claude-plugin"), { recursive: true, mode: 0o700 });
+  for (const e of entries) symlinkSync(join(root, e), join(tmp, name, e));
+  for (const e of meta) symlinkSync(join(root, ".claude-plugin", e), join(tmp, name, ".claude-plugin", e));
+  writeFileSync(join(tmp, name, ".claude-plugin", "plugin.json"), text, { mode: 0o600 });
+  try { renameSync(tmp, join(base, key)); } catch { rmSync(tmp, { recursive: true, force: true }); }
+  return existsSync(join(dir, ".claude-plugin", "plugin.json")) ? dir : null;
+}
+
 function wrapClaude(argv: string[], at: number, o: WrapOpts): string[] {
   if (argv.includes("--strict-mcp-config")) return argv;   // only the servers it was given (a reviewer)
+  const plugins = pluginDirs(argv, at, o);
   const mine = ownConfigNames(argv, o.cwd), ok = approval(o.cwd, o.home, argv);
   const servers: Record<string, any> = {};
   for (const [name, s] of Object.entries(projectServers(o.cwd))) {
@@ -151,13 +249,13 @@ function wrapClaude(argv: string[], at: number, o: WrapOpts): string[] {
     if (alreadyWrapped(s.command, s.args)) continue;
     servers[name] = { ...s, command: o.self, args: [name, "--", s.command, ...strings(s.args)] };
   }
-  if (!Object.keys(servers).length) return argv;
+  if (!Object.keys(servers).length) return plugins.length ? [...argv.slice(0, at + 1), ...plugins, ...argv.slice(at + 1)] : argv;
   const text = JSON.stringify({ mcpServers: servers }, null, 2) + "\n";
   mkdirSync(o.dir, { recursive: true, mode: 0o700 });
   try { chmodSync(o.dir, 0o700); } catch {}
   const file = join(o.dir, `${createHash("sha256").update(text).digest("hex").slice(0, 32)}.json`);
   if (!existsSync(file)) writeFileSync(file, text, { mode: 0o600 });
-  return [...argv.slice(0, at + 1), "--mcp-config", file, ...argv.slice(at + 1)];
+  return [...argv.slice(0, at + 1), "--mcp-config", file, ...plugins, ...argv.slice(at + 1)];
 }
 
 /** A TOML key part: bare when it can be */
@@ -172,21 +270,34 @@ function wrapCodex(argv: string[], at: number, o: WrapOpts): string[] {
     if (["-c", "--config", "-p", "--profile"].includes(rest[i])) flags.push(rest[i], rest[++i]);
     else if (rest[i] === "-C" || rest[i] === "--cd") cwd = resolve(o.cwd, rest[++i]);
   }
-  const run = o.run ?? ((a: string[], c: string) => {
-    const r = spawnSync(a[0], a.slice(1), { cwd: c, env: process.env, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "ignore"] });
-    return { code: r.status ?? 1, stdout: r.stdout ?? "" };
-  });
-  const r = run([argv[at], ...flags, "mcp", "list", "--json"], cwd);
-  if (r.code !== 0) return argv;
-  let list: any[] = [];
-  try { list = JSON.parse(r.stdout); } catch { return argv; }
+  const listed = (more: string[]): any[] | null => {
+    const r = runner(o)([argv[at], ...more, ...flags, "mcp", "list", "--json"], cwd);
+    if (r.code !== 0) return null;
+    try { const l = JSON.parse(r.stdout); return Array.isArray(l) ? l : null; } catch { return null; }
+  };
+  const list = listed([]);
+  if (!list) return argv;
+  // a plugin's servers (Codex plugins can carry them): the ones Codex lists only with its plugins on (`--disable
+  // plugins`, a documented feature switch). -c for such a name is a new server in the config that replaces the
+  // plugin's (one server, the same name), so it gets the plugin's env, env_vars and cwd too; one whose words hold a
+  // ${…} only the plugin fills in (${PLUGIN_ROOT}) stays as it is. Codex too old to say: all as config servers.
+  const own = listed(["--disable", "plugins"]);
+  const fromConfig = new Map((own ?? []).map((s: any) => [s?.name, JSON.stringify(s?.transport)]));
   const add: string[] = [];
-  for (const s of Array.isArray(list) ? list : []) {
+  for (const s of list) {
     const name = s?.name, t = s?.transport;
     if (typeof name !== "string" || !NAME.test(name) || s.enabled === false || t?.type !== "stdio" || typeof t.command !== "string" || !t.command) continue;
     if (alreadyWrapped(t.command, t.args)) continue;
+    const plugin = own !== null && fromConfig.get(name) !== JSON.stringify(t);
+    if (plugin && JSON.stringify(t).includes("${")) continue;
     const k = `mcp_servers.${tomlKey(name)}`;
     add.push("-c", `${k}.command=${JSON.stringify(o.self)}`, "-c", `${k}.args=${JSON.stringify([name, "--", t.command, ...strings(t.args)])}`);
+    if (!plugin) continue;
+    const env = t.env && typeof t.env === "object" ? Object.entries(t.env).filter(([, v]) => typeof v === "string") : [];
+    if (env.length) add.push("-c", `${k}.env={ ${env.map(([e, v]) => `${tomlKey(e)} = ${JSON.stringify(v)}`).join(", ")} }`);
+    if (strings(t.env_vars).length) add.push("-c", `${k}.env_vars=${JSON.stringify(strings(t.env_vars))}`);
+    if (typeof t.cwd === "string" && t.cwd) add.push("-c", `${k}.cwd=${JSON.stringify(t.cwd)}`);
+    for (const f of ["startup_timeout_sec", "tool_timeout_sec"]) if (typeof s[f] === "number") add.push("-c", `${k}.${f}=${s[f]}`);
   }
   return add.length ? [...argv.slice(0, at + 1), ...add, ...argv.slice(at + 1)] : argv;
 }

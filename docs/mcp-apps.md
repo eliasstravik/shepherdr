@@ -42,6 +42,20 @@ the folder's ones too. Nothing to set up per folder, and nothing in the folder c
   `--profile`) which servers it will run, from your config and a trusted folder's `.codex/config.toml`, and starts
   it with `-c mcp_servers.<name>.command=herdr-mcp -c mcp_servers.<name>.args=[<name>, "--", …]`: env, cwd and the
   rest stay from the config. A folder you haven't trusted stays out, as Codex keeps it out.
+- **Plugins** (Claude Code plugins installed with `claude plugin install`, Codex plugins): their MCP servers are
+  covered the same way, with no setup per plugin, and the installed plugin is never changed.
+  - Claude Code: a plugin's server can't be given again under its own name (`plugin:<plugin>:<server>`), so the plugin
+    is: the agent starts with `--plugin-dir <copy>`, a copy for that start that Claude Code's docs say replaces the
+    installed plugin of the same name. Every file in it is a link to the plugin's own; only its manifest is written,
+    with its stdio servers behind `herdr-mcp`. Same plugin, same skills, same tool names
+    (`mcp__plugin_<plugin>_<server>__…`), one server. Which plugins are on in the folder, and their servers, come from
+    Claude Code (`claude plugin list --json`). Only your own installs (user or local scope); a repository's plugin
+    (project scope) stays for Claude Code to ask about. A plugin with saved options (`userConfig`) or its own data
+    folder (`${CLAUDE_PLUGIN_DATA}`) stays as it is: those are kept per plugin and wouldn't reach the copy. Copies go
+    in `mcp-apps/launch/plugins/`.
+  - Codex: a plugin's servers show in `codex mcp list --json` too; Shepherdr tells them from your config's with the
+    same list run with `--disable plugins`, and gives them as `-c mcp_servers.<name>.…` with the plugin's env,
+    `env_vars` and cwd. One using `${PLUGIN_ROOT}` (filled in only for the plugin) stays as it is.
 - Never twice (a server already behind `herdr-mcp` stays as it is), never an HTTP or SSE server, and a restart takes
   the last start's wrap out before adding it again. The generated `--mcp-config` files are kept in the service's
   folder (`mcp-apps/launch/`, readable only by you: a server's env may hold a key).
@@ -99,6 +113,8 @@ Shepherdr service ─────────────┘ /api/mcp-apps/on/<m
   the service already uses for other machines' tasks and artifacts: private, never public.
 - `herdr-mcp` on other machines: `bun run build` makes `web/dist/herdr-mcp.mjs`, one file with no Bun in it;
   `herdr-task machines sync` copies it and the launcher to `~/.local/share/herdr/mcp/`, linked from `~/.local/bin`.
-- Not yet: servers over HTTP that need their own sign-in, and `ui/update-model-context` reaching the agent.
+- Not yet: servers over HTTP that need their own sign-in, `ui/update-model-context` reaching the agent, and plugins
+  that the wrap leaves as they are (a repository's Claude Code plugin, one with saved options or its own data folder,
+  a Codex plugin server using `${PLUGIN_ROOT}`).
 
 The switch: Settings › Plugins › MCP Apps.
