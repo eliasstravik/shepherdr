@@ -799,3 +799,70 @@ describe.skipIf(!browser)('typing in the message box', () => {
     await page.close()
   }, 30_000)
 })
+
+describe.skipIf(!browser)('a phone keeps the box the tap opened', () => {
+  /** a 2x2 PNG, served by the demo world: a picture the window draws as it loads */
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg=='
+  test('a tap opens the box, and a poll or a reply arriving leaves the very element the tap focused (phone)', async () => {
+    const key = 'p:vm-str:~'
+    const base = Date.UTC(2026, 4, 1, 12, 23)
+    // a picture the demo world serves, so the row is drawn as one
+    const pic = await world.upload(key, 'kept.png', Uint8Array.from(Buffer.from(png, 'base64')))
+    // a chat long enough to be windowed, with a card, a reply taller than the screen and a picture at its newest
+    world.chats[key].messages = [
+      ...Array.from({ length: 140 }, (_, i): Message => ({ id: `kept-${i}`, who: i % 2 ? 'agent' : 'you', at: base + i * 60_000, text: `Message ${i}` })),
+      { id: 'kept-tall', who: 'agent', at: base + 140 * 60_000, text: Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a reply far taller than the screen.`).join('\n\n') },
+      { id: 'kept-card', who: 'agent', at: base + 141 * 60_000, question: { id: 'kept:q', kind: 'Form', title: 'Which target?', choices: [{ label: 'Target A' }, { label: 'Target B' }], to: key } },
+      { id: 'kept-pic', who: 'you', at: base + 142 * 60_000, file: { name: 'kept.png', path: pic } },
+    ]
+    const page = await browser!.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+    await page.goto(url())
+    await page.locator('[data-whole="kept-card"]').waitFor({ timeout: 30_000 })
+    await page.locator('[data-msg="kept-pic"]').waitFor()
+    const focused = () => page.evaluate(() => (document.activeElement as HTMLTextAreaElement | null)?.name ?? null)
+
+    // a phone can drop the focus the tap would have made by itself (a press it held, a page it scrolled, a redraw under
+    // the finger): the tap makes that focus itself, so the box still opens
+    await page.evaluate(() => {
+      const stop = (e: Event) => {
+        e.preventDefault()
+        removeEventListener('pointerdown', stop, true)
+      }
+      addEventListener('pointerdown', stop, true)
+    })
+    await page.tap('textarea[name=message]')
+    await page.waitForFunction(() => (document.activeElement as HTMLTextAreaElement | null)?.name === 'message', null, { polling: 50, timeout: 2000 })
+    expect(await focused()).toBe('message')
+
+    // the box this tap opened, marked so a redraw that drew another one would show
+    await page.evaluate(() => ((document.querySelector('textarea[name=message]') as HTMLTextAreaElement & { tapped?: boolean }).tapped = true))
+
+    // a poll, then a change the screen must draw (the place renamed), then the agent's reply arriving
+    const emit = (world as unknown as { emit(e: string, k?: string): void }).emit.bind(world)
+    const place = world.places.find((p) => p.chat === key)!
+    const was = place.name
+    emit('snapshot')
+    await page.waitForTimeout(100)
+    place.name = `${was} renamed`
+    emit('snapshot')
+    await page.waitForFunction((n) => document.body.innerText.includes(n), `${was} renamed`, { polling: 50, timeout: 5000 })
+    place.name = was
+    world.chats[key].messages.push({ id: 'kept-news', who: 'agent', text: 'It is merged.', at: base + 143 * 60_000 })
+    emit('chat', key)
+    emit('snapshot')
+    await page.locator('[data-msg="kept-news"]').waitFor({ timeout: 10_000 })
+    await page.waitForTimeout(300)
+    // the window rebuilt its rows around the new reply: the box is still the element the tap focused, focused and on the page
+    expect(
+      await page.evaluate(() => {
+        const el = document.querySelector('textarea[name=message]') as HTMLTextAreaElement & { tapped?: boolean }
+        return { tapped: el.tapped === true, focused: el === document.activeElement, connected: el.isConnected }
+      }),
+    ).toEqual({ tapped: true, focused: true, connected: true })
+    // and the keyboard's letters still go where the box is
+    await page.keyboard.type('Still here')
+    expect(await page.locator('textarea[name=message]').inputValue()).toBe('Still here')
+    place.name = was
+    await page.close()
+  }, 30_000)
+})

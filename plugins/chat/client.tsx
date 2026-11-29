@@ -1916,7 +1916,19 @@ function Composer({ chatKey, placeholder, cli }: { chatKey: string; placeholder:
       ))}
       {/* a pill: the corners are half its one-line height, so one line has round ends; taller, the buttons keep their
           size and spot in the bottom corners, with the same curve around them (like iMessage) */}
-      <div data-composer className="round-box bg-bg p-1.5 shadow-box has-[textarea:focus]:shadow-box-focus">
+      <div
+        data-composer
+        // a tap on the box opens it, in the tap's own gesture (which is the only thing a phone opens its keyboard for):
+        // the box's padding and the edge around the words focus nothing by themselves, and a phone can drop the focus
+        // the tap would have made by itself (a press it held, a page it scrolled, a redraw under the finger), so the
+        // tap makes that focus itself, here, at once. A control of its own keeps what its tap does: a button, a menu
+        // row, a card's field, and the reply line over the words (it jumps to the message it quotes)
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest('button, a, label, input, select, [role=button], [role=menuitem], [contenteditable=true]')) return
+          if (ref.current && document.activeElement !== ref.current) ref.current.focus()
+        }}
+        className="round-box bg-bg p-1.5 shadow-box has-[textarea:focus]:shadow-box-focus"
+      >
         {/* what it replies to: one quiet line inside the box, over the words (like WhatsApp and Telegram) */}
         <ReplyStrip chatKey={chatKey} />
         <div data-btns className={live ? 'flex items-center gap-1' : 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-1'}>
