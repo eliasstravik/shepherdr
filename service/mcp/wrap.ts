@@ -274,7 +274,7 @@ function pluginCopy(p: any, off: Set<string>, given: Set<string>, o: WrapOpts): 
 function openHttp(s: any, o: WrapOpts): boolean {
   if (typeof s.url !== "string" || /\$\{/.test(s.url) || urlRefused(s.url)) return false;
   if (s.headers !== undefined || s.headersHelper !== undefined || s.oauth !== undefined) return false;
-  const probe = o.probe ?? ((url: string) => spawnSync(o.self, ["--probe", url], { stdio: "ignore", timeout: 8000 }).status === 0);
+  const probe = o.probe ?? ((url: string) => spawnSync(o.self, ["--probe", url], { env: process.env, stdio: "ignore", timeout: 8000 }).status === 0);
   try { return probe(s.url); } catch { return false; }
 }
 
