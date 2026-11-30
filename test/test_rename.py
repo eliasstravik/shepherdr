@@ -258,6 +258,84 @@ class Move(unittest.TestCase):
         self.assertFalse(rename.pending(home=self.home, state=self.state))
 
 
+class NeverRevived(unittest.TestCase):
+    """After 3.2.27 the scheduler restarted the agents of done, stopped and archived tasks with the rename note, and
+    switch brought those tasks back to work. Only a task at work (Working, or Ready not yet accepted), or an
+    Assistant, is restarted; the others' agents keep the stand-ins until they end."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="rename-revive-")
+        self.state = os.path.join(self.home, "state")
+        self.store = os.path.join(self.home, "tasks")
+        os.makedirs(self.store)
+        os.makedirs(self.state)
+        self.folder = os.path.join(self.home, "dev", "x")
+        self.tasks = [{"id": 1, "state": "running"},
+                      {"id": 2, "state": "done", "done_at": 1},
+                      {"id": 3, "state": "running", "stopped_by": "you"},
+                      {"id": 4, "state": "running", "archived": 1, "archived_by": "you"},
+                      {"id": 5, "state": "ready", "accepted_at": 1},
+                      {"id": 6, "state": "ready"},
+                      {"id": 7, "state": "done", "archived": 1}]
+        with open(os.path.join(self.store, "dev-x.json"), "w") as f:
+            json.dump({"prefix": "X", "folder": self.folder, "tasks": self.tasks}, f)
+        self.terminals = [{"address": f"t{t['id']}", "state": "live", "labels": {"shepherdr.task": f"dev-x#{t['id']}"},
+                           "argv": ["env", f"HERDR_BROWSER_TASK=dev-x#{t['id']}", "claude"], "status": {"state": "idle"}}
+                          for t in self.tasks]
+        self.terminals.append({"address": "ta", "state": "live", "argv": ["env", "HERDR_TASK_X=1", "claude"],
+                               "status": {"state": "idle"}, "labels": {"shepherdr.role": "coordinator"}})
+        self.c = rename.Ctx(self.home, state=self.state, store=self.store, hc=fake_hc(self.terminals, []), cli=False)
+
+    def test_at_work(self):
+        self.assertTrue(rename.at_work({"state": "running"}))
+        self.assertTrue(rename.at_work({"state": "ready"}))
+        for t in ({"state": "done"}, {"state": "running", "stopped_by": "you"}, {"state": "running", "archived": 1},
+                  {"state": "ready", "accepted_at": 1}, {"state": "todo"}, None):
+            self.assertFalse(rename.at_work(t), t)
+
+    def test_done_stopped_archived_and_accepted_tasks_are_never_restarted(self):
+        from unittest import mock
+        from shepherdr_task import agents, base
+        switched, assistants = [], []
+
+        def run(argv, *a, **kw):
+            switched.append(argv[3])
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        with open(os.path.join(self.state, "rename.json"), "w") as f:
+            json.dump({"restart": 3, "waiting": 8}, f)
+        with mock.patch.object(rename, "test_world", return_value=False), \
+                mock.patch.object(rename, "Ctx", lambda *a, **kw: self.c), \
+                mock.patch.object(base, "run", run), mock.patch.object(agents, "agent_running", return_value=True), \
+                mock.patch.object(rename, "restart_assistant_resumed", lambda c, k: assistants.append(k["address"]) or True):
+            rename.agents_pass(self.home)
+        self.assertEqual(sorted(switched), ["1", "6"])   # never 2, 7 (done), 3 (stopped), 4 (archived), 5 (accepted)
+        self.assertEqual(assistants, ["ta"])
+        with open(os.path.join(self.store, "dev-x.json")) as f:
+            self.assertEqual(json.load(f)["tasks"], self.tasks)   # their lists untouched
+
+    def test_only_what_may_be_restarted_keeps_the_round_going(self):
+        res = rename.migrate(home=self.home, state=self.state, store=self.store, hc=fake_hc(self.terminals, []),
+                             cli=lambda *a, **k: (1, ""))
+        self.assertEqual(res["waiting"], 8)   # every old agent keeps the stand-ins while it runs
+        self.assertEqual(res["restart"], 3)   # but only these are restarted
+        for t in self.tasks:
+            t.update(state="done")
+        with open(os.path.join(self.store, "dev-x.json"), "w") as f:
+            json.dump({"prefix": "X", "folder": self.folder, "tasks": self.tasks}, f)
+        self.terminals.pop()   # the Assistant restarted
+        self.assertEqual(rename.migrate(home=self.home, state=self.state, store=self.store, hc=fake_hc(self.terminals, []),
+                                        cli=lambda *a, **k: (1, ""))["restart"], 0)
+
+    def test_an_old_journal_without_the_count_restarts_nothing(self):
+        from unittest import mock
+        with open(os.path.join(self.state, "rename.json"), "w") as f:
+            json.dump({"waiting": 11}, f)   # 3.2.27's (or "waiting" emptied by hand)
+        with mock.patch.object(rename, "test_world", return_value=False), \
+                mock.patch.object(rename, "Ctx", lambda *a, **kw: self.c), \
+                mock.patch.object(rename, "old_agents", side_effect=AssertionError("no round")):
+            self.assertEqual(rename.agents_pass(self.home), [])
+
+
 class NeverTheLiveCore(unittest.TestCase):
     def test_a_scratch_home_never_reaches_a_real_core_or_cli(self):
         """hc finds the live core by its socket whatever HOME says: a run on a throwaway home (a test, an installer
@@ -293,7 +371,7 @@ class RestartOnce(unittest.TestCase):
         self.state = os.path.join(self.home, ".local", "state", "shepherdr")
         os.makedirs(self.state)
         with open(os.path.join(self.state, "rename.json"), "w") as f:
-            json.dump({"waiting": 2, "left": []}, f)
+            json.dump({"waiting": 2, "restart": 2, "left": []}, f)
 
     def agent(self, words, key="dev-demo#3"):
         return {"address": "t1", "state": "live", "status": {"state": "idle"}, "labels": {"shepherdr.task": key},

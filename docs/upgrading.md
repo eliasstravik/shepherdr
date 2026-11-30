@@ -130,8 +130,9 @@ only runs tasks), backs up what it rewrites in `~/.local/state/shepherdr/rename-
 | a space folder's `.mcp.json` or `.codex/config.toml` naming `herdr-mcp` | the one word changed: commit it in that repo |
 
 Agents already running keep working: until each one has restarted, the old command names stay as small stand-ins that
-run the new ones. Each restarts on its own conversation once it's idle, with a note naming the new commands; then the
-stand-ins go. `shepherdr-task rename --check` lists anything old still on a machine, `shepherdr doctor` says so too,
+run the new ones. An Assistant, or the agent of a task still at work, restarts on its own conversation once it's idle,
+with a note naming the new commands; a done, accepted, stopped or archived task's agent is never restarted
+(that would start the task again), and the stand-ins go once it ends. `shepherdr-task rename --check` lists anything old still on a machine, `shepherdr doctor` says so too,
 and the app's warnings line names it if anything is left once those agents have restarted. A Codex MCP entry with
 settings `codex mcp add` can't set again (a timeout, tool approvals) is left alone: change its command to
 `shepherdr-mcp` yourself.
