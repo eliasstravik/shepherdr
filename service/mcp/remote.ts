@@ -96,17 +96,29 @@ export class RemoteCalls {
     if (changed) for (const fn of this.listeners) fn();
   }
 
-  /** one call there (gateway.ts callThere) or null */
-  async get(machine: string, id: string): Promise<any | null> {
-    const r = await this.run(machine, ["--get", id]).catch(() => null);
-    if (!r || r.code !== 0) return null;
-    try { const v = JSON.parse(r.out.toString("utf8")); return v?.id === id ? v : null; } catch { return null; }
+  /** shepherdr-mcp's answer there: its output, null when it said there is no such call or view (its own JSON no), and
+   *  a throw when that machine couldn't be asked or answered something else: a link that failed for a moment (many
+   *  views opening at once) is no reason to tell the person the view is gone */
+  private async answer(machine: string, args: string[]): Promise<Buffer | null> {
+    const r = await this.run(machine, args).catch((e) => ({ code: -1, out: Buffer.from(""), err: String(e?.message ?? e) }));
+    if (r.code === 0) return r.out;
+    let no = false;
+    try { no = typeof JSON.parse(r.out.toString("utf8"))?.error === "string"; } catch {}
+    if (no) return null;
+    throw new Error(`${machine} couldn't be reached${r.err ? ` (${r.err.trim().split("\n").pop()})` : ""}.`);
   }
 
-  /** its view's HTML, or null */
+  /** one call there (gateway.ts callThere) or null; throws when that machine couldn't be asked */
+  async get(machine: string, id: string): Promise<any | null> {
+    const out = await this.answer(machine, ["--get", id]);
+    if (!out) return null;
+    try { const v = JSON.parse(out.toString("utf8")); return v?.id === id ? v : null; } catch { throw new Error(`${machine}'s answer wasn't readable.`); }
+  }
+
+  /** its view's HTML, or null; throws when that machine couldn't be asked */
   async html(machine: string, id: string): Promise<string | null> {
-    const r = await this.run(machine, ["--html", id]).catch(() => null);
-    return r && r.code === 0 ? r.out.toString("utf8") : null;
+    const out = await this.answer(machine, ["--html", id]);
+    return out ? out.toString("utf8") : null;
   }
 
   /** a view's own request to that machine's gateway (the person's yes was asked here) */

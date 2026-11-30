@@ -47,10 +47,21 @@ export const loopback = (url: string) => {
   }
 }
 
-async function getJson(url: string) {
-  const r = await fetch(url, { headers: { 'x-shepherdr': '1' }, cache: 'no-store' })
-  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `${r.status}`)
-  return r.json()
+/** a view's call or HTML. The machine it is on not reachable for a moment (503, or no answer at all: many views
+ *  opening at once, a dropped link) is asked again a few times, a little later each time, before it is said */
+export async function getView(url: string, text = false, tries = 6, wait = (n: number) => new Promise((r) => setTimeout(r, 1500 * n))) {
+  for (let n = 1; ; n++) {
+    const again = n < tries
+    try {
+      const r = await fetch(url, { headers: { 'x-shepherdr': '1' }, cache: 'no-store' })
+      if (r.ok) return text ? r.text() : r.json()
+      const j = await r.json().catch(() => null)
+      if (r.status !== 503 || !again) throw Object.assign(new Error(j?.error ?? `${r.status}`), { final: true })
+    } catch (e) {
+      if ((e as { final?: boolean }).final || !again) throw e
+    }
+    await wait(n)
+  }
 }
 
 const dark = () => {
@@ -104,7 +115,7 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
     let t: ReturnType<typeof setTimeout>
     const read = async () => {
       try {
-        const c: Call = await getJson(base)
+        const c: Call = await getView(base)
         if (stop) return
         setCall(c)
         if (c.state === 'running' || !c.view?.sha) t = setTimeout(read, 2000)
@@ -123,8 +134,7 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
   useEffect(() => {
     if (!id || !sha) return
     let stop = false
-    fetch(`${base}/html`, { headers: { 'x-shepherdr': '1' } })
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error("The view couldn't be read."))))
+    getView(`${base}/html`, true)
       .then((h) => !stop && setHtml(h))
       .catch((e) => !stop && setFail(e.message))
     return () => {

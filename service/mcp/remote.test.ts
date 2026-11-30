@@ -100,8 +100,31 @@ test("a view from an agent on another machine: listed, read and called there, th
   (await import("node:fs")).rmSync(gw.sock, { force: true });
   expect((await (await get())!.json()).live).toBe(false);
   expect((await post({ method: "tools/call", params: { name: "refresh" } }))!.status).toBe(410);
-  // no such machine or call
-  expect((await mcpAppsRoute(new Request("http://x/"), `/api/mcp-apps/on/vm-gone/${c.id}`, here, remote))!.status).toBe(404);
+  // no such call there: 404, said once
+  const none = (await mcpAppsRoute(new Request("http://x/"), `/api/mcp-apps/on/vm-far/${"0".repeat(20)}`, here, remote))!;
+  expect([none.status, (await none.json()).error]).toEqual([404, "No such view."]);
+  // a machine that can't be reached (now): 503, asked again by the page, never "No such view."
+  const off = (await mcpAppsRoute(new Request("http://x/"), `/api/mcp-apps/on/vm-gone/${c.id}`, here, remote))!;
+  expect(off.status).toBe(503);
+  expect(await off.json()).toMatchObject({ again: true, error: "vm-gone couldn't be reached (no such machine)." });
+  // no such machine name
   expect((await mcpAppsRoute(new Request("http://x/"), `/api/mcp-apps/on/a%20b/${c.id}`, here, remote))!.status).toBe(404);
   expect((await mcpAppsRoute(new Request("http://x/"), `/api/mcp-apps/on/vm-far/${c.id}`, here, null))!.status).toBe(404);
+}, 30_000);
+
+test("a link that fails for a moment: try again (503), never No such view", async () => {
+  const { exec } = farMachine();
+  let fail = false;
+  const flaky: Exec = async (m, argv, t, i) => {
+    if (fail) throw new Error("machine.exec timed out");
+    return exec(m, argv, t, i);
+  };
+  const remote = new RemoteCalls(flaky);
+  // a call id that isn't there: the machine's own no is null, a failed link throws
+  expect(await remote.get("vm-far", "0".repeat(20))).toBeNull();
+  expect(await remote.html("vm-far", "0".repeat(20))).toBeNull();
+  fail = true;
+  expect(remote.get("vm-far", "0".repeat(20))).rejects.toThrow("vm-far couldn't be reached (machine.exec timed out).");
+  const r = (await mcpAppsRoute(new Request("http://x/"), `/api/mcp-apps/on/vm-far/${"0".repeat(20)}/html`, mkdtempSync(join(tmpdir(), "shep-mcp-here-")), remote))!;
+  expect(r.status).toBe(503);
 }, 30_000);

@@ -97,8 +97,11 @@ export async function mcpAppsRoute(req: Request, path: string, data: string, rem
   const machine = m[1] ?? null, id = m[2];
   if (machine && (!MACHINE.test(machine) || !remote)) return json({ error: "No such machine." }, 404);
   let at: Where | null = null;
+  // that machine not reachable for a moment: the page asks again (503), never "No such view." for good
+  const later = (e: unknown) => json({ error: String((e as Error)?.message ?? e), again: true }, 503);
   if (machine) {
-    const c = await remote!.get(machine, id);
+    let c: any;
+    try { c = await remote!.get(machine, id); } catch (e) { return later(e); }
     if (c) at = { call: c, html: () => remote!.html(machine, id), ask: (method, params) => remote!.call(machine, id, method, params) };
   } else {
     const r = readCall(data, id);
@@ -114,7 +117,8 @@ export async function mcpAppsRoute(req: Request, path: string, data: string, rem
   const what = m[3] ?? "";
   if (req.method === "GET" && what === "") return json({ ...r, always: alwaysOf(key, allowed(data)) });
   if (req.method === "GET" && what === "html") {
-    const html = r.view?.sha ? await at.html() : null;
+    let html: string | null = null;
+    try { html = r.view?.sha ? await at.html() : null; } catch (e) { return later(e); }
     return html === null ? json({ error: r.view?.error ?? "The view isn't here yet." }, 404)
       : new Response(html, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "content-security-policy": "sandbox; default-src 'none'", "x-content-type-options": "nosniff" } });
   }
