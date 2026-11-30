@@ -6302,6 +6302,31 @@ class CodexAsksOnTheCard(unittest.TestCase):
         self.assertIn(f"timeout={launch.ASK_TIMEOUT}", argv[2])
         self.assertEqual(launch.ASK_TIMEOUT, 1800)
 
+    def test_full_access_codex_skips_its_trust_screens_in_the_task_folder(self):
+        """SHEP-569: a Full access Codex stopped on "Trust this folder?" and "Hooks need review" in a task's folder.
+        It gets Codex's documented -c projects trust (the worktree and its repo's main folder) and
+        --dangerously-bypass-hook-trust; other modes keep both screens for the person."""
+        sys.path.insert(0, BIN)
+        from shepherdr_task import launch, settings
+        repo = os.path.realpath(tempfile.mkdtemp(prefix="trust-repo-"))
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q",
+                        "--allow-empty", "-m", "x"], check=True)
+        wt = os.path.join(os.path.realpath(tempfile.mkdtemp(prefix="trust-wt-")), "task-a")
+        subprocess.run(["git", "-C", repo, "worktree", "add", "-q", wt], check=True)
+        full = launch.own_argv(settings.argv_for({"agent": "codex", "perm": "full"}), wt)
+        self.assertIn("--dangerously-bypass-hook-trust", full)
+        trust = full[full.index("--dangerously-bypass-hook-trust") - 1]
+        self.assertEqual(trust, "projects={" + json.dumps(wt) + '={trust_level="trusted"},' + json.dumps(repo)
+                         + '={trust_level="trusted"}}')
+        self.assertEqual(full[0], "codex")
+        self.assertIn("--dangerously-bypass-approvals-and-sandbox", full)
+        for perm in ("auto", "approve", "read-only"):
+            other = launch.own_argv(settings.argv_for({"agent": "codex", "perm": perm}), wt)
+            self.assertNotIn("--dangerously-bypass-hook-trust", other)
+            self.assertFalse([a for a in other if a.startswith("projects=")])
+        self.assertNotIn("--dangerously-bypass-hook-trust", launch.own_argv(["codex", "--yolo"]))   # no folder: nothing
+
     def test_a_codex_workers_proof_and_commits_never_ask(self):
         """#866: Codex's sandbox can't write Shepherdr's stores nor git's data, so a Codex worker runs its proof and
         commits escalated: its own hook allows exactly those (not a Claude worker's, nor anything chained or riskier)."""

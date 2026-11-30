@@ -242,7 +242,12 @@ def _terminals(c):
 
 def started_before(k):
     """Whether terminal k (hc get) runs something started with the old names: its command, its template."""
-    words = [str(a) for a in (k.get("argv") or []) + ((k.get("foreground") or {}).get("argv") or [])]
+    # SHEP-569: NOTE itself names the old tools, and an agent restarted by agents_pass carries it in its first
+    # message, as a takeover's prompt quotes the task's old brief: without this, that agent looked started before and
+    # was restarted again every round. So prose (a word with a line break: a prompt, a brief) and NOTE don't count;
+    # the commands, hooks and settings Shepherdr passes are one line each.
+    words = [str(a).replace(NOTE, "") for a in (k.get("argv") or []) + ((k.get("foreground") or {}).get("argv") or [])
+             if "\n" not in str(a)]
     return any(old_in(w) for w in words) or old_in(str(k.get("template") or "")) or k.get("name") == OLD_SCHEDULER
 
 
@@ -705,6 +710,7 @@ def agents_pass(home=None):
     from .revive import is_assistant
     c = Ctx(home)
     out = []
+    tried = _tried(c)
     for k in old_agents(c):
         state = ((k.get("status") or {}).get("state"))
         if state in ("working", "blocked") or not agent_running(k):
@@ -713,21 +719,53 @@ def agents_pass(home=None):
         key = labels.get(f"{NEW}.task") or labels.get(f"{OLD}.task")
         role = labels.get(f"{NEW}.role") or labels.get(f"{OLD}.role")
         if key and role not in ("reviewer", "helper"):
+            # SHEP-569: one try per task, ever: a restart that failed (or whose agent exited at start) is
+            # reported once here and in rename.log, never tried again round after round
+            if key in tried:
+                continue
             ref = _task_ref(c, key)
             if not ref:
                 continue
+            _try(c, tried, key)
             r = run([sys.executable, ENTRY, "switch", ref[0], "--folder", ref[1], "--when-idle", "--note", NOTE])
-            out.append(f"{key}: {'restarted on its conversation' if r.returncode == 0 else 'not restarted: ' + (r.stderr or '').strip()[:200]}")
+            out.append(f"{key}: {'restarted on its conversation' if r.returncode == 0 else 'not restarted (not tried again; restart it yourself): ' + (r.stderr or '').strip()[:200]}")
         elif not key and is_assistant(k):
+            if k["address"] in tried:
+                continue
+            _try(c, tried, k["address"])
             # an Assistant: started again beside itself on its own conversation, NOTE its first message, as the app's
             # own restart does (service/restart.sh: same tab and chat, the old one ends)
             ok = restart_assistant_resumed(c, k)
-            out.append(f"Assistant {k['address']}: {'restarted on its conversation' if ok else 'not restarted'}")
+            out.append(f"Assistant {k['address']}: {'restarted on its conversation' if ok else 'not restarted (not tried again)'}")
     if out:
         with open(os.path.join(c.state, "rename.log"), "a") as f:
             for line in out:
                 f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} agents: {line}\n")
     return out
+
+
+def _tried(c):
+    """The task keys and Assistant addresses agents_pass already restarted (or tried to), from state/rename.json."""
+    try:
+        with open(os.path.join(c.state, "rename.json")) as f:
+            return set((json.load(f) or {}).get("tried") or [])
+    except (OSError, ValueError, AttributeError, TypeError):
+        return set()
+
+
+def _try(c, tried, who):
+    """Remembers `who` in state/rename.json before its one restart (so a crash midway never makes it twice)."""
+    tried.add(who)
+    path = os.path.join(c.state, "rename.json")
+    try:
+        with open(path) as f:
+            j = json.load(f)
+    except (OSError, ValueError):
+        j = {}
+    if not isinstance(j, dict):
+        j = {}
+    j["tried"] = sorted(tried)
+    _write(path, json.dumps(j, indent=2) + "\n")
 
 
 def restart_assistant_resumed(c, k):

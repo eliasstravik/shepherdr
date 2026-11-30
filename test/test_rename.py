@@ -284,5 +284,55 @@ class OldLogs(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), '<shepherdr-news task="a">x</shepherdr-news> shepherdr-task reply 7 hi herdr-core')
 
 
+class RestartOnce(unittest.TestCase):
+    """SHEP-569: after 3.2.27 the same old tasks were restarted every round (~30 s) and their agents seemed to exit at
+    once: NOTE names the old tools, so the agent restarted with it as its first message looked started before."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="rename-once-")
+        self.state = os.path.join(self.home, ".local", "state", "shepherdr")
+        os.makedirs(self.state)
+        with open(os.path.join(self.state, "rename.json"), "w") as f:
+            json.dump({"waiting": 2, "left": []}, f)
+
+    def agent(self, words, key="dev-demo#3"):
+        return {"address": "t1", "state": "live", "status": {"state": "idle"}, "labels": {"shepherdr.task": key},
+                "argv": ["codex", "-c", "x", words]}
+
+    def test_the_note_alone_is_not_started_before(self):
+        self.assertTrue(rename.started_before(self.agent("run herdr-task ready X")))
+        self.assertFalse(rename.started_before(self.agent("You are taking over the task. " + rename.NOTE)))
+        self.assertTrue(rename.started_before(self.agent(rename.NOTE + " then herdr-task ready X")))
+        # a takeover's prompt quotes the task's old brief: prose, not what the agent runs
+        self.assertFalse(rename.started_before(self.agent("You are taking over the task.\n- run herdr-task ready X\n" + rename.NOTE)))
+        # an old hook command (one line, with spaces) still counts
+        self.assertTrue(rename.started_before(self.agent('hooks.PermissionRequest=[{command="/b/herdr-task _allow --command /b/herdr-task"}]')))
+
+    def test_each_task_is_restarted_once_even_when_it_fails(self):
+        from unittest import mock
+        from shepherdr_task import agents, base, revive
+        old = [self.agent("run herdr-task ready X")]
+        runs = []
+
+        def run(argv, *a, **k):
+            runs.append(argv)
+            return subprocess.CompletedProcess(argv, 1, "", "its agent exited at start")
+        with mock.patch.object(rename, "test_world", lambda *a: False), \
+                mock.patch.object(rename, "old_agents", lambda c, *a: old), \
+                mock.patch.object(rename, "_task_ref", lambda c, key: ("3", "/scratch/demo")), \
+                mock.patch.object(agents, "agent_running", lambda k: True), \
+                mock.patch.object(revive, "is_assistant", lambda k: False), \
+                mock.patch.object(base, "run", run):
+            first = rename.agents_pass(self.home)
+            again = rename.agents_pass(self.home)
+        self.assertEqual(len(runs), 1)
+        self.assertIn("not restarted", first[0])
+        self.assertEqual(again, [])
+        with open(os.path.join(self.state, "rename.json")) as f:
+            self.assertEqual(json.load(f)["tried"], ["dev-demo#3"])
+        with open(os.path.join(self.state, "rename.log")) as f:
+            self.assertEqual(f.read().count("dev-demo#3"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
