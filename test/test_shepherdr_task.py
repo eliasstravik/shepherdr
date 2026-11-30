@@ -11583,7 +11583,7 @@ class ReviewerThatNeverAnswers(unittest.TestCase):
         with open(os.path.join(ROOT, "templates", "worker.md")) as f:
             installed = f.read()
         for words in (templates.WORKER_MD, installed):
-            self.assertIn(templates.NOROUND_RULE, words)
+            self.assertIn(templates.our_name(templates.NOROUND_RULE), words)
         self.assertIn(templates.WORKER_MD_BEFORE_NOROUND, templates.OLD_WORKERS)
 
 

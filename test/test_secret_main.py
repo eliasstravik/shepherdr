@@ -51,9 +51,9 @@ class Machine(unittest.TestCase):
                         # its Shepherdr paths: that home's, not moved yet (the old ~/.herdr ones)
                         mock.patch.object(machines, "WHERE", machines.layout.Where(home=os.path.join(self.dir, "home"), env={})),
                         mock.patch.dict(os.environ, {"XDG_STATE_HOME": os.path.join(self.dir, "state")})]
-        os.environ.pop("HC_SESSION", None)
         for p in self.patches:
             p.start()
+        os.environ.pop("HC_SESSION", None)   # inside patch.dict: back as it was after the test (later files need it)
 
     def tearDown(self):
         for p in self.patches:
