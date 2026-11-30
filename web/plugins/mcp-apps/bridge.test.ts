@@ -106,3 +106,26 @@ test('teardown asks the view and waits for its answer', async () => {
   await b.receive({ jsonrpc: '2.0', id: req.id, result: {} })
   await gone
 })
+
+test('a view whose frame loaded again (Safari on an iPad reloads frames) gets its HTML, input and result again', async () => {
+  const { b, sent } = setup()
+  const ready = { jsonrpc: '2.0' as const, method: 'ui/notifications/sandbox-proxy-ready', params: {} }
+  const first = async () => {
+    await b.receive(ready)
+    await b.receive(init)
+    await b.receive({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} })
+  }
+  await first()
+  const once = sent.map((m) => m.method ?? 'answer')
+  expect(once).toEqual(['ui/notifications/sandbox-resource-ready', 'answer', 'ui/notifications/tool-input', 'ui/notifications/tool-result'])
+  // the frame loads afresh: a new sandbox, a new view, which knows nothing yet
+  sent.length = 0
+  await b.receive(ready)
+  b.contextChanged({ theme: 'light' })
+  // nothing for the new view before it says initialized
+  expect(sent.map((m) => m.method)).toEqual(['ui/notifications/sandbox-resource-ready'])
+  await b.receive(init)
+  await b.receive({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} })
+  expect(sent.map((m) => m.method ?? 'answer')).toEqual(once)
+  expect(sent.at(-1)!.params.structuredContent).toEqual({ n: 1 })
+})
