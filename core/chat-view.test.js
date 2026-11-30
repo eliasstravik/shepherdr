@@ -58,6 +58,9 @@ describe("rows", () => {
     expect(briefLabel({ from: "t1", text: "x" }, 4, { sender: () => "Reviewer" })).toBe("Message from Reviewer");
     expect(briefLabel({ text: "brief" }, 0, { start: 0, task: true })).toBe("Task brief");
     expect(briefLabel({ text: "brief" }, 0, { start: 0, template: "assistant" })).toBe("New session");
+    // Reset (restart.sh's fresh start): its instructions only, a new session, never a handoff
+    expect(briefLabel({ text: "You are Shepherdr" }, 0, { start: 0, template: "herdr-reset-123" })).toBe("New session");
+    expect(briefLabel({ text: "You are Shepherdr" }, 0, { start: 0, template: "herdr-handoff-123" })).toBe("Handoff from the previous agent");
     expect(briefLabel({ text: "<restart>x</restart>" }, 0, { start: 0 })).toBe("New session");
     expect(briefLabel({ text: "hi" }, 0, { start: 0 })).toBe(null);
     expect(briefLabel({ text: "brief" }, 0, { start: 900, task: true })).toBe(null);

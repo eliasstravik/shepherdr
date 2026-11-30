@@ -171,6 +171,8 @@ else
   # hc delivers a template's first message once the agent is ready, so the
   # handoff goes in a one-off template, removed once it has started.
   one=herdr-handoff-$$
+  # a reset's is no handoff: its chat says "New session" (core/chat-view.js briefLabel)
+  [ -n "${HERDR_RESTART_FRESH:-}" ] && one=herdr-reset-$$
   file=$tdir/$one.md
   case $key in claude|codex) start="$clean $apath set -- $line; $mcpwrap exec \"\$@\"" ;; *) start="$clean $apath exec $line" ;; esac
   { printf -- '---\nname: %s\ndescription: A one-off Herdr handoff, removed after use.\ncommand: %s\n---\n' "$one" "$start"

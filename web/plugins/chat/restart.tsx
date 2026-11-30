@@ -51,5 +51,5 @@ export function resetRows(p: Space): MenuRow[] {
       danger: true,
       run: () => tryAct({ type: 'assistant-reset', place: p.id }, `${name} reset.`, `Resetting ${name}…`),
     })
-  return [{ icon: 'reload', label: `Reset ${name}`, run: ask }]
+  return [{ icon: 'chat', label: `Reset ${name}`, run: ask }]
 }

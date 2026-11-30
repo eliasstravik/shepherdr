@@ -308,6 +308,7 @@ class Reset(unittest.TestCase):
         body, d = self.restart({"HERDR_RESTART_FRESH": "1"})
         self.assertEqual(body.strip(), "You are Shepherdr in this space.")
         self.assertFalse(os.path.exists(os.path.join(d, "data", "coordinator", "handoff")), "no screen kept for a reset")
+        self.assertTrue(any(a.startswith("herdr-reset-") for a in read(os.path.join(d, "run-args")).split("\n")), "its chat says New session")
 
     def test_a_restart_still_hands_over(self):
         body, _ = self.restart({})
