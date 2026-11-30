@@ -193,6 +193,8 @@ export const herdr = {
     rpc<{ tab: { tab_id: string }; root_pane: { pane_id: string } }>('tab.create', { workspace_id, label, cwd, env, focus: false }),
   start: (name: string, kind: string, pane_id: string, args: string[] = []) => rpc<{ agent: AgentInfo }>('agent.start', { name, kind, pane_id, args, timeout_ms: 60_000 }, 70_000),
   prompt: (target: string, text: string) => rpc('agent.prompt', { target, text }, 20_000),
+  /** give an agent the name a record expects: herdr started it before it was named, or lost the name */
+  rename: (target: string, name: string) => rpc('agent.rename', { target, name }),
   sendKeys: (target: string, keys: string[]) => rpc('agent.send_keys', { target, keys }),
   paneKeys: (pane_id: string, keys: string[]) => rpc('pane.send_keys', { pane_id, keys }),
   paneText: (pane_id: string, text: string) => rpc('pane.send_text', { pane_id, text }),

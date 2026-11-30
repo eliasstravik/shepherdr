@@ -269,6 +269,9 @@ export class Agents extends Emitter<Events> {
   records: Record<string, AgentRecord> = readJson('agents.json', {})
   outbox: OutItem[] = readJson('outbox.json', [])
   live = new Map<string, AgentInfo>()
+  /** every agent herdr lists, named or not: one of ours can lose its name and still be right there in its pane */
+  private agents: AgentInfo[] = []
+  private adopted = new Set<string>()
   private byName = new Map<string, string>()
   private timer: ReturnType<typeof setInterval> | null = null
   private sub: Subscription
@@ -409,7 +412,37 @@ export class Agents extends Emitter<Events> {
 
   info(key: string) {
     const r = this.records[key]
-    return r ? this.live.get(r.name) : undefined
+    if (!r) return undefined
+    const named = this.live.get(r.name)
+    if (named) return named
+    // herdr holds the pane but no name for it: the agent it started before naming it, or one whose name it lost. It is
+    // the agent this chat means, in the record's own folder, so adopting it is what lets words reach it instead of
+    // waiting forever for one that never arrives.
+    const orphan = this.orphanFor(r)
+    if (!orphan) return undefined
+    this.giveName(r, orphan)
+    return orphan
+  }
+
+  /** an unnamed agent of the right kind, in the record's own folder, that no other record already speaks to */
+  private orphanFor(r: AgentRecord): AgentInfo | undefined {
+    const folder = (r.cwd ?? '').replace(/\/+$/, '')
+    if (!folder) return undefined
+    const claimed = new Set([...this.live.values()].map((a) => a.pane_id))
+    return this.agents.find(
+      (a) =>
+        !a.name &&
+        a.agent === r.kind &&
+        !claimed.has(a.pane_id) &&
+        ((a.foreground_cwd ?? a.cwd ?? '').replace(/\/+$/, '') === folder),
+    )
+  }
+
+  /** name it the way the record expects, once, so herdr knows it from the next refresh on */
+  private giveName(r: AgentRecord, a: AgentInfo) {
+    if (this.adopted.has(a.pane_id)) return
+    this.adopted.add(a.pane_id)
+    void herdr.rename(a.pane_id, r.name).catch(() => this.adopted.delete(a.pane_id))
   }
 
   /** Private routing was bound to this session's actual CLI process. */
@@ -503,6 +536,7 @@ export class Agents extends Emitter<Events> {
       this.retryAt = 0
       this.reachable = true
       this.lastReach = Date.now()
+      this.agents = list
       this.live = new Map(list.filter((a) => a.name).map((a) => [a.name!, a]))
       for (const key of this.byName.values()) {
         const now = this.status(key)
