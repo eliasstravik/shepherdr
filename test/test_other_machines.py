@@ -1198,3 +1198,42 @@ class SyncedMachineCore(unittest.TestCase):
                 mock.patch.object(machines, "_reach_cache", lambda: None):
             got = machines.sync_machine("vm-demo", m, "check", link={"name": "vm-demo", "session": "shepherdr"})
         self.assertEqual((got["state"], got["details"]), ("current", []))
+
+
+class LocalEdits(unittest.TestCase):
+    """A machine with its own edited role templates (assistant.md, reviewer.md, worker.md) is up to date, its edits
+    kept: never "out of date" on every sync."""
+
+    def test_an_edited_template_is_kept_and_up_to_date(self):
+        home = scratch(self)
+        rel = ".config/herdr-core/templates/worker.md"
+        os.makedirs(os.path.join(home, os.path.dirname(rel)))
+        with open(os.path.join(home, rel), "w") as f:
+            f.write("my own worker\n")
+        payload = install_payload(rel, b"shepherdr's worker\n")
+        payload["files"][0]["protect"] = True
+        r = subprocess.run([sys.executable, "-c", machines.INSTALL], input=json.dumps(payload),
+                           env={"HOME": home, "PATH": os.environ.get("PATH", "/usr/bin:/bin")}, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        res = json.loads(r.stdout.splitlines()[-1])
+        self.assertEqual(res["files"][rel], "changed there")
+        with open(os.path.join(home, rel)) as f:
+            self.assertEqual(f.read(), "my own worker\n")   # kept
+        self.assertEqual(machines._verdict(res), ("current", []))
+        res["files"]["x"] = "behind"
+        self.assertEqual(machines._verdict(res)[0], "drift")   # anything else still says so
+
+    def test_sync_says_up_to_date_with_the_edits_kept(self):
+        import io
+        from contextlib import redirect_stdout
+        from types import SimpleNamespace
+        from unittest import mock
+        rows = {"version": "v", "machines": [
+            {"machine": "vm-a", "state": "current", "details": [], "kept": ["a/assistant.md", "a/reviewer.md", "a/worker.md"]},
+            {"machine": "vm-b", "state": "current", "details": [], "kept": []}]}
+        out = io.StringIO()
+        with mock.patch.object(machines, "sync", return_value=rows), redirect_stdout(out):
+            machines.cmd_machines(SimpleNamespace(machines="sync", machine=None, check=True, force=False, json=False))
+        self.assertIn("vm-a: up to date, 3 local edits kept", out.getvalue())
+        self.assertIn("vm-b: up to date\n", out.getvalue())
+        self.assertNotIn("out of date", out.getvalue())

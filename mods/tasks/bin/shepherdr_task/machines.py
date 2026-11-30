@@ -437,7 +437,8 @@ def _verdict(res):
         return "unsupported", [res["unsupported"]]
     if res.get("source"):
         return "source", ["holds shepherdr-task's source: copies come from there, it's never written to"]
-    bad = {p: s for p, s in {**res["files"], **res["links"]}.items() if s not in OK}
+    # a role template the person changed there is kept on purpose (never overwritten): up to date, not drift
+    bad = {p: s for p, s in {**res["files"], **res["links"]}.items() if s not in OK and s != "changed there"}
     if not bad:
         return "current", []
     return ("failed" if any(s.startswith("failed") for s in bad.values()) else "drift"), [f"{os.path.basename(p)}{' (link)' if p in res['links'] else ''}: {s}" for p, s in sorted(bad.items())]
@@ -523,7 +524,9 @@ def sync_machine(machine, m, op="install", force=False, link=None):
     note = no_assistant(machine, _assistants_on(machine))
     if note:
         details = details + [note]
+    kept = sorted(p for p, s in res["files"].items() if s == "changed there")
     return {"machine": machine, "state": state, "details": details, "version": m["version"], "installed": (res.get("stamp") or {}).get("version"),
+            "kept": kept,
             "os": res.get("os"), "python": res.get("python"),
             "changed": sorted([p for p, s in {**res["files"], **res["links"]}.items() if s == "installed"] +
                               [_ENSURED.get(p, p) for p, s in ens.items() if s == "installed"])}
@@ -754,8 +757,10 @@ def cmd_machines(args):
         else:
             print(f"Tools here: version {r['version']}." if r["machines"] else "No other machines connected here.")
             for x in r["machines"]:
-                word = {"current": "current", "source": "holds the source (left alone)", "drift": "out of date", "needs-fix": "files current, but it needs a fix", "failed": "failed", "unreachable": "can't reach", "held": "held", "unsupported": "not supported"}.get(x["state"], x["state"])
+                word = {"current": "up to date", "source": "holds the source (left alone)", "drift": "out of date", "needs-fix": "files current, but it needs a fix", "failed": "failed", "unreachable": "can't reach", "held": "held", "unsupported": "not supported"}.get(x["state"], x["state"])
                 more = f" (updated {len(x['changed'])} file(s))" if x.get("changed") else ""
+                n = len(x.get("kept") or [])
+                more += f", {n} local edit{'' if n == 1 else 's'} kept" if n else ""
                 print(f"  {x['machine']}: {word}{more}" + "".join(f"\n      {d}" for d in x["details"]))
         if args.check and any(x["state"] not in ("current", "source") for x in r["machines"]):  # needs-fix too
             raise SystemExit(1)

@@ -561,7 +561,8 @@ def migrate(home=None, state=None, dry=False, hc=True, cli=True, env=None, sessi
     if not waiting:
         step_browsers(c)
     step_mcp(c, space_folders(c))
-    res = {"changed": c.changed, "left": c.left, "waiting": len(waiting), "at": int(time.time() * 1000)}
+    res = {"changed": c.changed, "left": c.left, "waiting": len(waiting), "at": int(time.time() * 1000),
+           "restart": restartable(c, terminals)}
     if not dry:
         _journal(c, res)
     return res
@@ -575,7 +576,7 @@ def _journal(c, res):
             j = json.load(f)
     except (OSError, ValueError):
         j = {}
-    j.update({"last": res["at"], "waiting": res["waiting"], "left": res["left"]})
+    j.update({"last": res["at"], "waiting": res["waiting"], "left": res["left"], "restart": res["restart"]})
     if res["changed"]:
         j["changed_at"] = res["at"]
     if not res["waiting"] and not res["left"]:
@@ -628,8 +629,9 @@ def ensure(home=None, first_only=False, every_s=60):
             j, last = {}, None
         if first_only and last is not None:
             return None
-        # each minute while agents started before the update run; else what's left waits on the person: 6-hourly
-        if last and time.time() * 1000 - last < (every_s if j.get("waiting") else 6 * 3600) * 1000:
+        # each minute while an agent started before the update may still be restarted; else 6-hourly (an old agent of
+        # a done, stopped or archived task is never restarted: its stand-ins go once it ends)
+        if last and time.time() * 1000 - last < (every_s if j.get("restart") else 6 * 3600) * 1000:
             return None
         if not pending(home):
             return None
@@ -701,8 +703,8 @@ def agents_pass(home=None):
         return []
     try:
         with open(os.path.join(Ctx(home, hc=False, cli=False).state, "rename.json")) as f:
-            if not json.load(f).get("waiting"):
-                return []   # none left (the last run said so): nothing to restart
+            if not json.load(f).get("restart"):
+                return []   # none to restart (the last run said so; an older journal without it: none either)
     except (OSError, ValueError, Exception):
         return []
     from .agents import agent_running
@@ -725,7 +727,7 @@ def agents_pass(home=None):
                 continue
             ref = _task_ref(c, key)
             if not ref:
-                continue
+                continue   # never a done, accepted, stopped or archived task's: switch would start it again
             _try(c, tried, key)
             r = run([sys.executable, ENTRY, "switch", ref[0], "--folder", ref[1], "--when-idle", "--note", NOTE])
             out.append(f"{key}: {'restarted on its conversation' if r.returncode == 0 else 'not restarted (not tried again; restart it yourself): ' + (r.stderr or '').strip()[:200]}")
@@ -790,15 +792,38 @@ def restart_assistant_resumed(c, k):
     return r.returncode == 0 and bool(r.stdout.strip())
 
 
+def at_work(t):
+    """Whether a task is one people still have going: Working, or Ready and not yet accepted. Never one that is done,
+    accepted, stopped by the person or archived (or not started): restarting its agent (switch) would bring it back."""
+    return (isinstance(t, dict) and t.get("state") in ("running", "ready") and not t.get("archived")
+            and not t.get("stopped_by") and not t.get("accepted_at"))
+
+
 def _task_ref(c, key):
-    """(id, folder) for a task key slug#id, from its list on this machine."""
+    """(id, folder) for a task key slug#id from its list on this machine, only while that task is at work (at_work)."""
     slug, _, n = str(key).partition("#")
     try:
         with open(os.path.join(c.store, slug + ".json")) as f:
             d = json.load(f)
     except (OSError, ValueError):
         return None
-    return (n, d.get("folder")) if d.get("folder") and n else None
+    t = next((t for t in d.get("tasks") or [] if isinstance(t, dict) and str(t.get("id")) == n), None)
+    return (n, d.get("folder")) if d.get("folder") and n and at_work(t) else None
+
+
+def restartable(c, terminals=None):
+    """How many old agents agents_pass may still restart: a task's at work, or an Assistant, not tried yet."""
+    from .revive import is_assistant
+    tried = _tried(c)
+    n = 0
+    for k in old_agents(c, terminals):
+        labels = k.get("labels") or {}
+        key = labels.get(f"{NEW}.task") or labels.get(f"{OLD}.task")
+        role = labels.get(f"{NEW}.role") or labels.get(f"{OLD}.role")
+        if (key or k.get("address")) in tried:
+            continue
+        n += bool(_task_ref(c, key) and role not in ("reviewer", "helper")) if key else bool(is_assistant(k))
+    return n
 
 
 def cmd_rename(a):
