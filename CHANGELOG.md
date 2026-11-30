@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.2.28
+
+### What you will notice first
+
+- After 3.2.27, agents no longer restart over and over: each task or Assistant restarts at most once for the rename,
+  and a done, accepted, stopped or archived task's agent is never restarted, so finished tasks stay finished.
+- On a phone, Open as page works for a view that links to a server on its agent's machine: it opens through Shepherdr,
+  privately on your tailnet, and says so plainly when nothing answers there. A view in full screen keeps a solid
+  header.
+
+### Also
+
+- A machine whose role instructions you changed there shows as up to date, with how many local edits it kept, instead
+  of out of date.
+- A Codex task, Assistant or chat in Full access no longer stops on Codex's trust screens.
+
+### Updating
+
+Run `shepherdr update`. Nothing else to do.
+
 ## 3.2.27
 
 ### What you will notice first
