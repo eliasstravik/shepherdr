@@ -222,7 +222,7 @@ def is_kept(p, keep):
 def keep(pid=None, folder=None, why="", what="", key=None):
     """One kept for the person: a process (and what it started), or every process in a folder. Returns its entry."""
     if not pid and not folder:
-        raise ValueError("Say which: --pid or --folder.")
+        raise ValueError("Say which: --pid or --dir.")
     procs = scan()
     if pid and pid not in procs:
         raise ValueError(f"No process {pid} of yours runs here.")
@@ -466,6 +466,14 @@ def leftover_pass(report, force=False):
 # ---- herdr-task keep -------------------------------------------------------------------------------------------------
 
 def cmd_keep(args):
+    from .base import Fail
+    try:
+        _keep_cmd(args)
+    except ValueError as e:
+        raise Fail(str(e))
+
+
+def _keep_cmd(args):
     from .output import say
     if args.stop:
         stopped = unkeep(args.stop, stop=True)
@@ -475,8 +483,8 @@ def cmd_keep(args):
         unkeep(args.drop, stop=False)
         say(args, {"ok": True}, "No longer kept: it stops once its task is finished.")
         return
-    if args.pid or args.folder:
-        e = keep(args.pid, args.folder, args.why or "", args.what or "")
+    if args.pid or args.dir:
+        e = keep(args.pid, args.dir, args.why or "", args.what or "")
         say(args, {"ok": True, "kept": e}, f"Kept for the person ({e['id']}): it keeps running after the task and shows in "
                                            "Settings › Machines with a Stop button.")
         return

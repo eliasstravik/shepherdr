@@ -582,7 +582,7 @@ def main():
             "keep a process (or every process in a folder) running for the person after its task is finished; it shows in "
             "Settings › Machines with a Stop button. Without one: what is kept here", id=False)
     c.add_argument("--pid", type=int, help="the process (what it started goes with it)")
-    c.add_argument("--folder", help="every process working in this folder")
+    c.add_argument("--dir", help="every process working in this folder")
     c.add_argument("--why", help="what the person uses it for, a few words")
     c.add_argument("--what", help="its name, a few words (default: its command)")
     c.add_argument("--stop", metavar="ID", help="stop a kept one now and stop keeping it")
