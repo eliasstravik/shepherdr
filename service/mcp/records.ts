@@ -18,7 +18,7 @@ export type ResourceMeta = { csp?: Csp; permissions?: Permissions; domain?: stri
 
 export type CallRecord = {
   id: string;
-  /** the name the person gave the server (herdr-mcp <name>) */
+  /** the name the person gave the server (shepherdr-mcp <name>) */
   server: string;
   tool: string;
   /** the tool as tools/list gave it (name, description, inputSchema, _meta) */

@@ -101,15 +101,15 @@ export async function execTemplate(hub: Hub, name: string, machine: string | nul
       throw new Error(`${(NAMES as Record<string, string>)[pick.agent] ?? pick.agent} isn't installed on ${machine ?? "this computer"}. Install it, or pick another agent for the Assistant in Settings › Agents.`);
     }
   }
-  const one = `herdr-${name}-${Date.now().toString(36)}`;
+  const one = `shepherdr-${name}-${Date.now().toString(36)}`;
   const file = `---\nname: ${one}\ndescription: A one-off ${name} start that execs its command (Shepherdr's service), removed after use.\ncommand: ${startCommand(cmd)}\n---\n${src.slice(head[0].length)}`;
   const w = await exec(hub, ["sh", "-c", DIR + 'printf "%s" "$2" > "$dir/$1.md"', "x", one, file], machine).catch(() => null);
   if (w?.code !== 0) return plain;
   return { name: one, words: src.slice(head[0].length).trim(), done: () => void exec(hub, ["sh", "-c", DIR + 'rm -f "$dir/$1.md"', "x", one], machine).catch(() => null) };
 }
 
-/** A template's command as it starts: an agent's own (claude, codex) with its MCP servers behind herdr-mcp (MCP Apps,
- *  core/clean-env.js MCP_WRAP; herdr-mcp there decides whether it is on), anything else as it was. */
+/** A template's command as it starts: an agent's own (claude, codex) with its MCP servers behind shepherdr-mcp (MCP Apps,
+ *  core/clean-env.js MCP_WRAP; shepherdr-mcp there decides whether it is on), anything else as it was. */
 export const startCommand = (cmd: string) =>
   (/^(exec\s+)?(\S*\/)?(claude|codex)(\s|$)/.test(cmd.trim()) ? wrappedCommand(cmd) : cleanCommand(cmd));
 
@@ -167,7 +167,7 @@ export async function newSpace(hub: Hub, opts: { machine: string | null; path: s
   let t: Awaited<ReturnType<typeof execTemplate>>;
   try { t = await execTemplate(hub, "assistant", machine, chosen); } catch (e) { await keep(); throw e; }
   const r = await run(["hc", "run", "--bg", "--keep", "--no-parent", ...(machine ? ["--on", machine] : []), "--cwd", abs,
-    "--label", "herdr.role=coordinator", "--label", `herdr.coordinator.space=${id}`, "--label", `herdr.space=${id}`, t.name]).catch((e) => ({ code: 127, out: "", err: String(e) }));
+    "--label", "shepherdr.role=coordinator", "--label", `shepherdr.coordinator.space=${id}`, "--label", `shepherdr.space=${id}`, t.name]).catch((e) => ({ code: 127, out: "", err: String(e) }));
   t.done();
   // its Assistant didn't start (SHEP-294): the space stays, and its chat starts one with its first message (actions.ts)
   if (r.code !== 0) await keep();

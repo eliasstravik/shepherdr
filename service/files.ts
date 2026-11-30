@@ -1,6 +1,6 @@
 // Files (the files plugin, off by default): a space's folder as a tree, on the machine the space lives on. List a
 // folder, read a file, download a file or a folder (as a zip), put a dropped file in a folder, move one by dragging.
-// Every step runs one small Python program there (python3 is on every machine herdr-task runs on) through herdr-core,
+// Every step runs one small Python program there (python3 is on every machine shepherdr-task runs on) through herdr-core,
 // so another machine works the same way. Only inside the space's folder: a path is relative, never "..", and a link
 // that leads out of the folder is never followed. Size limits, said plainly: here, uploads up to 100 MB; another
 // machine, up to 8 MB either way (what herdr-core carries in one call).

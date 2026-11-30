@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const ds = read('./ds.css')
 const styles = read('./styles.css')
-const artifact = readFileSync(new URL('../../mods/artifacts/bin/herdr-artifact', import.meta.url), 'utf8')
+const artifact = readFileSync(new URL('../../mods/artifacts/bin/shepherdr-artifact', import.meta.url), 'utf8')
 const guide = readFileSync(new URL('../../mods/artifacts/ARTIFACTS.md', import.meta.url), 'utf8')
 
 const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))

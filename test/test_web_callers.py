@@ -80,7 +80,7 @@ def accepted():
 
 
 def callers():
-    """The text of everything that calls the service: the web app, the voice agent, the command line and herdr-task,
+    """The text of everything that calls the service: the web app, the voice agent, the command line and shepherdr-task,
     and the phone and watch apps' contract (docs/glance.md, docs/native-chat.md)."""
     web = [read(p) for p in files("web/src", "web/plugins", "web/shared", "web/public")]
     voice = [read(p) for p in files("service") if os.path.basename(p).startswith("voice-")]

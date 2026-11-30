@@ -12,15 +12,15 @@ import { join, resolve } from "node:path";
 process.env.SHEPHERDR_TEST = "1";
 process.env.SHEPHERDR_DATA ||= mkdtempSync(join(tmpdir(), "shep-data-"));
 const real = resolve(join(homedir(), ".herdr", "shepherdr.json"));
-const named = process.env.HERDR_TASK_SETTINGS;
-if (!named || resolve(named) === real) process.env.HERDR_TASK_SETTINGS = join(mkdtempSync(join(tmpdir(), "shep-settings-")), "shepherdr.json");
+const named = process.env.SHEPHERDR_TASK_SETTINGS;
+if (!named || resolve(named) === real) process.env.SHEPHERDR_TASK_SETTINGS = join(mkdtempSync(join(tmpdir(), "shep-settings-")), "shepherdr.json");
 const realApp = resolve(join(homedir(), ".config", "herdr-app"));
 const app = process.env.HERDR_APP_HOME;
 if (!app || resolve(app) === realApp) process.env.HERDR_APP_HOME = mkdtempSync(join(tmpdir(), "shep-app-"));
 // The person's own terminal, agent and herdr-core never reach a test (SHEP-147): their markers are dropped, and the
 // service's hc (SHEPHERDR_HC) is a stand-in that answers nothing unless a test names its own, so no test can label,
 // run or ask anything in the real core or file a card in a real chat.
-for (const k of ["HC_TERMINAL_SOCKET", "HC_TERMINAL_ID", "HC_SCOPE", "HC_SOCKET", "HC_SESSION", "HERDR_BROWSER_TASK", "HERDR_ASK_CHAINED"]) delete process.env[k];
+for (const k of ["HC_TERMINAL_SOCKET", "HC_TERMINAL_ID", "HC_SCOPE", "HC_SOCKET", "HC_SESSION", "SHEPHERDR_BROWSER_TASK", "SHEPHERDR_ASK_CHAINED"]) delete process.env[k];
 if (!process.env.SHEPHERDR_HC) {
   const hc = join(mkdtempSync(join(tmpdir(), "shep-hc-")), "hc");
   writeFileSync(hc, "#!/bin/sh\necho 'hc: no herdr-core in tests (test/preload.ts)' >&2\nexit 1\n", { mode: 0o755 });

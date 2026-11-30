@@ -91,7 +91,7 @@ test("a view may call only tools whose visibility has app, and read resources", 
   expect((await gw.fromView("prompts/get", {})).error.message).toContain("may not ask");
   expect((await gw.fromView("resources/read", { uri: "ui://demo/board.html" })).result.contents.length).toBe(1);
   // the gateway's own ids never look like the agent's
-  expect(String(up.got.at(-1).id)).toMatch(/^herdr-mcp-\d+-\d+$/);
+  expect(String(up.got.at(-1).id)).toMatch(/^shepherdr-mcp-\d+-\d+$/);
 });
 
 test("the gateway's socket answers a view's call through the service's route, after the person's yes", async () => {
@@ -169,7 +169,7 @@ test("matchCall: the chat's MCP step finds its call by server, tool, input, time
   expect(stable({ b: 1, a: [1, { d: 2, c: 3 }] })).toBe(stable({ a: [1, { c: 3, d: 2 }], b: 1 }));
 });
 
-test("herdr-mcp passes a real stdio server through, line by line", async () => {
+test("shepherdr-mcp passes a real stdio server through, line by line", async () => {
   const dir = mkdtempSync(join(tmpdir(), "shep-mcp-bin-"));
   const server = join(dir, "server.js");
   writeFileSync(server, `

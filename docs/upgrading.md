@@ -22,13 +22,13 @@ What the update does, in order:
 4. It carries your spaces, groups and linked machines into Shepherdr's own herdr-core session, and removes 3.1's
    scheduler from the default one. Shepherdr's agents still in the default session (an Assistant, a task's agent)
    move too, each on its own conversation, once it's idle; one at work waits, and the update says so.
-   `herdr-task carry-over` tries again when a machine couldn't be reached or an agent was busy. `shepherdr doctor`
+   `shepherdr-task carry-over` tries again when a machine couldn't be reached or an agent was busy. `shepherdr doctor`
    names any agent still left behind. Who keeps the secrets and who serves the web app are kept by each machine's
    id, which differs per session: the carry-over changes them to the new ids, here and on linked machines, and
-   repairs what 3.2.0 left naming the old ones (each update and `herdr-task carry-over` look again). `shepherdr
+   repairs what 3.2.0 left naming the old ones (each update and `shepherdr-task carry-over` look again). `shepherdr
    doctor` says when one names a machine none knows, and how to fix it.
 5. It starts the service and prints the app's link.
-6. It converts old artifacts to pages, once. `herdr-artifact convert --all` tries again if that failed.
+6. It converts old artifacts to pages, once. `shepherdr-artifact convert --all` tries again if that failed.
 
 Then, in Herdr, pick another layout (Ctrl+Shift+L) if Shepherdr's was selected. Where the Herdr app is installed it
 gets one "Open Shepherdr" button (Ctrl+Shift+O, when that key is free).
@@ -107,6 +107,34 @@ Already on 3.2.0 to 3.2.2 with red banners in the window, before an update with 
 2. Open Shepherdr: Ctrl+Shift+O in Herdr, or the link `shepherdr web status` prints. On a phone, open the same link.
 
 Your agents keep running throughout; nothing needs a restart.
+
+## From 3.2.26 to 3.2.27: herdr- becomes shepherdr-
+
+Shepherdr's own tools, tags and labels used to start with `herdr-`, Herdr's name, which made them look like Herdr's.
+From 3.2.27 they are Shepherdr's: `shepherdr-task`, `shepherdr-artifact`, `shepherdr-secret`, `shepherdr-browser`,
+`shepherdr-desktop` and `shepherdr-mcp`; tags like `<shepherdr-news>`; labels like `shepherdr.task`; variables like
+`SHEPHERDR_BROWSER_TASK`. herdr-core, `hc`, the Herdr app and their folders keep their names: they are Herdr's.
+
+Nothing to do: the update moves each machine over by itself (`shepherdr update` here, the next sync on a machine that
+only runs tasks), backs up what it rewrites in `~/.local/state/shepherdr/rename-backup/` and logs it in
+`~/.local/state/shepherdr/rename.log`:
+
+| Old | New |
+| --- | --- |
+| `~/.local/bin/herdr-task` (and `-artifact`, `-secret`, `-browser`, `-desktop`, `-mcp`) | `~/.local/bin/shepherdr-task` (and so on); the old ones are removed |
+| `~/.local/share/herdr/` (a task-only machine's copied tools) | `~/.local/share/shepherdr-tools/` |
+| the old names in the role instructions, also ones you changed | the new names, the rest of your words kept |
+| labels `herdr.*` on running agents, the scheduler `herdr-automations` | `shepherdr.*`, `shepherdr-automations` |
+| browser sessions `herdr-*` | closed; the new ones keep the same sign-ins |
+| an MCP server behind `herdr-mcp` in Claude Code (user or local scope) or Codex | registered again behind `shepherdr-mcp` with `claude mcp` and `codex mcp` |
+| a space folder's `.mcp.json` or `.codex/config.toml` naming `herdr-mcp` | the one word changed: commit it in that repo |
+
+Agents already running keep working: until each one has restarted, the old command names stay as small stand-ins that
+run the new ones. Each restarts on its own conversation once it's idle, with a note naming the new commands; then the
+stand-ins go. `shepherdr-task rename --check` lists anything old still on a machine, `shepherdr doctor` says so too,
+and the app's warnings line names it if anything is left once those agents have restarted. A Codex MCP entry with
+settings `codex mcp add` can't set again (a timeout, tool approvals) is left alone: change its command to
+`shepherdr-mcp` yourself.
 
 ## Later updates
 

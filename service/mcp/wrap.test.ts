@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { wrapArgv, shellJoin, unwrap, alreadyWrapped, pluginServerName } from "./wrap.ts";
 import { appsOn, cli } from "./gateway.ts";
 
-const SELF = "/opt/herdr/bin/herdr-mcp";
+const SELF = "/opt/herdr/bin/shepherdr-mcp";
 function place() {
   const root = mkdtempSync(join(tmpdir(), "wrap-"));
   const home = join(root, "home"), repo = join(root, "repo"), dir = join(root, "data", "mcp-apps", "launch");
@@ -23,13 +23,13 @@ function flowboundInit(repo: string) {
     flowbound: { type: "stdio", command: "npx", args: ["-y", "flowbound", "mcp"], env: { FLOWBOUND_KEY: "${FLOWBOUND_KEY}" } },
     remote: { type: "http", url: "https://mcp.example.com/mcp" },
     old: { command: "sse-thing", type: "sse", url: "https://x.example.com/sse" },
-    mine: { command: "herdr-mcp", args: ["mine", "--", "node", "mine.js"] },
+    mine: { command: "shepherdr-mcp", args: ["mine", "--", "node", "mine.js"] },
   } });
   json(join(repo, ".claude", "settings.json"), { enabledMcpjsonServers: ["flowbound", "remote", "old", "mine"] });
 }
 const configOf = (argv: string[]) => JSON.parse(readFileSync(argv[argv.indexOf("--mcp-config") + 1], "utf8")).mcpServers;
 
-test("Claude: a folder's .mcp.json server goes behind herdr-mcp, same name, command, args and env", () => {
+test("Claude: a folder's .mcp.json server goes behind shepherdr-mcp, same name, command, args and env", () => {
   const { repo, o, dir } = place();
   flowboundInit(repo);
   const out = wrapArgv(["claude", "--model", "opus", "hello"], o);
@@ -103,7 +103,7 @@ test("not an agent's command: as it was", () => {
 // Codex: its own `codex mcp list --json`, as Codex merges user and (trusted) project config
 const LIST = [
   { name: "flowbound", enabled: true, transport: { type: "stdio", command: "npx", args: ["-y", "flowbound", "mcp"], env: { A: "1" }, cwd: null } },
-  { name: "wrapped", enabled: true, transport: { type: "stdio", command: "herdr-mcp", args: ["wrapped", "--", "node", "w.js"] } },
+  { name: "wrapped", enabled: true, transport: { type: "stdio", command: "shepherdr-mcp", args: ["wrapped", "--", "node", "w.js"] } },
   { name: "web", enabled: true, transport: { type: "streamable_http", url: "https://mcp.example.com/mcp" } },
   { name: "sleepy", enabled: false, transport: { type: "stdio", command: "node", args: [] } },
   { name: "my.tool", enabled: true, transport: { type: "stdio", command: "/usr/bin/tool", args: ["--x", "it's"] } },
@@ -116,7 +116,7 @@ function codexRun(list: unknown, seen: { argv?: string[]; cwd?: string; off?: st
   };
 }
 
-test("Codex: each stdio server from its project config goes behind herdr-mcp with -c, its env and cwd untouched", () => {
+test("Codex: each stdio server from its project config goes behind shepherdr-mcp with -c, its env and cwd untouched", () => {
   const { o, repo } = place();
   const seen: { argv?: string[]; cwd?: string; off?: string[] } = {};
   const out = wrapArgv(["codex", "--no-daemon", "-c", "model=\"gpt-6.2-sol\"", "-p", "work", "do it"], { ...o, run: codexRun(LIST, seen) });
@@ -142,11 +142,11 @@ test("Codex: a resume keeps its subcommand after the overrides; Codex failing le
   expect(wrapArgv(["codex"], { ...o, run: () => ({ code: 0, stdout: "not json" }) })).toEqual(["codex"]);
 });
 
-test("already wrapped: herdr-mcp as the command, or after env or a shell", () => {
-  expect(alreadyWrapped("herdr-mcp", [])).toBe(true);
-  expect(alreadyWrapped("/home/x/.local/bin/herdr-mcp", [])).toBe(true);
-  expect(alreadyWrapped("env", ["A=1", "herdr-mcp", "x", "--", "y"])).toBe(true);
-  expect(alreadyWrapped("sh", ["-c", "exec herdr-mcp x -- y"])).toBe(true);
+test("already wrapped: shepherdr-mcp as the command, or after env or a shell", () => {
+  expect(alreadyWrapped("shepherdr-mcp", [])).toBe(true);
+  expect(alreadyWrapped("/home/x/.local/bin/shepherdr-mcp", [])).toBe(true);
+  expect(alreadyWrapped("env", ["A=1", "shepherdr-mcp", "x", "--", "y"])).toBe(true);
+  expect(alreadyWrapped("sh", ["-c", "exec shepherdr-mcp x -- y"])).toBe(true);
   expect(alreadyWrapped("npx", ["-y", "flowbound", "mcp"])).toBe(false);
 });
 
@@ -156,11 +156,11 @@ test("sh words that eval gives back as they were", () => {
   expect(r.stdout.toString().trimEnd().split("\n")).toEqual(words);
 });
 
-test("herdr-mcp --wrap obeys the switch: the settings' plugins_off and the service's --switch off", async () => {
+test("shepherdr-mcp --wrap obeys the switch: the settings' plugins_off and the service's --switch off", async () => {
   const { root, repo } = place();
   flowboundInit(repo);
   const data = join(root, "data"), settings = join(root, "settings.json");
-  const env = { HERDR_TASK_SETTINGS: settings };
+  const env = { SHEPHERDR_TASK_SETTINGS: settings };
   expect(appsOn(data, env, root)).toBe(true);
   json(settings, { everywhere: { plugins_off: ["mcp-apps"] } });
   expect(appsOn(data, env, root)).toBe(false);
@@ -174,21 +174,21 @@ test("herdr-mcp --wrap obeys the switch: the settings' plugins_off and the servi
   expect(await cli(["--switch", "maybe"], data, quiet)).toBe(2);
 });
 
-test("an Assistant's template command: the agent's words through herdr-mcp --wrap, then exec'd", async () => {
+test("an Assistant's template command: the agent's words through shepherdr-mcp --wrap, then exec'd", async () => {
   const { wrappedCommand } = await import("../../core/clean-env.js");
   const { startCommand } = await import("../spaces.ts");
   const home = mkdtempSync(join(tmpdir(), "wrap-home-"));
   const bin = join(home, ".local", "bin");
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "claude"), '#!/bin/sh\necho "claude ran $*"\n', { mode: 0o755 });
-  writeFileSync(join(bin, "herdr-mcp"), `#!/bin/sh\nshift 2; a=$1; shift; printf "%s --mcp-config '/x/a b.json'" "$a"; for w; do printf " %s" "$w"; done; echo\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "shepherdr-mcp"), `#!/bin/sh\nshift 2; a=$1; shift; printf "%s --mcp-config '/x/a b.json'" "$a"; for w; do printf " %s" "$w"; done; echo\n`, { mode: 0o755 });
   const sh = (cmd: string) => Bun.spawnSync(["sh", "-c", cmd], { env: { PATH: "/usr/bin:/bin", HOME: home } }).stdout.toString().trim();
   expect(sh(wrappedCommand("exec claude --model 'opus[1m]'"))).toBe("claude ran --mcp-config /x/a b.json --model opus[1m]");
   expect(startCommand("claude --model opus")).toBe(wrappedCommand("claude --model opus"));
   // anything but an agent's own command: as before
-  expect(startCommand("my-agent --x")).not.toContain("herdr-mcp");
-  // no herdr-mcp there: the agent as it was
-  writeFileSync(join(bin, "herdr-mcp"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  expect(startCommand("my-agent --x")).not.toContain("shepherdr-mcp");
+  // no shepherdr-mcp there: the agent as it was
+  writeFileSync(join(bin, "shepherdr-mcp"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   expect(sh(wrappedCommand("claude --model opus"))).toBe("claude ran --model opus");
 });
 
@@ -213,7 +213,7 @@ function pluginRun(list: unknown[], seen: { argv?: string[]; cwd?: string } = {}
 const dirOf = (argv: string[]) => argv[argv.indexOf("--plugin-dir") + 1];
 const manifestOf = (argv: string[]) => JSON.parse(readFileSync(join(dirOf(argv), ".claude-plugin", "plugin.json"), "utf8"));
 
-test("Claude plugin: a session copy of the plugin replaces it, its stdio server behind herdr-mcp under the tools' name", () => {
+test("Claude plugin: a session copy of the plugin replaces it, its stdio server behind shepherdr-mcp under the tools' name", () => {
   const { root, repo, o, dir } = place();
   const at = plugin(root, "flowbound", { mcpServers: { flowbound: BOARD } });
   const seen: { argv?: string[]; cwd?: string } = {};
@@ -262,7 +262,7 @@ test("Claude plugin: already wrapped, HTTP only, off, not the person's own, save
   const at = plugin(root, "p", { mcpServers: { s: BOARD } });
   const row = { id: "p@m", scope: "user", enabled: true, installPath: at, mcpServers: { s: BOARD } };
   const none = (list: unknown[], argv = ["claude"]) => expect(wrapArgv(argv, { ...o, run: pluginRun(list) })).toEqual(argv);
-  none([{ ...row, mcpServers: { s: { command: "herdr-mcp", args: ["s", "--", "node", "x.js"] } } }]);
+  none([{ ...row, mcpServers: { s: { command: "shepherdr-mcp", args: ["s", "--", "node", "x.js"] } } }]);
   none([{ ...row, mcpServers: { s: { type: "http", url: "https://x.example.com/mcp" } } }]);
   none([{ ...row, enabled: false }]);
   none([{ ...row, scope: "project" }]);                // a repository's plugin: Claude Code asks about its servers itself
@@ -291,7 +291,7 @@ test("Claude plugin: beside a folder's .mcp.json, both wraps; --strict-mcp-confi
   expect(wrapArgv(["claude", "--strict-mcp-config"], { ...o, run })).toEqual(["claude", "--strict-mcp-config"]);
 });
 
-test("Codex plugin: its server replaced by one behind herdr-mcp with the plugin's env, env_vars and cwd", () => {
+test("Codex plugin: its server replaced by one behind shepherdr-mcp with the plugin's env, env_vars and cwd", () => {
   const { o } = place();
   const board = { name: "board", enabled: true, startup_timeout_sec: 20, tool_timeout_sec: null,
     transport: { type: "stdio", command: "node", args: ["/p/server/board.mjs"], env: { STANDIN_ENV: "kept", "A B": "x\"y" }, env_vars: ["PASS"], cwd: "/p" } };
@@ -311,7 +311,7 @@ test("Codex plugin: its server replaced by one behind herdr-mcp with the plugin'
   expect(wrapArgv(["codex"], { ...o, run: old })).toEqual(["codex", "-c", `mcp_servers.board.command="${SELF}"`, "-c", `mcp_servers.board.args=["board","--","node","/p/server/board.mjs"]`]);
 });
 
-test("Claude: a folder's HTTP server goes behind herdr-mcp --url only when it needs no sign-in", () => {
+test("Claude: a folder's HTTP server goes behind shepherdr-mcp --url only when it needs no sign-in", () => {
   const { repo, o } = place();
   json(join(repo, ".mcp.json"), { mcpServers: {
     open: { type: "http", url: "http://127.0.0.1:7/mcp" },

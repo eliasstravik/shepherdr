@@ -7,14 +7,14 @@ import { setConfig } from "./next.ts";
 // SHEP-565: Settings › Agents › Codex permission, Everywhere's only: Full access kept as agents.codex_perm, Auto unsets it.
 function withFile(d: any, fn: (path: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), "shep-565-"));
-  const was = process.env.HERDR_TASK_SETTINGS;
+  const was = process.env.SHEPHERDR_TASK_SETTINGS;
   const path = join(dir, "settings.json");
-  process.env.HERDR_TASK_SETTINGS = path;
+  process.env.SHEPHERDR_TASK_SETTINGS = path;
   try {
     writeFileSync(path, JSON.stringify(d));
     fn(path);
   } finally {
-    process.env.HERDR_TASK_SETTINGS = was;
+    process.env.SHEPHERDR_TASK_SETTINGS = was;
     rmSync(dir, { recursive: true, force: true });
   }
 }

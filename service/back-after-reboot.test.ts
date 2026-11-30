@@ -1,12 +1,12 @@
-// #1545: the alert listing the Assistants a restart of their machine left stopped (herdr-task revive.py
+// #1545: the alert listing the Assistants a restart of their machine left stopped (shepherdr-task revive.py
 // cut_alert_pass), its Restart all button, and the action it sends.
 import { expect, test } from "bun:test";
 import { agentAlerts, alertsOf } from "./push.ts";
 import { restartAll } from "./actions.ts";
 
-const shell = (address: string) => ({ address, state: "live", labels: { "herdr.role": "coordinator" }, foreground: { name: "bash", argv: ["/bin/bash"] } });
+const shell = (address: string) => ({ address, state: "live", labels: { "shepherdr.role": "coordinator" }, foreground: { name: "bash", argv: ["/bin/bash"] } });
 const alert = { id: "a1", at: 1, title: "Not back after the restart", body: "The machine's restart stopped shop, docs. Restart all, or write to each to start it again.", about: true, task: "vm-a", restart: ["t1", "t2"] };
-const sched = (address = "herdr-automations") => ({ address, state: "live", labels: { "herdr.alert": JSON.stringify(alert) } });
+const sched = (address = "shepherdr-automations") => ({ address, state: "live", labels: { "shepherdr.alert": JSON.stringify(alert) } });
 
 test("the alert says which machine and gets a Restart all button", () => {
   const snap: any = { tasks: [], places: [] };
@@ -19,14 +19,14 @@ test("the alert says which machine and gets a Restart all button", () => {
 });
 
 test("another agent's alert has no Restart all", () => {
-  const k = { address: "t5", state: "live", labels: { "herdr.alert": JSON.stringify({ id: "b", at: 1, title: "x", body: "y" }) } };
+  const k = { address: "t5", state: "live", labels: { "shepherdr.alert": JSON.stringify({ id: "b", at: 1, title: "x", body: "y" }) } };
   const out = agentAlerts([k], { tasks: [], places: [] }, () => null, "/nonexistent");
   expect(out[0].restart).toBeUndefined();
 });
 
 test("Restart all starts each one still stopped, on its machine", async () => {
   const revived: string[] = [];
-  const terms = [sched("vmb/herdr-automations"), shell("vmb/t1"), { ...shell("vmb/t2"), foreground: { name: "claude", argv: ["claude"] } }];
+  const terms = [sched("vmb/shepherdr-automations"), shell("vmb/t1"), { ...shell("vmb/t2"), foreground: { name: "claude", argv: ["claude"] } }];
   const hub: any = { terminals: new Map(terms.map((t) => [t.address, t])) };
   const compat: any = { agents: { revive: async (a: string) => { revived.push(a); return "vmb/t9"; } }, reader: () => null };
   expect(await restartAll(hub, "a1", compat)).toEqual({ ok: true, started: 1 });

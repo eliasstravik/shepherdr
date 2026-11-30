@@ -1,8 +1,8 @@
 // Personal analytics' rules (SHEP-453), for the service and the page: which events there are and the only fields an
 // event may carry. Events and timings, never content: a field is a number, true/false or a short id-like word, so no
 // message text, prompt, title, secret or file content can fit. The same lists are in
-// mods/tasks/bin/herdr_task/analytics.py (test/test_analytics.py checks they agree). Nothing here, or in what writes
-// and reads the record (service/analytics.ts, herdr-task analytics), sends it anywhere: it stays on the person's own
+// mods/tasks/bin/shepherdr_task/analytics.py (test/test_analytics.py checks they agree). Nothing here, or in what writes
+// and reads the record (service/analytics.ts, shepherdr-task analytics), sends it anywhere: it stays on the person's own
 // machines.
 // Shared core: the source is core/analytics.js.
 

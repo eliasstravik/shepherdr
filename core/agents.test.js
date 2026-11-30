@@ -81,15 +81,15 @@ test("only published Claude and Codex models get faster tiers, and nothing asks 
   expect(DEFAULTS).not.toMatch(/app-server|model\/list|models_cache/);
 });
 
-// A terminal's own argv as herdr-task runs a worker: nice, sh -c, env and the person's `bash -ic` before the agent.
-const wrapped = (...agent) => ["sh", "-c", "exec nice -n 10 \"$@\"", "herdr-low", "sh", "-c", "for v in ...; exec \"$@\"", "herdr-clean",
-  "env", "HERDR_BROWSER_TASK=demo#1", "/bin/bash", "-ic", "\"$@\"; exec \"$0\" -i", "/bin/bash", ...agent];
+// A terminal's own argv as shepherdr-task runs a worker: nice, sh -c, env and the person's `bash -ic` before the agent.
+const wrapped = (...agent) => ["sh", "-c", "exec nice -n 10 \"$@\"", "shepherdr-low", "sh", "-c", "for v in ...; exec \"$@\"", "shepherdr-clean",
+  "env", "SHEPHERDR_BROWSER_TASK=demo#1", "/bin/bash", "-ic", "\"$@\"; exec \"$0\" -i", "/bin/bash", ...agent];
 
 test("#1001: a restart keeps only the agent's own flags, never its launcher's (bash -ic was Codex's -i c, an image)", () => {
   const old = { agent: "codex", argv: wrapped("codex", "-c", "hooks.state={}", "--no-daemon", "-m", "gpt-6-sol", "Do the task"), session: "S1" };
   const { argv, base } = argvFor({ agent: "codex", model: "gpt-6-sol", perm: "auto" }, old);
   expect(argv.some((a) => /^-i/.test(a))).toBe(false);
-  expect(argv).not.toContain("herdr-clean");
+  expect(argv).not.toContain("shepherdr-clean");
   expect(argv.filter((a, i) => argv[i - 1] === "-c")).toEqual(["hooks.state={}", 'service_tier="default"']);
   expect(base[0]).toBe("codex");
   expect(argv.slice(0, 2)).toEqual(["codex", "resume"]);
@@ -107,11 +107,11 @@ test("#973: Fable 5.2 is in Claude's model menu, the fable alias its row", () =>
 
 test("#1050: forking a task's chat while its agent runs asks first; a plain chat or an ended task doesn't", () => {
   const agent = (address, labels, extra = {}) => ({ address, state: "live", labels, status: { app: "claude-code" }, ...extra });
-  const worker = agent("t1", { "herdr.task": "repo#7" });
-  const all = [worker, agent("t2", { "herdr.task": "repo#7", "herdr.role": "reviewer" }), agent("t3", { "herdr.task": "repo#8" })];
+  const worker = agent("t1", { "shepherdr.task": "repo#7" });
+  const all = [worker, agent("t2", { "shepherdr.task": "repo#7", "shepherdr.role": "reviewer" }), agent("t3", { "shepherdr.task": "repo#8" })];
   expect(liveTaskAgent(worker, all)?.address).toBe("t1");
   // an older session of the task, its agent now t1
-  expect(liveTaskAgent({ address: "t0", state: "finished", labels: { "herdr.task": "repo#7" } }, all)?.address).toBe("t1");
+  expect(liveTaskAgent({ address: "t0", state: "finished", labels: { "shepherdr.task": "repo#7" } }, all)?.address).toBe("t1");
   expect(liveTaskAgent(agent("t4", {}), all)).toBe(null);
   // the agent quit, its shell stays
   expect(liveTaskAgent(worker, [{ ...worker, status: { app: null }, foreground: { name: "bash" } }])).toBe(null);
@@ -252,7 +252,7 @@ test("liveAgent names the model the terminal runs, from its CLI's arguments, els
   const live = { argv: sh, foreground: { argv: own, name: "claude" }, created_ms: 1000 };
   expect(liveAgent("claude", live, {}, dflt)).toMatchObject({ kind: "claude", model: "claude-fable-5-2", modelLabel: "Fable 5.2", effort: "low", speed: "normal", words: "Fable 5.2 · Low" });
   // ended: no foreground, the sh -c names nothing; its resume label kept the arguments
-  const ended = { argv: sh, labels: { "herdr.resume": JSON.stringify({ kind: "claude", argv: own }) }, created_ms: 1000 };
+  const ended = { argv: sh, labels: { "shepherdr.resume": JSON.stringify({ kind: "claude", argv: own }) }, created_ms: 1000 };
   expect(argvOf(ended)).toEqual(own);
   expect(liveAgent("claude", ended, {}, dflt)).toMatchObject({ model: "claude-fable-5-2", modelLabel: "Fable 5.2" });
   // neither: its CLI's own default, not a guess

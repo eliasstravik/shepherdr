@@ -1,6 +1,6 @@
 // Settings in step with the machine that serves the web app (Serve from, core/host.js). The host holds the truth:
 // the settings file (~/.config/shepherdr/settings.json) and the role instructions (~/.config/herdr-core/templates/*.md). This machine's window and
-// herdr-task go on reading and writing their own copies here, so every 5 s, while the host can be reached, this
+// shepherdr-task go on reading and writing their own copies here, so every 5 s, while the host can be reached, this
 // service merges the two: each side's own changes since they were last the same go to the other (the host's when both
 // changed one). The file is moved between the two machines' names (core/host.js relocateSettings); what they were
 // last is kept in host-base.json in the service's folder. The host itself, or no host set: nothing to do.

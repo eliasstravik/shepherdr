@@ -1,5 +1,5 @@
 {
- "about": "SHEP-133: a short grace before Needs you. A quiet agent (reply) or a problem Herdr found (attention) needs the person only once it has lasted GRACE_MS (20 s); asking (blocked) and a stopped agent at once. core/tasks.js place() and herdr-task's task_status() both pass these (core/tasks.test.js, test/test_herdr_task.py). now is fixed; each agent is { address, status, turn, role, since (hc's status_ms) }; settles is when core's grace ends (core only). SHEP-148: a case with a log is an agent's real state (HOME-1, TG-52, SHEP-145 on 2026-11-09, cut down): herdr-task reads its session log (each agent's log LOG is that log, written to a file), core reads task.own_work, which herdr-task's scheduler keeps from that same log (test/test_herdr_task.py checks they agree).",
+ "about": "SHEP-133: a short grace before Needs you. A quiet agent (reply) or a problem Herdr found (attention) needs the person only once it has lasted GRACE_MS (20 s); asking (blocked) and a stopped agent at once. core/tasks.js place() and shepherdr-task's task_status() both pass these (core/tasks.test.js, test/test_shepherdr_task.py). now is fixed; each agent is { address, status, turn, role, since (hc's status_ms) }; settles is when core's grace ends (core only). SHEP-148: a case with a log is an agent's real state (HOME-1, TG-52, SHEP-145 on 2026-11-09, cut down): shepherdr-task reads its session log (each agent's log LOG is that log, written to a file), core reads task.own_work, which shepherdr-task's scheduler keeps from that same log (test/test_shepherdr_task.py checks they agree).",
  "now": 1800000000000,
  "cases": [
   {
@@ -719,7 +719,7 @@
         "id": "toolu_015rjH4tFCNQifkcbLKeN6AX",
         "name": "Bash",
         "input": {
-         "command": "B=herdr-browser; for p in 4561 4562; do $B open http://127.0.0.1:$p/; done"
+         "command": "B=shepherdr-browser; for p in 4561 4562; do $B open http://127.0.0.1:$p/; done"
         }
        }
       ]

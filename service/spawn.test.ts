@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { childEnv } from "./spawn.ts";
 
 // SHEP-294: the service sets its session in process.env at runtime (session.ts useSession), and Bun.spawn without an
-// env gave children the environment the process started with: every hc and herdr-task it ran landed in herdr-core's
+// env gave children the environment the process started with: every hc and shepherdr-task it ran landed in herdr-core's
 // default session. A fresh bun, started with no HC_SESSION and a throwaway SHEPHERDR_SESSION as the service is, runs
 // a child the service's ways and says what each child saw. Fake names only; no real hc is run.
 const DIR = mkdtempSync(join(tmpdir(), "shep-spawn-"));
-const FAKE = join(DIR, "herdr-task");
-// a herdr-task flags stand-in: answers with the session it was given as its one flag
+const FAKE = join(DIR, "shepherdr-task");
+// a shepherdr-task flags stand-in: answers with the session it was given as its one flag
 writeFileSync(FAKE, `#!/bin/sh\nprintf '{"flags":["--session=%s"]}' "$HC_SESSION"\n`, { mode: 0o755 });
 const SCRIPT = join(DIR, "child.ts");
 const here = import.meta.dir;

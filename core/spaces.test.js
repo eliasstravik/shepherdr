@@ -84,7 +84,7 @@ test("another machine's tab keeps one machine on its terminals, as written or no
 
 test("an ended assistant stays visible until a new one starts", () => {
   const space = { id: "sp1", machine: null };
-  const old = { address: "t1", state: "ended", labels: { "herdr.role": "coordinator", "herdr.coordinator.space": "sp1" } };
+  const old = { address: "t1", state: "ended", labels: { "shepherdr.role": "coordinator", "shepherdr.coordinator.space": "sp1" } };
   const live = { ...old, address: "t2", state: "live" };
   expect(lastAssistantOf(space, [old])).toEqual(old);
   expect(lastAssistantOf(space, [old, live])).toEqual(live);
@@ -94,7 +94,7 @@ test("an ended assistant stays visible until a new one starts", () => {
 
 test("a space whose Assistants all finished has none to send to (SHEP-297)", () => {
   const space = { id: "box/sp1", machine: "box" };
-  const gone = { address: "box/t1", state: "finished", created_ms: 100, labels: { "herdr.role": "coordinator", "herdr.coordinator.space": "sp1" } };
+  const gone = { address: "box/t1", state: "finished", created_ms: 100, labels: { "shepherdr.role": "coordinator", "shepherdr.coordinator.space": "sp1" } };
   const later = { ...gone, address: "box/t2", created_ms: 200 };
   expect(assistantOf(space, [gone, later])).toBeNull();
   // its chat still reads the latest one
@@ -103,7 +103,7 @@ test("a space whose Assistants all finished has none to send to (SHEP-297)", () 
   const live = { ...gone, address: "box/t0", state: "live", created_ms: 50 };
   expect(assistantOf(space, [gone, live, later])).toEqual(live);
   // another machine's, or another space's, never
-  expect(assistantOf(space, [{ ...live, address: "t0" }, { ...live, labels: { ...live.labels, "herdr.coordinator.space": "sp2" } }])).toBeNull();
+  expect(assistantOf(space, [{ ...live, address: "t0" }, { ...live, labels: { ...live.labels, "shepherdr.coordinator.space": "sp2" } }])).toBeNull();
 });
 
 test("folders compare as one path, and Everything is always the same one of two home spaces (SHEP-296)", async () => {

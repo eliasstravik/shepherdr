@@ -3,7 +3,7 @@ import { newsWords } from '../../../core/chat-view.js'
 import { newsRow } from './news.ts'
 
 const LONG = 'The proof was listed under the scratchpad folder, so ready said there was no such artifact for the task. '.repeat(2)
-const REPORT = "herdr-artifact publish registers a proof under the shell's cwd · Goal: publish a proof. Tried: ran it. Fix: use the task's folder."
+const REPORT = "shepherdr-artifact publish registers a proof under the shell's cwd · Goal: publish a proof. Tried: ran it. Fix: use the task's folder."
 const said = (event: string, text: string, title = 'Research') => {
   const w = newsWords({ ref: 'SHOP-2', event, text }, { title })
   return { task: 'SHOP-2', ref: 'SHOP-2', event, ...w }

@@ -20,7 +20,7 @@ describe("rows", () => {
     expect(bandActs("agent", "done", { fork: false })).toEqual(["reply", "copy"]);
   });
   test("who sent a message, never its address", () => {
-    const terms = { t1: { labels: { "herdr.role": "reviewer" } }, t2: { labels: { "herdr.role": "coordinator" } }, "vm/t3": { name: "herd-12-fix" } };
+    const terms = { t1: { labels: { "shepherdr.role": "reviewer" } }, t2: { labels: { "shepherdr.role": "coordinator" } }, "vm/t3": { name: "herd-12-fix" } };
     const find = (a) => terms[a] ?? null;
     expect(senderName("t1", "", { find })).toBe("Reviewer");
     expect(senderName("t2", "", { find })).toBe("Assistant");
@@ -34,7 +34,7 @@ describe("rows", () => {
   });
   test("a sender on the machine reading the chat, written with its name (SHEP-12)", () => {
     // the web service on m3 shows a chat on vm whose agent got a message from m3's Assistant
-    const terms = { t75: { template: "herdr-assistant-mw3acvzz", labels: { "herdr.role": "coordinator" } }, t80: { name: "shep-4-fix" }, t81: {} };
+    const terms = { t75: { template: "shepherdr-assistant-mw3acvzz", labels: { "shepherdr.role": "coordinator" } }, t80: { name: "shep-4-fix" }, t81: {} };
     const find = (a) => terms[a] ?? null;
     expect(senderName("m3/t75", "", { find, machine: "vm", here: "m3" })).toBe("Assistant on m3");
     expect(senderName("m3/t80", "", { find, machine: "vm", here: "m3" })).toBe("Task on m3");
@@ -42,7 +42,7 @@ describe("rows", () => {
     // its own chat: no "on"
     expect(senderName("m3/t75", "", { find, machine: null, here: "m3" })).toBe("Assistant");
     // an Assistant known only by its template
-    expect(senderName("t75", "", { find: () => ({ template: "herdr-assistant-x" }) })).toBe("Assistant");
+    expect(senderName("t75", "", { find: () => ({ template: "shepherdr-assistant-x" }) })).toBe("Assistant");
     // unknown here: "Another agent", unless it signed
     expect(senderName("box/t99", "", { find, machine: "vm", here: "m3" })).toBe("Another agent on box");
     expect(senderName("box/t99", "From the person's Assistant on m3 (t10v): the key", { find, machine: "vm", here: "m3" })).toBe("Assistant on m3");
@@ -59,8 +59,8 @@ describe("rows", () => {
     expect(briefLabel({ text: "brief" }, 0, { start: 0, task: true })).toBe("Task brief");
     expect(briefLabel({ text: "brief" }, 0, { start: 0, template: "assistant" })).toBe("New session");
     // Reset (restart.sh's fresh start): its instructions only, a new session, never a handoff
-    expect(briefLabel({ text: "You are Shepherdr" }, 0, { start: 0, template: "herdr-reset-123" })).toBe("New session");
-    expect(briefLabel({ text: "You are Shepherdr" }, 0, { start: 0, template: "herdr-handoff-123" })).toBe("Handoff from the previous agent");
+    expect(briefLabel({ text: "You are Shepherdr" }, 0, { start: 0, template: "shepherdr-reset-123" })).toBe("New session");
+    expect(briefLabel({ text: "You are Shepherdr" }, 0, { start: 0, template: "shepherdr-handoff-123" })).toBe("Handoff from the previous agent");
     expect(briefLabel({ text: "<restart>x</restart>" }, 0, { start: 0 })).toBe("New session");
     expect(briefLabel({ text: "hi" }, 0, { start: 0 })).toBe(null);
     expect(briefLabel({ text: "brief" }, 0, { start: 900, task: true })).toBe(null);
@@ -68,7 +68,7 @@ describe("rows", () => {
   test("a task's news line: what happened and the rest, without its id and title", () => {
     expect(newsWords({ ref: "HERD-4", event: "needs-you", text: "HERD-4 needs you: Needs a go (Fix login)" }, { title: "Fix login" })).toEqual({ mark: "needs", what: "needs you", text: "Needs a go" });
     expect(newsWords({ ref: "HERD-4", event: "ready", text: "HERD-4 is ready: Fix login · It works" }, { title: "Fix login" })).toEqual({ mark: "ready", what: "ready", text: "It works" });
-    // SHEP-322: the title in quotes first, no key; an older herdr-task's lines above read as before
+    // SHEP-322: the title in quotes first, no key; an older shepherdr-task's lines above read as before
     expect(newsWords({ ref: "HERD-4", event: "needs-you", text: '"Fix login" needs you: Needs a go (to screenshot it)' }, { title: "Fix login" })).toEqual({ mark: "needs", what: "needs you", text: "Needs a go (to screenshot it)" });
     expect(newsWords({ ref: "HERD-4", event: "ready", text: '"Fix login" is ready · It works: really · For AGENTS.md: x' }, { title: "Fix login" })).toEqual({ mark: "ready", what: "ready", text: "It works: really" });
     expect(newsWords({ ref: "HERD-4", event: "ready", text: '"Fix login" is ready' }, { title: "Fix login" })).toEqual({ mark: "ready", what: "ready", text: "Fix login" });
@@ -196,16 +196,16 @@ import { subagentsOf, subagentTitle, isHelper } from "./chat-view.js";
 test("subagentsOf: its own hc children labelled reviewer or helper, never workers", () => {
   const now = 10_000_000;
   const terms = [
-    { address: "t1", state: "live", labels: { "herdr.task": "x#1" } },
-    { address: "t2", parent: "t1", state: "live", status: { state: "working" }, created_ms: 100, name: "x-1-review", labels: { "herdr.task": "x#1", "herdr.role": "reviewer", "herdr.agent": "codex" } },
+    { address: "t1", state: "live", labels: { "shepherdr.task": "x#1" } },
+    { address: "t2", parent: "t1", state: "live", status: { state: "working" }, created_ms: 100, name: "x-1-review", labels: { "shepherdr.task": "x#1", "shepherdr.role": "reviewer", "shepherdr.agent": "codex" } },
     // a worker: an Assistant's child with a task, no helper role
-    { address: "t3", parent: "t0", state: "live", labels: { "herdr.task": "x#2" } },
-    { address: "t4", parent: "t1", state: "live", status: { state: "blocked" }, created_ms: 50, agent: "claude-code", labels: { "herdr.role": "helper" } },
+    { address: "t3", parent: "t0", state: "live", labels: { "shepherdr.task": "x#2" } },
+    { address: "t4", parent: "t1", state: "live", status: { state: "blocked" }, created_ms: 50, agent: "claude-code", labels: { "shepherdr.role": "helper" } },
     // ended an hour and more ago: gone
-    { address: "t5", parent: "t1", state: "finished", finished_ms: now - 2 * 3600000, labels: { "herdr.role": "reviewer" } },
-    { address: "t6", parent: "t1", state: "finished", created_ms: 10, finished_ms: now - 60000, labels: { "herdr.role": "reviewer", "herdr.agent": "claude" } },
+    { address: "t5", parent: "t1", state: "finished", finished_ms: now - 2 * 3600000, labels: { "shepherdr.role": "reviewer" } },
+    { address: "t6", parent: "t1", state: "finished", created_ms: 10, finished_ms: now - 60000, labels: { "shepherdr.role": "reviewer", "shepherdr.agent": "claude" } },
     // another machine's: its parent named there
-    { address: "vm/t8", parent: "t7", state: "live", status: "idle", created_ms: 1, labels: { "herdr.role": "reviewer" } },
+    { address: "vm/t8", parent: "t7", state: "live", status: "idle", created_ms: 1, labels: { "shepherdr.role": "reviewer" } },
   ];
   const got = subagentsOf(terms, "t1", now);
   expect(got.map((s) => [s.address, s.title, s.status])).toEqual([
@@ -213,7 +213,7 @@ test("subagentsOf: its own hc children labelled reviewer or helper, never worker
   expect(got[0].ended).toBe(now - 60000);
   expect(subagentsOf(terms, "vm/t7", now).map((s) => [s.address, s.status])).toEqual([["vm/t8", "done"]]);
   expect(subagentsOf(terms, "t0", now)).toEqual([]);
-  expect(isHelper({ labels: { "herdr.role": "reviewer" } })).toBe(false); // no parent: an old herdr-task reviewer
+  expect(isHelper({ labels: { "shepherdr.role": "reviewer" } })).toBe(false); // no parent: an old shepherdr-task reviewer
   expect(subagentTitle({ role: "reviewer", cli: null })).toBe("Reviewer");
 });
 
@@ -230,12 +230,12 @@ describe("the person's words and the session's first message", () => {
     expect(firstUser([{ kind: "news" }, { kind: "news" }, { kind: "user" }, { kind: "user" }])).toBe(2);
     expect(firstUser([{ kind: "agent" }])).toBe(-1);
     // its quiet row's label follows it there
-    expect(briefLabel({ text: "role" }, 2, { start: 0, template: "herdr-assistant", first: 2 })).toBe("New session");
-    expect(briefLabel({ text: "later" }, 3, { start: 0, template: "herdr-assistant", first: 2 })).toBe(null);
-    expect(briefLabel({ text: "role" }, 0, { start: 0, template: "herdr-assistant" })).toBe("New session");
+    expect(briefLabel({ text: "role" }, 2, { start: 0, template: "shepherdr-assistant", first: 2 })).toBe("New session");
+    expect(briefLabel({ text: "later" }, 3, { start: 0, template: "shepherdr-assistant", first: 2 })).toBe(null);
+    expect(briefLabel({ text: "role" }, 0, { start: 0, template: "shepherdr-assistant" })).toBe("New session");
   });
   test("a chat opened again by the agent's address finds the first words by its labels (#592)", () => {
-    const labels = { "herdr.chat.slot": "coord-abc", "herdr.chat.origin": "slot:coord-abc" };
+    const labels = { "shepherdr.chat.slot": "coord-abc", "shepherdr.chat.origin": "slot:coord-abc" };
     expect(firstKeys({ labels, origin: "slot:coord-abc", addr: "t12" })).toEqual(["coord-abc", "slot:coord-abc", "t12"]);
     expect(firstKeys({ slot: "coord-abc", labels: {}, origin: "slot:coord-abc" })).toEqual(["coord-abc", "slot:coord-abc"]);
     expect(firstKeys({})).toEqual([]);

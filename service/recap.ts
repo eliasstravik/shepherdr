@@ -1,11 +1,11 @@
 // Recaps (the recaps plugin): a short recap of what happened in a chat, for any agent. Claude Code writes its own
 // when you come back after a while (core/chat-log.js reads it as a recap item). On the person's own Recap action
-// (never by itself), Shepherdr asks the chat's agent once with a <herdr-recap> message. The ask never shows in the
+// (never by itself), Shepherdr asks the chat's agent once with a <shepherdr-recap> message. The ask never shows in the
 // chat, and the agent's answer shows as a recap, not a message. Only an idle agent is asked (never one at work: that
 // would steer it), only when something happened since the last recap, and never twice in a row.
 import type { Hub } from "./hub.ts";
 
-export const RECAP_ASK = `<herdr-recap>The person is back and wants a quick recap of this chat. In two or three short, plain sentences: what was done since they last looked, what you are waiting for, and anything they need to decide. Only the recap: no tools, no headings, no suggested replies, and start no new work.</herdr-recap>`;
+export const RECAP_ASK = `<shepherdr-recap>The person is back and wants a quick recap of this chat. In two or three short, plain sentences: what was done since they last looked, what you are waiting for, and anything they need to decide. Only the recap: no tools, no headings, no suggested replies, and start no new work.</shepherdr-recap>`;
 
 /** what a recap ask is refused for, in the person's words */
 export const RECAP_WORDS = {

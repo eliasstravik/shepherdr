@@ -2,7 +2,7 @@
 // Shepherdr's data folder, or ~/.herdr/vault.json on a machine whose data hasn't moved yet: core/paths.js SH) to
 // another machine linked over herdr-core, which then keeps them (Settings › Secrets › Kept on runs this). Run anywhere:
 // a machine that doesn't keep them passes the move to the one that does. On the machine that keeps them, in order:
-//   1. herdr-secret there knows where secrets are kept (a release that has `herdr-secret where`), and its names for
+//   1. shepherdr-secret there knows where secrets are kept (a release that has `shepherdr-secret where`), and its names for
 //      the machines (each machine names the others its own way: a machine's or a space's secret is renamed);
 //   2. the vault there, if any, backed up as vault.json.before-move-<time>, its entries this one lacks kept;
 //   3. the vault written there whole (owner-only, over herdr-core's link: never in a command line or a log) and read
@@ -38,10 +38,10 @@ function fail(s: string): never { if (json) console.log(JSON.stringify({ ok: fal
 
 const HERDR = join(HOME, ".herdr");   // an older Shepherdr's backups are here
 const VAULT = where().vault, MARK = where()["secret-remote"], SECRETS = dirname(VAULT);
-// herdr-secret and hc there, wherever they were installed (PATH over herdr-core's exec may not have them)
+// shepherdr-secret and hc there, wherever they were installed (PATH over herdr-core's exec may not have them)
 const PATHS = 'PATH="$HOME/.local/bin:$HOME/.local/share/shepherdr/bin:${HERDR_APP_HOME:-$HOME/.config/herdr-app}/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH; ';
 
-// Shepherdr's own herdr-core session (session.ts), where the record and the machines are, as herdr-secret reads them
+// Shepherdr's own herdr-core session (session.ts), where the record and the machines are, as shepherdr-secret reads them
 useSession();
 const c = await CoreClient.endpoint({ binary: process.env.SHEPHERDR_HC || "hc", ...(SESSION ? { session: SESSION } : {}) }).catch((e) => fail(`herdr-core isn't answering here: ${(e as Error).message}`));
 const call = <T = any>(method: string, params: Record<string, unknown> = {}, timeout = 20_000) => c.call<T>(method, params, timeout);
@@ -152,11 +152,11 @@ if (to === null) {
 }
 if (!connected.includes(to)) fail(`${to} is offline: it needs to be on to take the secrets.`);
 
-// ---- 1. herdr-secret there, and its names -------------------------------------------------------------------------
-const w = await exec(["sh", "-c", `${PATHS}herdr-secret where --json`], to);
+// ---- 1. shepherdr-secret there, and its names -------------------------------------------------------------------------
+const w = await exec(["sh", "-c", `${PATHS}shepherdr-secret where --json`], to);
 let whereThere: any = null;
 try { whereThere = JSON.parse(w.stdout.trim().split("\n").pop() ?? ""); } catch {}
-if (w.code !== 0 || !whereThere || typeof whereThere.here !== "boolean") fail(`herdr-secret on ${to} doesn't know where secrets are kept yet: update Shepherdr there first (shepherdr update, or the release).`);
+if (w.code !== 0 || !whereThere || typeof whereThere.here !== "boolean") fail(`shepherdr-secret on ${to} doesn't know where secrets are kept yet: update Shepherdr there first (shepherdr update, or the release).`);
 const ml = await exec(["sh", "-c", `${PATHS}hc machine ls --json`], to);
 let theirs: Record<string, string> = {};
 try { theirs = Object.fromEntries((JSON.parse(ml.stdout).machines ?? []).filter((m: any) => m.id && !m.temporary).map((m: any) => [m.name, m.id])); }

@@ -1,7 +1,7 @@
-"""herdr-task's tick and the agents' browsers (browsers.browser_pass; 3.2: one browser per space, a tab per agent):
+"""shepherdr-task's tick and the agents' browsers (browsers.browser_pass; 3.2: one browser per space, a tab per agent):
 a Done task's tab is closed only once its agent has stopped using it (GitHub #1138: an auto-merged task's agent
 checking its proof got a blank page between two commands) and the space's browser stays; a space's browser nobody used
-for its idle time is closed, sign-ins kept, never under a person who drives; and the real herdr-browser, told to
+for its idle time is closed, sign-ins kept, never under a person who drives; and the real shepherdr-browser, told to
 close a space, leaves each agent why (#1147) and keeps the profile."""
 import home_guard  # noqa: F401  (first: every test on a throwaway home, never the real one)
 import json
@@ -19,7 +19,7 @@ import fake_ab
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "mods", "tasks", "bin"))
 sys.dont_write_bytecode = True
-from herdr_task import browsers  # noqa: E402
+from shepherdr_task import browsers  # noqa: E402
 
 
 class BrowserPass(unittest.TestCase):
@@ -32,8 +32,8 @@ class BrowserPass(unittest.TestCase):
         os.makedirs(self.store)
         self.ran = []
         for p in (mock.patch.object(browsers, "ROOT", self.root), mock.patch.object(browsers, "STORE", self.store),
-                  mock.patch.object(browsers, "browser_path", lambda: "/fake/herdr-browser"),
-                  mock.patch.object(browsers, "desktop_path", lambda: "/fake/herdr-desktop"),
+                  mock.patch.object(browsers, "browser_path", lambda: "/fake/shepherdr-browser"),
+                  mock.patch.object(browsers, "desktop_path", lambda: "/fake/shepherdr-desktop"),
                   mock.patch.object(browsers, "idle_ms", lambda: 10 * 60000),
                   mock.patch.object(browsers, "_own", lambda argv: self.ran.append(argv))):
             p.start()
@@ -66,8 +66,8 @@ class BrowserPass(unittest.TestCase):
         self.task("done", 11, space_used_min_ago=1)   # another agent of the space used the browser a minute ago
         report = {}
         browsers.browser_pass(report)
-        self.assertEqual(self.ran, [["/fake/herdr-browser", "--own", "--task", "shop#2", "--space", "sp1", "--forget"],
-                                    ["/fake/herdr-desktop", "--own", "--task", "shop#2", "--space", "sp1", "--down"]])
+        self.assertEqual(self.ran, [["/fake/shepherdr-browser", "--own", "--task", "shop#2", "--space", "sp1", "--forget"],
+                                    ["/fake/shepherdr-desktop", "--own", "--task", "shop#2", "--space", "sp1", "--down"]])
         self.assertEqual(report, {"browsers_forgotten": ["shop#2"]})
         self.assertTrue(os.path.isdir(os.path.join(self.root, "spaces", "sp1")), "the space's sign-ins stay")
 
@@ -76,7 +76,7 @@ class BrowserPass(unittest.TestCase):
         report = {}
         browsers.browser_pass(report)
         self.assertEqual(len(self.ran), 1)
-        self.assertEqual(self.ran[0][:6], ["/fake/herdr-browser", "--own", "--chat", "--space", "sp1", "--close-space"])
+        self.assertEqual(self.ran[0][:6], ["/fake/shepherdr-browser", "--own", "--chat", "--space", "sp1", "--close-space"])
         self.assertIn("closed after 10 minutes unused", self.ran[0][6])
         self.assertEqual(report, {"browsers_closed": ["sp1"]})
         self.ran.clear()
@@ -104,21 +104,21 @@ class BrowserPass(unittest.TestCase):
     def test_the_brief_and_the_workers_env(self):
         line = browsers.browser_line()
         self.assertIn("your own tab in your space's browser", line)
-        self.assertIn('/fake/herdr-browser hands "', line)
-        self.assertIn("/fake/herdr-desktop snapshot", line)
+        self.assertIn('/fake/shepherdr-browser hands "', line)
+        self.assertIn("/fake/shepherdr-desktop snapshot", line)
         # the agents' instructions say the same: their own tab, a desktop, and how to ask for the person's hands
         for name in ("assistant.md", "worker.md"):
             with open(os.path.join(ROOT, "templates", name)) as f:
                 words = f.read()
-            self.assertIn("`herdr-desktop <agent-desktop command>`", words, name)
-            self.assertIn('run `herdr-browser hands "<what, a few words>"` and wait. If a command says the person took over, stop until their message.', words, name)
+            self.assertIn("`shepherdr-desktop <agent-desktop command>`", words, name)
+            self.assertIn('run `shepherdr-browser hands "<what, a few words>"` and wait. If a command says the person took over, stop until their message.', words, name)
             self.assertNotIn("its sign-ins stay with the task", words, name)
-        self.assertEqual(browsers.browser_env("shop#2", "sp1"), ["HERDR_BROWSER_TASK=shop#2", "HERDR_BROWSER_SPACE=sp1"])
-        self.assertEqual(browsers.browser_env("shop#2", None), ["HERDR_BROWSER_TASK=shop#2"])
+        self.assertEqual(browsers.browser_env("shop#2", "sp1"), ["SHEPHERDR_BROWSER_TASK=shop#2", "SHEPHERDR_BROWSER_SPACE=sp1"])
+        self.assertEqual(browsers.browser_env("shop#2", None), ["SHEPHERDR_BROWSER_TASK=shop#2"])
 
 
 class TheRealWrapper(unittest.TestCase):
-    """bin/herdr-browser itself on a throwaway home, against the stand-in agent-browser."""
+    """bin/shepherdr-browser itself on a throwaway home, against the stand-in agent-browser."""
 
     def setUp(self):
         self.home = tempfile.mkdtemp(prefix="shep-bpass-hb-")
@@ -131,8 +131,8 @@ class TheRealWrapper(unittest.TestCase):
         os.chmod(self.bin, 0o755)
 
     def hb(self, *args):
-        env = {"HOME": self.home, "PATH": os.environ["PATH"], "HERDR_BROWSER_BIN": self.bin, **fake_ab.ENV}
-        return subprocess.run(["sh", os.path.join(ROOT, "bin", "herdr-browser"), *args], env=env, capture_output=True, text=True, timeout=60)
+        env = {"HOME": self.home, "PATH": os.environ["PATH"], "SHEPHERDR_BROWSER_BIN": self.bin, **fake_ab.ENV}
+        return subprocess.run(["sh", os.path.join(ROOT, "bin", "shepherdr-browser"), *args], env=env, capture_output=True, text=True, timeout=60)
 
     def has(self, name):
         return os.path.lexists(os.path.join(self.root, name))
@@ -179,17 +179,17 @@ class TheRealWrapper(unittest.TestCase):
         self.assertFalse(self.has("shop-2.cdp"))
         self.assertTrue(self.has("spaces/sp1.cdp"))
         with open(self.log) as f:
-            self.assertNotIn("herdr-s-sp1: close", f.read())
+            self.assertNotIn("shepherdr-s-sp1: close", f.read())
 
     def test_whose_from_the_environment_a_chat_or_the_list(self):
         def name(*args, **env):
-            e = {"HOME": self.home, "PATH": os.environ["PATH"], "HERDR_BROWSER_BIN": self.bin, **env}
-            return json.loads(subprocess.run(["sh", os.path.join(ROOT, "bin", "herdr-browser"), *args, "--name"], env=e,
+            e = {"HOME": self.home, "PATH": os.environ["PATH"], "SHEPHERDR_BROWSER_BIN": self.bin, **env}
+            return json.loads(subprocess.run(["sh", os.path.join(ROOT, "bin", "shepherdr-browser"), *args, "--name"], env=e,
                                              capture_output=True, text=True).stdout)
-        j = name(HERDR_BROWSER_TASK="shop#2", HERDR_BROWSER_SPACE="vm/sp1")
-        self.assertEqual((j["who"], j["name"], j["space"], j["owner"]), ("shop#2", "shop-2", "sp1", "herdr-s-sp1"))
+        j = name(SHEPHERDR_BROWSER_TASK="shop#2", SHEPHERDR_BROWSER_SPACE="vm/sp1")
+        self.assertEqual((j["who"], j["name"], j["space"], j["owner"]), ("shop#2", "shop-2", "sp1", "shepherdr-s-sp1"))
         c = name("--chat", "--space", "sp1")
-        self.assertEqual((c["who"], c["name"], c["session"], c["profile"]), ("chat:sp1", "chat-sp1", "herdr-chat-sp1", j["profile"]))
+        self.assertEqual((c["who"], c["name"], c["session"], c["profile"]), ("chat:sp1", "chat-sp1", "shepherdr-chat-sp1", j["profile"]))
         self.assertEqual(name("--task", "shop#2")["space"], "list-shop")   # no space known: its list's browser
         for flag in ("--profile", "--cdp", "--pin-tab", "--session"):
             p = self.hb("--task", "shop#2", "--space", "sp1", "open", flag, "x")

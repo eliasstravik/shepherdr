@@ -1,4 +1,4 @@
-// 3.2 Screens: the real bin/herdr-browser on a throwaway home, with a stand-in agent-browser (it logs what it was
+// 3.2 Screens: the real bin/shepherdr-browser on a throwaway home, with a stand-in agent-browser (it logs what it was
 // asked) and a stand-in Chrome (its page list, its DevTools socket, a session's stream) on 127.0.0.1.
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -54,7 +54,7 @@ esac
 chmodSync(AB, 0o755);
 afterAll(() => { srv.stop(true); rmSync(home, { recursive: true, force: true }); });
 
-const env = { HOME: home, SHEPHERDR_HOME: join(home, "sh"), PATH: process.env.PATH ?? "", HERDR_BROWSER_BIN: AB, HERDR_DESKTOP_BIN: "/bin/true" };
+const env = { HOME: home, SHEPHERDR_HOME: join(home, "sh"), PATH: process.env.PATH ?? "", SHEPHERDR_BROWSER_BIN: AB, SHEPHERDR_DESKTOP_BIN: "/bin/true" };
 const log = () => { try { return readFileSync(join(fake, "log"), "utf8"); } catch { return ""; } };
 const until = async (ok: () => boolean | Promise<boolean>, ms = 8000) => { const t = Date.now(); while (!(await ok())) { if (Date.now() - t > ms) throw new Error("timed out"); await Bun.sleep(20); } };
 const people: Record<string, Who> = {
@@ -69,7 +69,7 @@ function make(more: Partial<Parameters<typeof createScreens>[0]> = {}) {
   const s = createScreens({
     who: (k) => people[k] ?? null,
     keyOf: (w) => Object.entries(people).find(([, p]) => !p.machine && (p.task ? p.task === w : `chat:${p.space}` === w))?.[0] ?? null,
-    machine: "vm", send: (x) => void sent.push(x), root, browserBin: join(BIN, "herdr-browser"), desktopBin: join(BIN, "herdr-desktop"),
+    machine: "vm", send: (x) => void sent.push(x), root, browserBin: join(BIN, "shepherdr-browser"), desktopBin: join(BIN, "shepherdr-desktop"),
     shots: join(home, "shots"), shared: false, now: () => clock, env, ...more,
   });
   return { s, sent };
@@ -85,15 +85,15 @@ async function sh(argv: string[], e: Record<string, string> = env) {
   await p.exited;
   return { exitCode: p.exitCode, stdout: out, stderr: err };
 }
-const hbRun = (args: string[]) => sh([join(BIN, "herdr-browser"), ...args]);
+const hbRun = (args: string[]) => sh([join(BIN, "shepherdr-browser"), ...args]);
 beforeEach(() => {
   clock = Date.now();
   rmSync(root, { recursive: true, force: true });
-  for (const f of ["log", "s.herdr-s-sp1", "s.herdr-shop-2", "s.herdr-chat-sp1"]) rmSync(join(fake, f), { force: true });
+  for (const f of ["log", "s.shepherdr-s-sp1", "s.shepherdr-shop-2", "s.shepherdr-chat-sp1"]) rmSync(join(fake, f), { force: true });
   inputs.length = 0;
 });
 
-test("the same names as herdr-browser", async () => {
+test("the same names as shepherdr-browser", async () => {
   for (const [task, space] of [["dev-shepherdr#168", "sp1"], [".config-herdr-app#57", "a/b c"], ["tmp-" + "very-long-folder-name-".repeat(6) + "demo#1", "sp-" + "x".repeat(60)]]) {
     const j = JSON.parse((await hbRun(["--task", task!, "--space", space!, "--name"])).stdout);
     expect(nameOf({ task, space: space! })).toBe(j.name);
@@ -114,9 +114,9 @@ test("an idle screen is closed and yours: an address opens the space's browser a
   r.message(JSON.stringify({ type: "go", url: "https://shop.test/cart" }));
   await until(() => p.got.some((m) => m.type === "frame"));
   const l = log();
-  expect(l).toContain("--session herdr-s-sp1 --profile " + join(root, "spaces", "sp1") + " --idle-timeout 0 open about:blank");
-  expect(l).toMatch(/--session herdr-shop-2 --cdp ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/x --pin-tab --idle-timeout 0 tab T1/);
-  expect(l).toMatch(/--session herdr-shop-2 --cdp \S+ --pin-tab --idle-timeout 0 open https:\/\/shop\.test\/cart/);
+  expect(l).toContain("--session shepherdr-s-sp1 --profile " + join(root, "spaces", "sp1") + " --idle-timeout 0 open about:blank");
+  expect(l).toMatch(/--session shepherdr-shop-2 --cdp ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/x --pin-tab --idle-timeout 0 tab T1/);
+  expect(l).toMatch(/--session shepherdr-shop-2 --cdp \S+ --pin-tab --idle-timeout 0 open https:\/\/shop\.test\/cart/);
   expect(p.state()).toMatchObject({ connected: true, url: "https://shop.test/cart", title: "Cart", driver: "agent" });
   // its own command didn't count as the agent using it: still idle, so the person's clicks go straight in
   expect(existsSync(join(root, "shop-2.used"))).toBe(false);
@@ -148,7 +148,7 @@ test("the agent drives: watching only, until Take over; Hand back tells the agen
   const refused = await hbRun(["--task", "shop#2", "--space", "sp1", "snapshot"]);
   expect(refused.exitCode).toBe(3);
   expect(refused.stderr).toContain("took over");
-  const desk = await sh([join(BIN, "herdr-desktop"), "--task", "shop#2", "--space", "sp1", "snapshot"]);
+  const desk = await sh([join(BIN, "shepherdr-desktop"), "--task", "shop#2", "--space", "sp1", "snapshot"]);
   expect(desk.exitCode).toBe(3);
   expect((await hbRun(["--task", "shop#3", "--space", "sp1", "get", "url"])).exitCode).toBe(0);   // another task of the space carries on
   r.message(JSON.stringify({ type: "input_keyboard", eventType: "keyDown", key: "a" }));
@@ -220,7 +220,7 @@ test("Needs your hands: asked through the tools, or a sign-in report with a scre
 test("a chat's own agent has its tab in the same browser; a screenshot is saved for the task; another machine says so", async () => {
   const { s } = make();
   expect((await hbRun(["--chat", "--space", "sp1", "open", "http://127.0.0.1:" + srv.port + "/json/list"])).exitCode).toBe(0);
-  expect(log()).toMatch(/--session herdr-chat-sp1 --cdp \S+ --pin-tab --idle-timeout 0 tab T1/);
+  expect(log()).toMatch(/--session shepherdr-chat-sp1 --cdp \S+ --pin-tab --idle-timeout 0 tab T1/);
   expect(log().match(/open about:blank/g)!.length).toBe(1);
   await s.sweep();
   expect(Object.keys(s.screensOf())).toEqual(["chat:sp1"]);
@@ -238,13 +238,13 @@ test("a chat's own agent has its tab in the same browser; a screenshot is saved 
 });
 
 test("a Mac's one desktop: who holds it, who waits, and the machine's own screen", async () => {
-  const { s } = make({ shared: true, env: { ...env, HERDR_DESKTOP_DRIVER: "shared", HERDR_DESKTOP_PORT: String(srv.port), HERDR_DESKTOP_WAIT: "0" } });
-  const hd = (task: string) => sh([join(BIN, "herdr-desktop"), "--task", task, "--space", "sp1", "click", "@e1"], { ...env, HERDR_DESKTOP_DRIVER: "shared", HERDR_DESKTOP_WAIT: "0" });
+  const { s } = make({ shared: true, env: { ...env, SHEPHERDR_DESKTOP_DRIVER: "shared", SHEPHERDR_DESKTOP_PORT: String(srv.port), SHEPHERDR_DESKTOP_WAIT: "0" } });
+  const hd = (task: string) => sh([join(BIN, "shepherdr-desktop"), "--task", task, "--space", "sp1", "click", "@e1"], { ...env, SHEPHERDR_DESKTOP_DRIVER: "shared", SHEPHERDR_DESKTOP_WAIT: "0" });
   expect((await hd("shop#2")).exitCode).toBe(0);
   const waits = await hd("shop#3");
   expect(waits.exitCode).toBe(6);
   expect(waits.stderr).toContain("another agent is still using it");
-  writeFileSync(join(root, "shop-3.waits"), "shop#2\n");     // as it stands while herdr-desktop waits
+  writeFileSync(join(root, "shop-3.waits"), "shop#2\n");     // as it stands while shepherdr-desktop waits
   writeFileSync(join(root, "shop-3.task"), "shop#3\n");
   clock = Date.now();
   await s.sweep();
@@ -260,7 +260,7 @@ test("a Mac's one desktop: who holds it, who waits, and the machine's own screen
 
 // ---- SHEP-347: a desktop starts by itself, says why it can't be shown, and comes from another machine ----
 
-// A stand-in Xvnc (herdr-desktop starts it as the real one): its display's socket file, a screen server of 2x2 on its
+// A stand-in Xvnc (shepherdr-desktop starts it as the real one): its display's socket file, a screen server of 2x2 on its
 // port that asks for no sign-in. Display numbers 90 and up, which nothing else here uses.
 const XVNC = join(fake, "x", "Xvnc");
 mkdirSync(join(fake, "x"), { recursive: true });
@@ -285,11 +285,11 @@ while True:
     c, _ = srv.accept(); threading.Thread(target=one, args=(c,), daemon=True).start()
 `);
 chmodSync(XVNC, 0o755);
-const xenv = (first: number) => ({ ...env, PATH: `${join(fake, "x")}:${env.PATH}`, HERDR_DESKTOP_FIRST: String(first) });
+const xenv = (first: number) => ({ ...env, PATH: `${join(fake, "x")}:${env.PATH}`, SHEPHERDR_DESKTOP_FIRST: String(first) });
 
 test("the Desktop tab starts an agent's own display by itself, says so meanwhile, and again after it stopped", async () => {
   const { s } = make({ env: xenv(90) });
-  const down = () => sh([join(BIN, "herdr-desktop"), "--own", "--task", "shop#2", "--space", "sp1", "--down"], xenv(90));
+  const down = () => sh([join(BIN, "shepherdr-desktop"), "--own", "--task", "shop#2", "--space", "sp1", "--down"], xenv(90));
   try {
     expect(await s.desktopCheck("task:SHOP-2")).toEqual({ ok: false, code: "starting", why: "Starting the desktop…" });
     let c: any;
@@ -317,7 +317,7 @@ test("each reason a desktop can't be shown has its own words: no display, a Mac'
   const closed = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
   const off = closed.port;
   closed.stop();
-  const mac = (port: number, password?: string) => make({ shared: true, password: () => password, env: { ...env, HERDR_DESKTOP_DRIVER: "shared", HERDR_DESKTOP_PORT: String(port) } }).s;
+  const mac = (port: number, password?: string) => make({ shared: true, password: () => password, env: { ...env, SHEPHERDR_DESKTOP_DRIVER: "shared", SHEPHERDR_DESKTOP_PORT: String(port) } }).s;
   expect(await mac(off).desktopCheck("machine:vm")).toEqual({ ok: false, code: "sharing-off", why: "Screen Sharing is off on this Mac." });
   const apple = Bun.listen<{ n: number }>({ hostname: "127.0.0.1", port: 0, socket: { open(x) { x.data = { n: 0 }; x.write("RFB 003.889\n"); }, data(x, d) { x.data.n += d.length; if (x.data.n >= 12) x.write(new Uint8Array([4, 30, 33, 36, 35])); } } });
   expect((await mac(apple.port, "s3cret").desktopCheck("machine:vm"))).toMatchObject({ ok: false, code: "mac-auth" });
@@ -332,14 +332,14 @@ test("another machine's desktop and browser: started there over its link, forwar
   // the other machine: its own home, reached by a command as `hc machine add --via` does
   const there = join(home, "there"), tbin = join(there, ".local", "bin");
   mkdirSync(tbin, { recursive: true });
-  for (const t of ["herdr-desktop", "herdr-browser"]) if (!existsSync(join(tbin, t))) Bun.spawnSync(["ln", "-s", join(BIN, t), join(tbin, t)]);
+  for (const t of ["shepherdr-desktop", "shepherdr-browser"]) if (!existsSync(join(tbin, t))) Bun.spawnSync(["ln", "-s", join(BIN, t), join(tbin, t)]);
   if (!existsSync(join(tbin, "Xvnc"))) Bun.spawnSync(["ln", "-s", XVNC, join(tbin, "Xvnc")]);
   const troot = join(there, ".herdr", "browser");
-  const tenv = { HOME: there, PATH: env.PATH, HERDR_BROWSER_BIN: AB, HERDR_DESKTOP_BIN: "/bin/true" };
+  const tenv = { HOME: there, PATH: env.PATH, SHEPHERDR_BROWSER_BIN: AB, SHEPHERDR_DESKTOP_BIN: "/bin/true" };
   let state = "connected";
-  const link = () => ({ name: "vmb", target: `env HOME=${there} HERDR_DESKTOP_FIRST=93 HERDR_BROWSER_BIN=${AB} sh -c`, via: true, state });
+  const link = () => ({ name: "vmb", target: `env HOME=${there} SHEPHERDR_DESKTOP_FIRST=93 SHEPHERDR_BROWSER_BIN=${AB} sh -c`, via: true, state });
   const { s } = make({ machines: async () => [link()] });
-  const down = () => sh([join(BIN, "herdr-desktop"), "--own", "--task", "api#1", "--space", "sp9", "--down"], tenv);
+  const down = () => sh([join(BIN, "shepherdr-desktop"), "--own", "--task", "api#1", "--space", "sp9", "--down"], tenv);
   try {
     expect((await s.desktopCheck("task:vmb:API-1") as any).code).toBe("starting");
     let c: any;
@@ -363,8 +363,8 @@ test("another machine's desktop and browser: started there over its link, forwar
     // while it is watched, it is the agent's: view-only until Take over
     expect(s.screensOf()["task:vmb:API-1"]).toEqual({ active: true, driver: "agent" });
     expect(await s.screenAction({ type: "screen", key: "task:vmb:API-1", op: "take" })).toEqual({ ok: true });
-    expect(existsSync(join(troot, "api-1.you"))).toBe(true);    // its agent's herdr-desktop there is refused now
-    const refused = await sh([join(tbin, "herdr-desktop"), "--task", "api#1", "--space", "sp9", "snapshot"], tenv);
+    expect(existsSync(join(troot, "api-1.you"))).toBe(true);    // its agent's shepherdr-desktop there is refused now
+    const refused = await sh([join(tbin, "shepherdr-desktop"), "--task", "api#1", "--space", "sp9", "snapshot"], tenv);
     expect(refused.stderr).toContain("took over");
     expect(s.screensOf()["task:vmb:API-1"]).toEqual({ active: true, driver: "you" });
     expect((await s.screenAction({ type: "screen", key: "task:vmb:API-1", op: "handback" })).ok).toBe(true);
@@ -375,8 +375,8 @@ test("another machine's desktop and browser: started there over its link, forwar
     state = "unreachable";
     expect(await s.desktopCheck("task:vmb:API-1")).toEqual({ ok: false, code: "offline", why: "vmb can't be reached now." });
     state = "connected";
-    // its browser: herdr-browser runs there, its stream comes through a forward
-    expect((await sh([join(tbin, "herdr-browser"), "--task", "api#1", "--space", "sp9", "open", "https://shop.test/"], tenv)).exitCode).toBe(0);
+    // its browser: shepherdr-browser runs there, its stream comes through a forward
+    expect((await sh([join(tbin, "shepherdr-browser"), "--task", "api#1", "--space", "sp9", "open", "https://shop.test/"], tenv)).exitCode).toBe(0);
     const p = page();
     const b = s.screenRelay("task:vmb:API-1", p);
     await until(() => p.got.some((m) => m.type === "frame"), 15_000);

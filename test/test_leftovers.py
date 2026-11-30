@@ -16,7 +16,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "mods", "tasks", "bin"))
-from herdr_task import archive, browsers, leftovers as L  # noqa: E402
+from shepherdr_task import archive, browsers, leftovers as L  # noqa: E402
 
 LISTEN = ("import socket,time,sys; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); "
           "s.bind(('127.0.0.1',0)); s.listen(); print(s.getsockname()[1], flush=True); time.sleep(300)")
@@ -39,8 +39,8 @@ class Leftovers(unittest.TestCase):
         # a fake tailscale: says one share proxies to the port it's given, and logs what it's asked
         self.ts_log = os.path.join(self.dir, "ts.log")
         self.ts = os.path.join(self.dir, "tailscale")
-        os.environ["HERDR_TASK_TAILSCALE"] = self.ts
-        self.addCleanup(os.environ.pop, "HERDR_TASK_TAILSCALE", None)
+        os.environ["SHEPHERDR_TASK_TAILSCALE"] = self.ts
+        self.addCleanup(os.environ.pop, "SHEPHERDR_TASK_TAILSCALE", None)
         self.addCleanup(self.reap)
 
     def reap(self):
@@ -166,8 +166,8 @@ class Leftovers(unittest.TestCase):
         self.assertEqual(L.kept(), [])
 
     def test_shepherdrs_own_is_never_stopped(self):
-        for cmd in ("/home/demo/.local/bin/herdr-core serve", "/usr/bin/python3 /home/demo/.local/bin/herdr-task tick",
-                    "/bin/python3 /home/demo/.local/share/herdr/artifacts/bin/herdr-artifact _serve",
+        for cmd in ("/home/demo/.local/bin/herdr-core serve", "/usr/bin/python3 /home/demo/.local/bin/shepherdr-task tick",
+                    "/bin/python3 /home/demo/.local/share/shepherdr-tools/artifacts/bin/shepherdr-artifact _serve",
                     "bun /home/demo/shepherdr/service/main.ts", "/home/demo/.local/share/shepherdr/agent-browser/0.41.1/agent-browser"):
             self.assertTrue(L.own({"cmd": cmd}), cmd)
         for cmd in ("node /tmp/x/node_modules/.bin/vite preview", "python3 -m http.server 4331 --bind 127.0.0.1",

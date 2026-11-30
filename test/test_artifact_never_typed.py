@@ -1,6 +1,6 @@
 """SHEP-324: a note on an artifact goes to the agent that keeps it with hc send. When that agent exited and left a
 plain shell (herdr-core lost it, or it quit), the note was typed into the shell as a command. Now it is kept instead
-(herdr-task's held messages: an Assistant starts again with it, a task's agent gets it when restarted). A fake hc."""
+(shepherdr-task's held messages: an Assistant starts again with it, a task's agent gets it when restarted). A fake hc."""
 import home_guard  # noqa: F401  (first: every test on a throwaway home, never the real one)
 import contextlib
 import importlib.machinery
@@ -25,7 +25,7 @@ def load(name, path):
     return module
 
 
-artifact = load("herdr_artifact_never_typed", os.path.join(ROOT, "mods", "artifacts", "bin", "herdr-artifact"))
+artifact = load("shepherdr_artifact_never_typed", os.path.join(ROOT, "mods", "artifacts", "bin", "shepherdr-artifact"))
 
 
 class NoteNeverTypedIntoAShell(unittest.TestCase):

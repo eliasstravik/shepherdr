@@ -45,7 +45,7 @@ test("its worker's trust screen has one Needs you card with the original choices
 });
 
 test("its reviewer's trust screen is the task's need too and opens the reviewer's terminal", () => {
-  const reviewer = { address: "t9", parent: "t7", labels: { "herdr.role": "reviewer" }, state: "live" };
+  const reviewer = { address: "t9", parent: "t7", labels: { "shepherdr.role": "reviewer" }, state: "live" };
   const { snap } = snapOf([reviewer], [{ ...card, id: "scr-t9-1", addr: "t9" }]);
   expect(snap.needs.map((n: any) => [n.id, n.task, n.chat])).toEqual([["scr-t9-1", "SHOP-1", "SHOP-1/worker"]]);
   expect(snap.needs[0].question.terminalChat).toBe("t:t9");

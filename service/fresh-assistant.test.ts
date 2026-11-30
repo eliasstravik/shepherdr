@@ -116,7 +116,7 @@ test("the first message starts it on the choice (Codex, its model, service_tier 
   expect(compat.sends.get("t9")).toMatchObject([{ cid: "c1", text: "hello" }]);
   const { args, template } = JSON.parse(readFileSync(ran, "utf8"));
   expect(args.slice(0, 2)).toEqual(["run", "--bg"]);
-  expect(args).toContain("herdr.role=coordinator");
+  expect(args).toContain("shepherdr.role=coordinator");
   expect(args.at(-1)).toBe("hello");
   const command = /^command:(.*)$/m.exec(template)?.[1] ?? "";
   expect(command).toContain("set -- codex --no-daemon -m gpt-6.2-sol");
@@ -163,8 +163,8 @@ test("Settings changed outside the service (the window's Settings) are what the 
   const file = join(mkdtempSync(join(tmpdir(), "shep-fresh-settings-")), "settings.json");
   const write = (fast: unknown) => writeFileSync(file, JSON.stringify({ version: 1, spaces: { sp1: { coordinator: { ...SOL, fast } } } }));
   write(true);
-  const was = process.env.HERDR_TASK_SETTINGS;
-  process.env.HERDR_TASK_SETTINGS = file;
+  const was = process.env.SHEPHERDR_TASK_SETTINGS;
+  process.env.SHEPHERDR_TASK_SETTINGS = file;
   try {
     const { Settings } = await import("./settings.ts");
     const s = new Settings();
@@ -181,7 +181,7 @@ test("Settings changed outside the service (the window's Settings) are what the 
     // heard through the watcher too (the snapshot's Settings pages follow)
     expect(told).toBeGreaterThanOrEqual(2);
   } finally {
-    if (was === undefined) delete process.env.HERDR_TASK_SETTINGS; else process.env.HERDR_TASK_SETTINGS = was;
+    if (was === undefined) delete process.env.SHEPHERDR_TASK_SETTINGS; else process.env.SHEPHERDR_TASK_SETTINGS = was;
   }
 });
 

@@ -35,7 +35,7 @@ and summed timings), and those go after 24 months.
 
 - **In the app:** Settings › Personal analytics shows the main numbers for the last day, week or month. "See what is
   stored" lists every event as kept.
-- **Agents:** `herdr-task analytics` prints a short summary of the last week, across your machines. `--period day`,
+- **Agents:** `shepherdr-task analytics` prints a short summary of the last week, across your machines. `--period day`,
   `week` or `month` (or `--days N`), `--json` for every number, `raw --json` for the events themselves, `--here` for this
   machine only. Ask your Assistant "how do I use Shepherdr, and what should I change?": it reads this and answers.
   In a voice call it reads the same summary.
@@ -43,9 +43,9 @@ and summed timings), and those go after 24 months.
 ## Export, switch off, delete
 
 - **Export:** Settings › Personal analytics › Export saves everything as one JSON file on your device
-  (`herdr-task analytics export`).
+  (`shepherdr-task analytics export`).
 - **Off:** the switch in Settings › Personal analytics. Off records nothing at all, on every machine
-  (`herdr-task analytics off`). It is on by default: nothing leaves your machines, and it is only useful with history.
+  (`shepherdr-task analytics off`). It is on by default: nothing leaves your machines, and it is only useful with history.
   The app says so once, in a quiet note, the first time.
 - **Delete all:** Settings › Personal analytics › Delete all deletes the whole record on every machine of yours
-  (`herdr-task analytics delete`). A machine that can't be reached right then is named, so you can run it again later.
+  (`shepherdr-task analytics delete`). A machine that can't be reached right then is named, so you can run it again later.

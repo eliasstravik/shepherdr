@@ -5,7 +5,7 @@
 // its stdin and stdout to a port on that machine's 127.0.0.1. Here, a forward listens on this machine's 127.0.0.1
 // only (a port the system picks) and gives each connection its own such program. Nothing listens beyond loopback on
 // either machine, and nothing is opened to the network: the bytes go through the link's own ssh (or command).
-// Commands there (herdr-desktop --own --up, herdr-browser --own ...) go the same way, so a display they start keeps
+// Commands there (shepherdr-desktop --own --up, shepherdr-browser --own ...) go the same way, so a display they start keeps
 // running after them (herdr-core's exec ends everything a command started).
 import { spawn } from "./spawn.ts";
 
@@ -39,7 +39,7 @@ export async function runThere(m: Link, argv: string[], opts: { env?: Record<str
   return { code: p.exitCode ?? 1, out, err: err.trim() };
 }
 
-// There: joins stdin and stdout to 127.0.0.1:<port> of that machine (python3, as herdr-desktop needs). Exit 3: nothing
+// There: joins stdin and stdout to 127.0.0.1:<port> of that machine (python3, as shepherdr-desktop needs). Exit 3: nothing
 // listens there. Sent as base64, so no quoting can change it on the way.
 const PUMP = `import os, socket, sys, threading
 try:

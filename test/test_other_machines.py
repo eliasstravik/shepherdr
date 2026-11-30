@@ -15,7 +15,7 @@ BIN = os.path.join(ROOT, "mods", "tasks", "bin")
 sys.path.insert(0, BIN)
 sys.dont_write_bytecode = True
 
-from herdr_task import machines  # noqa: E402
+from shepherdr_task import machines  # noqa: E402
 
 BUN = shutil.which("bun")
 
@@ -69,9 +69,9 @@ class WindowsMachine(unittest.TestCase):
         self.assertEqual(json.loads(r.stdout.splitlines()[-1])["os"], "Windows")
 
     def test_no_uname_left(self):
-        for f in os.listdir(os.path.join(BIN, "herdr_task")):
+        for f in os.listdir(os.path.join(BIN, "shepherdr_task")):
             if f.endswith(".py"):
-                with open(os.path.join(BIN, "herdr_task", f)) as fh:
+                with open(os.path.join(BIN, "shepherdr_task", f)) as fh:
                     self.assertNotIn("os.uname", fh.read(), f)
 
 
@@ -99,11 +99,11 @@ class TemplatesFollowXdg(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(os.path.isfile(os.path.join(home, rel)))
 
-    def test_herdr_task_reads_templates_from_xdg(self):
-        code = "import sys; sys.path.insert(0, sys.argv[1]); from herdr_task.settings import TEMPLATES; print(TEMPLATES)"
+    def test_shepherdr_task_reads_templates_from_xdg(self):
+        code = "import sys; sys.path.insert(0, sys.argv[1]); from shepherdr_task.settings import TEMPLATES; print(TEMPLATES)"
         for xdg, want in (("/x/cfg", "/x/cfg/herdr-core/templates"), ("", os.path.join(os.path.expanduser("~"), ".config/herdr-core/templates")),
                           ("relative", os.path.join(os.path.expanduser("~"), ".config/herdr-core/templates"))):
-            env = {k: v for k, v in os.environ.items() if k not in ("XDG_CONFIG_HOME", "HERDR_TASK_TEMPLATES")}
+            env = {k: v for k, v in os.environ.items() if k not in ("XDG_CONFIG_HOME", "SHEPHERDR_TASK_TEMPLATES")}
             env["XDG_CONFIG_HOME"] = xdg
             out = subprocess.run([sys.executable, "-c", code, BIN], env=env, capture_output=True, text=True)
             self.assertEqual(out.stdout.strip(), want, out.stderr)
@@ -131,7 +131,7 @@ class TemplatesFollowXdg(unittest.TestCase):
     def test_no_fixed_template_folder_left(self):
         """Every place that reads or writes the templates resolves the folder (the old fixed path only as a name)."""
         for rel in ("mods/chat/main.js", "mods/coordinator/main.js", "mods/coordinator/restart.sh", "mods/shepherdr-settings/main.js",
-                    "service/spaces.ts", "service/serve-from.ts", "mods/tasks/bin/herdr_task/revive.py"):
+                    "service/spaces.ts", "service/serve-from.ts", "mods/tasks/bin/shepherdr_task/revive.py"):
             if not os.path.isfile(os.path.join(ROOT, rel)):
                 continue  # 3.2: the window's mods are gone
             with open(os.path.join(ROOT, rel)) as f:
@@ -171,9 +171,9 @@ class BarePath(unittest.TestCase):
         os.chmod(hc, 0o755)
         return home
 
-    def test_herdr_task_finds_hc(self):
+    def test_shepherdr_task_finds_hc(self):
         home = self.fake_home()
-        code = ("import sys, subprocess; sys.path.insert(0, sys.argv[1]); import herdr_task.base as b, os;"
+        code = ("import sys, subprocess; sys.path.insert(0, sys.argv[1]); import shepherdr_task.base as b, os;"
                 "print(os.environ['PATH']); print(subprocess.run(['hc', 'server', 'status'], stdout=subprocess.PIPE, text=True).stdout.strip())")
         r = subprocess.run([sys.executable, "-c", code, BIN], env={"HOME": home, "PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -186,7 +186,7 @@ class BarePath(unittest.TestCase):
 
     def test_single_file_helpers_widen_path_too(self):
         home = self.fake_home()
-        for helper in (os.path.join(ROOT, "bin", "herdr-secret"), os.path.join(ROOT, "mods", "artifacts", "bin", "herdr-artifact")):
+        for helper in (os.path.join(ROOT, "bin", "shepherdr-secret"), os.path.join(ROOT, "mods", "artifacts", "bin", "shepherdr-artifact")):
             with open(helper) as f:
                 text = f.read()
             head = text[:text.index("# ---- SHEP:")]  # imports, HOME and the PATH fix
@@ -196,35 +196,35 @@ class BarePath(unittest.TestCase):
 
 
 class NoAddons(unittest.TestCase):
-    """3.2: add-ons are gone (the web app's plugins are switched in the service's settings). herdr-task has no `addons`
+    """3.2: add-ons are gone (the web app's plugins are switched in the service's settings). shepherdr-task has no `addons`
     command, the sync to other machines has no switch, and nothing reads lib/addons.json."""
 
     def test_no_addons_command_or_module(self):
-        self.assertFalse(os.path.exists(os.path.join(BIN, "herdr_task", "addons.py")))
+        self.assertFalse(os.path.exists(os.path.join(BIN, "shepherdr_task", "addons.py")))
         home = scratch(self)
-        env = {"HOME": home, "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HERDR_TASK_STORE": os.path.join(home, "tasks")}
-        r = subprocess.run([sys.executable, os.path.join(BIN, "herdr-task"), "addons", "--json"], env=env, capture_output=True, text=True, timeout=60)
+        env = {"HOME": home, "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SHEPHERDR_TASK_STORE": os.path.join(home, "tasks")}
+        r = subprocess.run([sys.executable, os.path.join(BIN, "shepherdr-task"), "addons", "--json"], env=env, capture_output=True, text=True, timeout=60)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("invalid choice", r.stderr)
 
     def test_nothing_reads_the_addons_manifest(self):
-        for folder, _, names in os.walk(os.path.join(BIN, "herdr_task")):
+        for folder, _, names in os.walk(os.path.join(BIN, "shepherdr_task")):
             for n in names:
                 if n.endswith(".py"):
                     with open(os.path.join(folder, n)) as f:
                         text = f.read()
                     self.assertNotIn("addons.json", text, n)
-                    self.assertNotIn("herdr-task addons", text, n)
+                    self.assertNotIn("shepherdr-task addons", text, n)
         with open(os.path.join(ROOT, "bin", "shepherdr")) as f:
-            self.assertNotIn("herdr-task addons", f.read())
+            self.assertNotIn("shepherdr-task addons", f.read())
 
     def test_3_1s_other_machines_switch_is_ignored(self):
         from unittest import mock
-        from herdr_task import base
+        from shepherdr_task import base
         p = os.path.join(scratch(self), "s.json")
         with open(p, "w") as f:
             json.dump({"everywhere": {"off": ["machines", "chat", "browser"]}}, f)
-        with mock.patch.dict(os.environ, {"HERDR_TASK_SETTINGS": p}):
+        with mock.patch.dict(os.environ, {"SHEPHERDR_TASK_SETTINGS": p}):
             self.assertFalse(base.plugin_off("machines"))
             self.assertFalse(base.addon_off("browser"))
             with mock.patch.object(machines, "directory", lambda refresh=False: ({"graph": {}}, [])):
@@ -234,8 +234,8 @@ class NoAddons(unittest.TestCase):
 
 
 class SourceMachine(unittest.TestCase):
-    """3.2: the machine that holds herdr-task's source is the one with Shepherdr's own install
-    (~/.local/share/shepherdr/mods/tasks/bin/herdr_task); 3.1's place in Herdr's app folder still counts."""
+    """3.2: the machine that holds shepherdr-task's source is the one with Shepherdr's own install
+    (~/.local/share/shepherdr/mods/tasks/bin/shepherdr_task); 3.1's place in Herdr's app folder still counts."""
 
     def check(self, made):
         home = scratch(self)
@@ -247,15 +247,15 @@ class SourceMachine(unittest.TestCase):
         return json.loads(r.stdout.strip().splitlines()[-1]), os.path.exists(os.path.join(home, ".local", "bin", "x"))
 
     def test_the_install_script_never_writes_where_the_source_is(self):
-        for made in (".local/share/shepherdr/mods/tasks/bin/herdr_task", ".config/herdr-app/mods/tasks/bin/herdr_task"):
+        for made in (".local/share/shepherdr/mods/tasks/bin/shepherdr_task", ".config/herdr-app/mods/tasks/bin/shepherdr_task"):
             out, wrote = self.check(made)
             self.assertEqual((out["source"], out["files"], wrote), (True, {".local/bin/x": "source here"}, False), made)
         out, wrote = self.check(None)
         self.assertEqual((out["source"], out["files"], wrote), (False, {".local/bin/x": "installed"}, True))
 
     def test_the_question_asked_there_is_the_same_rule(self):
-        from herdr_task import cli
-        for made, want in ((".local/share/shepherdr/mods/tasks/bin/herdr_task", 0), (".config/herdr-app/mods/tasks/bin/herdr_task", 0), ("elsewhere", 1)):
+        from shepherdr_task import cli
+        for made, want in ((".local/share/shepherdr/mods/tasks/bin/shepherdr_task", 0), (".config/herdr-app/mods/tasks/bin/shepherdr_task", 0), ("elsewhere", 1)):
             home = scratch(self)
             os.makedirs(os.path.join(home, made))
             r = subprocess.run(["sh", "-c", cli.HAS_SOURCE], env={"HOME": home, "PATH": os.environ.get("PATH", "")})
@@ -268,7 +268,7 @@ class InstalledVersion(unittest.TestCase):
 
     def test_the_record_in_shepherdrs_own_folder_first(self):
         from unittest import mock
-        from herdr_task import feedback
+        from shepherdr_task import feedback
         share, home, app = scratch(self), scratch(self), scratch(self)
         with mock.patch.object(feedback, "SHARE", share), mock.patch.object(feedback, "HOME", home), mock.patch.object(feedback, "APP_HOME", app):
             self.assertEqual(feedback.shepherdr_version(), "unknown")
@@ -287,7 +287,7 @@ class ServingMachine(unittest.TestCase):
 
     def setUp(self):
         from unittest import mock
-        from herdr_task import home
+        from shepherdr_task import home
         self.home, self.dir = home, scratch(self)
         self.core, self.svc = os.path.join(self.dir, "core"), os.path.join(self.dir, "service")
         os.makedirs(self.core)
@@ -326,7 +326,7 @@ class ServingMachine(unittest.TestCase):
 
     def test_the_serving_machine_keeps_a_scheduler(self):
         from unittest import mock
-        from herdr_task import scheduler
+        from shepherdr_task import scheduler
         ran = []
         ok = subprocess.CompletedProcess([], 0, "{}", "")
         with mock.patch.object(scheduler, "store_files", lambda: []), mock.patch.object(scheduler, "hc_json", lambda *a: None), \
@@ -339,13 +339,13 @@ class ServingMachine(unittest.TestCase):
 
 
 class CarryOver(unittest.TestCase):
-    """3.2's switch (herdr-task carry-over): the default herdr-core session's documents go into Shepherdr's own, once,
+    """3.2's switch (shepherdr-task carry-over): the default herdr-core session's documents go into Shepherdr's own, once,
     with each machine's id changed to its id there; nothing in Shepherdr's session is replaced; 3.1's scheduler in the
     default session is removed, and only that. Two fake cores stand in for the sessions: no hc runs."""
 
     def setUp(self):
         from unittest import mock
-        from herdr_task import carry_over as co
+        from shepherdr_task import carry_over as co
         self.co, self.mock = co, mock
         self.dir = scratch(self)
         os.makedirs(os.path.join(self.dir, "herdr-core", co.OLD_SESSION))
@@ -411,7 +411,7 @@ class CarryOver(unittest.TestCase):
                 return 0, json.dumps({"address": addr}), ""
             return 1, "", "unknown"
         self.run_fails = False
-        import herdr_task.machines as m
+        import shepherdr_task.machines as m
         # SHEP-310: Shepherdr's session's links (hc machine ls), and what answers at each address now
         self.far = {"mini.test": {"id": "new-mini", "host": "mini-host", "session": co.SESSION}}
         self.link_calls = []
@@ -515,8 +515,8 @@ class CarryOver(unittest.TestCase):
 
     def test_only_3_1s_scheduler_is_removed(self):
         co, calls = self.co, []
-        terminals = {"herdr-automations": {"address": "t4", "name": "herdr-automations", "state": "live",
-                                           "argv": ["/usr/bin/python3", "/h/.config/herdr-app/mods/tasks/bin/herdr-task", "scheduler"]}}
+        terminals = {"shepherdr-automations": {"address": "t4", "name": "shepherdr-automations", "state": "live",
+                                           "argv": ["/usr/bin/python3", "/h/.config/herdr-app/mods/tasks/bin/shepherdr-task", "scheduler"]}}
 
         def run(argv, env=None, **k):
             calls.append((argv, (env or {}).get("HC_SESSION")))
@@ -531,23 +531,23 @@ class CarryOver(unittest.TestCase):
             self.assertEqual(co.old_scheduler(True), "would-remove")
             self.assertEqual(len(calls), 1)
             self.assertEqual(co.old_scheduler(False), "removed")
-            self.assertEqual([c[0][1:3] for c in calls[2:]], [["kill", "herdr-automations"], ["rm", "herdr-automations"]])
+            self.assertEqual([c[0][1:3] for c in calls[2:]], [["kill", "shepherdr-automations"], ["rm", "shepherdr-automations"]])
             self.assertTrue(all(session == "old-one" for _, session in calls), "every call is in the old session, by name")
             self.assertEqual(co.old_scheduler(False), "none")
             # someone else's terminal by that name: left alone
-            terminals["herdr-automations"] = {"address": "t9", "name": "herdr-automations", "state": "live", "argv": ["vim", "scheduler"]}
+            terminals["shepherdr-automations"] = {"address": "t9", "name": "shepherdr-automations", "state": "live", "argv": ["vim", "scheduler"]}
             n = len(calls)
             self.assertEqual(co.old_scheduler(False), "not ours")
             self.assertEqual(len(calls), n + 1)
 
     # ---- SHEP-295: Shepherdr's agents left in the default session ----
 
-    LAUNCH = ["env", "HERDR_BROWSER_TASK=shop#3", "/bin/bash", "-ic", '"$@"; exec "$0" -i', "/bin/bash", "claude", "--model", "opus", "Your brief"]
+    LAUNCH = ["env", "SHEPHERDR_BROWSER_TASK=shop#3", "/bin/bash", "-ic", '"$@"; exec "$0" -i', "/bin/bash", "claude", "--model", "opus", "Your brief"]
 
     def agent(self, addr, labels, status="idle", session="c0ffee", **more):
         lb = dict(labels)
         if session:
-            lb["herdr.resume"] = json.dumps({"kind": "claude", "session": session, "argv": ["claude", "--model", "opus"]})
+            lb["shepherdr.resume"] = json.dumps({"kind": "claude", "session": session, "argv": ["claude", "--model", "opus"]})
         self.terms[self.co.OLD_SESSION][addr] = {"address": addr, "state": "live", "labels": lb, "argv": list(self.LAUNCH), "cwd": "/w/shop",
                                                  "name": f"n-{addr.replace('/', '-')}", "keep": True, "foreground": {"name": "claude"},
                                                  "status": {"state": status}, **more}
@@ -557,8 +557,8 @@ class CarryOver(unittest.TestCase):
 
     def test_idle_agents_move_into_shepherdrs_session_on_their_own_conversation(self):
         co = self.co
-        self.agent("t1", {"herdr.role": "coordinator", "herdr.coordinator.space": "sp1", "herdr.space": "sp1"}, session="aaa")
-        self.agent("t2", {"herdr.task": "shop#3", "herdr.task.space": "sp1"}, status="done", session="bbb")
+        self.agent("t1", {"shepherdr.role": "coordinator", "shepherdr.coordinator.space": "sp1", "shepherdr.space": "sp1"}, session="aaa")
+        self.agent("t2", {"shepherdr.task": "shop#3", "shepherdr.task.space": "sp1"}, status="done", session="bbb")
         self.terms[co.OLD_SESSION]["t3"] = {"address": "t3", "state": "live", "labels": {}, "argv": ["vim"], "foreground": {"name": "vim"}}
         dry = co.carry_over(dry=True)
         self.assertEqual({x["address"]: x["state"] for x in dry["agents"]}, {"t1": "would-move", "t2": "would-move"})
@@ -567,10 +567,10 @@ class CarryOver(unittest.TestCase):
         self.assertTrue(out["ok"])
         self.assertEqual({x["address"]: x["state"] for x in out["agents"]}, {"t1": "moved", "t2": "moved"})
         self.assertEqual(set(self.terms[co.OLD_SESSION]), {"t3"}, "only Shepherdr's agents leave the default session")
-        new = {k["labels"].get("herdr.role") or "worker": k for k in self.terms[co.SESSION].values()}
+        new = {k["labels"].get("shepherdr.role") or "worker": k for k in self.terms[co.SESSION].values()}
         self.assertEqual(new["coordinator"]["argv"], self.LAUNCH[:6] + ["claude", "--model", "opus", "--resume", "aaa"])
         self.assertEqual(new["worker"]["argv"][-2:], ["--resume", "bbb"])
-        self.assertEqual(new["worker"]["labels"], {"herdr.task": "shop#3", "herdr.task.space": "sp1"}, "same labels, its old record left behind")
+        self.assertEqual(new["worker"]["labels"], {"shepherdr.task": "shop#3", "shepherdr.task.space": "sp1"}, "same labels, its old record left behind")
         self.assertEqual((new["worker"]["cwd"], new["worker"]["name"], new["worker"]["keep"]), ("/w/shop", "n-t2", True))
         # each ended in the default session before it started in Shepherdr's (one conversation, never two at once)
         order = [(sess, a[0]) for sess, a in self.runs()]
@@ -582,11 +582,11 @@ class CarryOver(unittest.TestCase):
 
     def test_an_agent_at_work_or_already_in_shepherdrs_session_is_left_and_said(self):
         co = self.co
-        self.agent("t1", {"herdr.task": "shop#3"}, status="working")
-        self.agent("t2", {"herdr.task": "shop#4"}, status="blocked")
-        self.agent("t4", {"herdr.role": "coordinator", "herdr.coordinator.space": "sp1"})
-        self.agent("t5", {"herdr.task": "shop#5"}, session=None)   # no record of its conversation
-        self.terms[co.SESSION]["t9"] = {"address": "t9", "state": "live", "labels": {"herdr.role": "coordinator", "herdr.coordinator.space": "sp1"},
+        self.agent("t1", {"shepherdr.task": "shop#3"}, status="working")
+        self.agent("t2", {"shepherdr.task": "shop#4"}, status="blocked")
+        self.agent("t4", {"shepherdr.role": "coordinator", "shepherdr.coordinator.space": "sp1"})
+        self.agent("t5", {"shepherdr.task": "shop#5"}, session=None)   # no record of its conversation
+        self.terms[co.SESSION]["t9"] = {"address": "t9", "state": "live", "labels": {"shepherdr.role": "coordinator", "shepherdr.coordinator.space": "sp1"},
                                         "foreground": {"name": "claude"}}
         out = co.carry_over()
         rows = {x["address"]: x for x in out["agents"]}
@@ -595,15 +595,15 @@ class CarryOver(unittest.TestCase):
         self.assertIn("once it's idle", rows["t1"]["why"])
         self.assertIn("runs its own already", rows["t4"]["why"])
         self.assertIn("hc kill t4", rows["t4"]["why"])
-        self.assertIn("herdr-task resume", rows["t5"]["why"])
+        self.assertIn("shepherdr-task resume", rows["t5"]["why"])
         self.assertEqual(rows["t1"]["name"], "task #3 (shop)")
         self.assertTrue(out["ok"], "what waits isn't a failure")
 
     def test_the_terminal_running_it_and_a_parent_whose_children_stay_are_never_ended(self):
         co = self.co
-        self.agent("t1", {"herdr.role": "coordinator", "herdr.coordinator.space": "sp1"})
-        self.agent("t2", {"herdr.task": "shop#3"}, parent="t1", die_with_parent=True)
-        self.agent("t3", {"herdr.task": "shop#4"}, status="working", parent="t1", die_with_parent=True)
+        self.agent("t1", {"shepherdr.role": "coordinator", "shepherdr.coordinator.space": "sp1"})
+        self.agent("t2", {"shepherdr.task": "shop#3"}, parent="t1", die_with_parent=True)
+        self.agent("t3", {"shepherdr.task": "shop#4"}, status="working", parent="t1", die_with_parent=True)
         with self.mock.patch.dict(os.environ, {"SHEPHERDR_CARRY_CALLER": "t2"}):
             rows = {x["address"]: x for x in co.carry_over()["agents"]}
         self.assertEqual({a: x["state"] for a, x in rows.items()}, {"t1": "waiting", "t2": "waiting", "t3": "waiting"})
@@ -619,18 +619,18 @@ class CarryOver(unittest.TestCase):
 
     def test_another_machines_agent_moves_there_and_a_failed_start_says_how_to_go_on(self):
         co = self.co
-        self.agent("mini/t3", {"herdr.task": "shop#3"})
+        self.agent("mini/t3", {"shepherdr.task": "shop#3"})
         out = co.carry_over()
         [row] = out["agents"]
         self.assertEqual((row["state"], row["to"], row["name"]), ("moved", "mini/t50", "task #3 (shop) on mini"))
         [(_, run)] = [(s, a) for s, a in self.runs() if a[0] == "run"]
         self.assertEqual(run[run.index("--on") + 1], "mini")
-        self.agent("t4", {"herdr.task": "shop#4"})
+        self.agent("t4", {"shepherdr.task": "shop#4"})
         self.run_fails = True
         out = co.carry_over()
         [row] = out["agents"]
         self.assertEqual(row["state"], "failed")
-        self.assertIn("herdr-task resume", row["why"])
+        self.assertIn("shepherdr-task resume", row["why"])
         self.assertFalse(out["ok"])
 
     def test_shep_305_a_carried_secrets_record_names_the_new_ids_only(self):
@@ -711,7 +711,7 @@ class CarryOver(unittest.TestCase):
         [row] = dry["links"]
         self.assertEqual((row["name"], row["id"], row["answers"], row["state"]), ("mini", "new-mini", "newer-mini", "would-relink"))
         self.assertEqual(row["fix"], [f"HC_SESSION={self.co.SESSION} hc machine rm mini",
-                                      f"HC_SESSION={self.co.SESSION} hc machine add mini.test --name mini --session {self.co.SESSION}", "herdr-task carry-over"])
+                                      f"HC_SESSION={self.co.SESSION} hc machine add mini.test --name mini --session {self.co.SESSION}", "shepherdr-task carry-over"])
         self.assertEqual((self.link_calls, self.sets), ([], []), "a dry run changes nothing")
         out = self.co.carry_over()
         self.assertTrue(out["ok"])
@@ -765,7 +765,7 @@ class CarryOver(unittest.TestCase):
         self.assertEqual(self.new("shepherdr.host")["id"], "newer-mini")
 
     def test_agents_only_is_doctors_read_only_look(self):
-        self.agent("t1", {"herdr.task": "shop#3"})
+        self.agent("t1", {"shepherdr.task": "shop#3"})
         out = self.co.carry_over(dry=True, agents_only=True)
         self.assertEqual(([x["state"] for x in out["agents"]], out["documents"], out["machines"]), (["would-move"], [], []))
         self.assertEqual(self.runs(), [])
@@ -780,7 +780,7 @@ class CarryOver(unittest.TestCase):
 
 
 class InstallerCarriesOver(unittest.TestCase):
-    """bin/shepherdr runs `herdr-task carry-over` at the switch, on the real home only, and never stops the install."""
+    """bin/shepherdr runs `shepherdr-task carry-over` at the switch, on the real home only, and never stops the install."""
 
     def setUp(self):
         import importlib.machinery
@@ -804,11 +804,11 @@ class InstallerCarriesOver(unittest.TestCase):
             self.sh.carry_over_session(r, rec, home, run=run)
         return ran, rec, r.notes
 
-    def test_it_runs_the_installed_herdr_task_once_the_files_are_in(self):
+    def test_it_runs_the_installed_shepherdr_task_once_the_files_are_in(self):
         ran, rec, notes = self.go({"ok": True, "machines": [{"name": "mini", "state": "added"}], "documents": [{"name": "shepherdr", "state": "copied"}], "records": [], "scheduler": "removed"})
         [(argv, env)] = ran
-        self.assertEqual(argv[1:], [os.path.join(os.path.dirname(argv[1]), "herdr-task"), "carry-over", "--json"])
-        self.assertTrue(argv[1].endswith(".local/share/shepherdr/mods/tasks/bin/herdr-task"), argv[1])
+        self.assertEqual(argv[1:], [os.path.join(os.path.dirname(argv[1]), "shepherdr-task"), "carry-over", "--json"])
+        self.assertTrue(argv[1].endswith(".local/share/shepherdr/mods/tasks/bin/shepherdr-task"), argv[1])
         self.assertNotIn("HC_SESSION", env)
         self.assertEqual((rec, notes), ({"carry_over": "done", "carry_over_agents": "done", "carry_over_records": "done"}, []))
 
@@ -819,7 +819,7 @@ class InstallerCarriesOver(unittest.TestCase):
         for bad in (None, OSError("no python")):
             _, rec, notes = self.go(bad, code=1)
             self.assertEqual(rec, {"carry_over": "waiting"})
-            self.assertIn("herdr-task carry-over", notes[0])
+            self.assertIn("shepherdr-task carry-over", notes[0])
 
     def test_never_on_a_scratch_root_or_a_dry_run(self):
         self.assertEqual(self.go({"ok": True}, home=False)[0], [])
@@ -840,7 +840,7 @@ class InstallerCarriesOver(unittest.TestCase):
         self.assertEqual(rec, {"carry_over": "done", "carry_over_agents": "waiting", "carry_over_records": "waiting"})
         self.assertEqual(notes, ["task #3 (shop) (t2) still runs in herdr-core's default session, outside Shepherdr: it's at work now"])
 
-    def test_an_agent_running_the_update_in_the_default_session_is_named_to_herdr_task(self):
+    def test_an_agent_running_the_update_in_the_default_session_is_named_to_shepherdr_task(self):
         from unittest import mock
         with mock.patch.dict(os.environ, {"HC_TERMINAL_ID": "t4", "HC_SESSION": "default"}):
             ran, _, _ = self.go({"ok": True})
@@ -850,9 +850,9 @@ class InstallerCarriesOver(unittest.TestCase):
             ran, _, _ = self.go({"ok": True})
         self.assertNotIn("SHEPHERDR_CARRY_CALLER", ran[0][1], "a terminal in Shepherdr's session isn't in the default one")
 
-    def test_doctor_asks_herdr_task_read_only_and_names_each_agent_left(self):
+    def test_doctor_asks_shepherdr_task_read_only_and_names_each_agent_left(self):
         root = scratch(self)
-        helper = os.path.join(root, self.sh.SHARE, "mods", "tasks", "bin", "herdr-task")
+        helper = os.path.join(root, self.sh.SHARE, "mods", "tasks", "bin", "shepherdr-task")
         os.makedirs(os.path.dirname(helper))
         open(helper, "w").close()
         ran = []
@@ -867,7 +867,7 @@ class InstallerCarriesOver(unittest.TestCase):
             lines = self.sh.agents_left_behind(root, run=run)
             self.assertEqual(ran[0][1:], [helper, "carry-over", "--agents", "--dry-run", "--json"])
             self.assertEqual(lines, ["the Assistant of space sp1 (t1) still runs in herdr-core's default session, outside Shepherdr: "
-                                     "`herdr-task carry-over` moves it into Shepherdr's session",
+                                     "`shepherdr-task carry-over` moves it into Shepherdr's session",
                                      "task #3 (shop) (t2) still runs in herdr-core's default session, outside Shepherdr: "
                                      "Shepherdr's session runs its own already"])
             answer = {"agents": []}
@@ -880,7 +880,7 @@ class InstallerCarriesOver(unittest.TestCase):
 
     def test_shep_305_doctor_flags_a_record_naming_no_machine(self):
         root = scratch(self)
-        helper = os.path.join(root, self.sh.SHARE, "mods", "tasks", "bin", "herdr-task")
+        helper = os.path.join(root, self.sh.SHARE, "mods", "tasks", "bin", "shepherdr-task")
         os.makedirs(os.path.dirname(helper))
         open(helper, "w").close()
         ran = []
@@ -899,7 +899,7 @@ class InstallerCarriesOver(unittest.TestCase):
             self.assertIn("which machine keeps the secrets names a machine none here knows", lines[0])
             self.assertIn("`shepherdr secrets move-to here --restore`", lines[0])
             self.assertIn("serves the web app still names a machine by its id from before 3.2", lines[1])
-            self.assertIn("`herdr-task carry-over`", lines[1])
+            self.assertIn("`shepherdr-task carry-over`", lines[1])
             answer = {"records": []}
             self.assertEqual(self.sh.records_naming_nobody(root, run=run), [])
         with open(os.path.join(ROOT, "bin", "shepherdr")) as f:
@@ -909,10 +909,10 @@ class InstallerCarriesOver(unittest.TestCase):
 
     def test_shep_310_doctor_says_a_link_another_core_answers_on_with_the_commands(self):
         root = scratch(self)
-        helper = os.path.join(root, self.sh.SHARE, "mods", "tasks", "bin", "herdr-task")
+        helper = os.path.join(root, self.sh.SHARE, "mods", "tasks", "bin", "shepherdr-task")
         os.makedirs(os.path.dirname(helper))
         open(helper, "w").close()
-        fix = ["HC_SESSION=shepherdr hc machine rm vm-demo", "HC_SESSION=shepherdr hc machine add vm-demo.example.test --name vm-demo --session shepherdr", "herdr-task carry-over"]
+        fix = ["HC_SESSION=shepherdr hc machine rm vm-demo", "HC_SESSION=shepherdr hc machine add vm-demo.example.test --name vm-demo --session shepherdr", "shepherdr-task carry-over"]
         answer = {"links": [{"name": "vm-demo", "id": "aaa", "answers": "bbb", "state": "would-relink", "fix": fix}], "records": []}
 
         def run(argv, **k):
@@ -921,13 +921,13 @@ class InstallerCarriesOver(unittest.TestCase):
         with mock.patch.object(self.sh.shutil, "which", lambda n: "/x/hc"):
             [line] = self.sh.records_naming_nobody(root, run=run)
         self.assertIn("the link to vm-demo is broken: a different herdr-core answers there now", line)
-        self.assertIn("`herdr-task carry-over` links it again", line)
+        self.assertIn("`shepherdr-task carry-over` links it again", line)
         self.assertIn("`HC_SESSION=shepherdr hc machine add vm-demo.example.test --name vm-demo --session shepherdr`", line)
 
     def test_shep_310_every_update_links_again_what_another_core_answers_on(self):
         ran, rec = [], {}
         answer = {"ok": False, "links": [{"name": "vm-demo", "state": "relinked", "to": "bbb"},
-                                         {"name": "vm-old", "state": "refused", "why": "not linked again: another host answers there", "fix": ["x", "y", "herdr-task carry-over"]}],
+                                         {"name": "vm-old", "state": "refused", "why": "not linked again: another host answers there", "fix": ["x", "y", "shepherdr-task carry-over"]}],
                   "records": [{"name": "shepherdr.secrets", "state": "repaired", "to": "bbb"}]}
 
         def run(argv, **k):
@@ -945,7 +945,7 @@ class InstallerCarriesOver(unittest.TestCase):
         [note] = r.notes
         self.assertIn("vm-old is broken", note)
         self.assertIn("another host answers there", note)
-        self.assertIn("`x` && `y` && `herdr-task carry-over`", note)
+        self.assertIn("`x` && `y` && `shepherdr-task carry-over`", note)
         with open(os.path.join(ROOT, "bin", "shepherdr")) as f:
             text = f.read()
         self.assertIn("carry_over_session(r, rec, home, links_only=True)", text)
@@ -968,7 +968,7 @@ class TaskSpaceByRepo(unittest.TestCase):
 
     def spaces(self, rows):
         from unittest import mock
-        from herdr_task import launch
+        from shepherdr_task import launch
         # 3.2: the spaces come from herdr-core's shared document in Shepherdr's own session (no window is asked)
         state = scratch(self)
         docs = os.path.join(state, "herdr-core", "shepherdr")
@@ -1004,7 +1004,7 @@ class TaskSpaceByRepo(unittest.TestCase):
 
     def test_no_document(self):
         from unittest import mock
-        from herdr_task import launch
+        from shepherdr_task import launch
         with mock.patch.dict(os.environ, {"XDG_STATE_HOME": scratch(self)}):
             self.assertIsNone(launch.space_for_folder("/x", "sp1"))
             with self.assertRaises(launch.Fail):  # and no window's current space stands in for a caller's
@@ -1018,7 +1018,7 @@ if __name__ == "__main__":
 
 class ReplyBack(unittest.TestCase):
     """An Assistant on a VM answers the Mac's, which it can't reach: its answer waits on the VM (the outbox), the Mac,
-    which asked, fetches it over its own link and gives it to its Assistant as a real <herdr-assistant> message."""
+    which asked, fetches it over its own link and gives it to its Assistant as a real <shepherdr-assistant> message."""
 
     def setUp(self):
         from unittest import mock
@@ -1092,8 +1092,8 @@ class ReplyBack(unittest.TestCase):
     def test_the_vms_cli_hands_over_only_the_askers_once(self):
         self.vm_answers()
         self.vm_answers("other/t2", "not for the Mac")
-        env = {"HOME": self.vm, "PATH": os.environ.get("PATH", ""), "HERDR_TASK_STORE": self.vm}
-        take = lambda: subprocess.run([sys.executable, os.path.join(BIN, "herdr-task"), "_outbox", "--for", "mac"], env=env, capture_output=True, text=True, timeout=60)
+        env = {"HOME": self.vm, "PATH": os.environ.get("PATH", ""), "SHEPHERDR_TASK_STORE": self.vm}
+        take = lambda: subprocess.run([sys.executable, os.path.join(BIN, "shepherdr-task"), "_outbox", "--for", "mac"], env=env, capture_output=True, text=True, timeout=60)
         r = take()
         self.assertEqual(r.returncode, 0, r.stderr)
         got = json.loads(r.stdout.strip().splitlines()[-1])
@@ -1112,13 +1112,13 @@ class ReplyBack(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0, out + "\n", "")
         report = {}
         with self.mock.patch.object(machines.subprocess, "run", run), self.mock.patch.object(machines, "guard", lambda a: None), \
-                self.mock.patch.object(machines, "hc_json", return_value={"state": "live", "labels": {"herdr.role": "coordinator"}}), \
+                self.mock.patch.object(machines, "hc_json", return_value={"state": "live", "labels": {"shepherdr.role": "coordinator"}}), \
                 self.mock.patch.object(machines, "send_or_hold", lambda a, t, how: given.append((a, t, how)) or "sent"):
             self.run_on(self.mac, lambda: machines.replies_pass(report))
             self.run_on(self.mac, lambda: machines.replies_pass(report))  # again at once: not asked again so soon
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][:5], ["hc", "exec", "--on", "vm-kil", "--"])
-        self.assertEqual(given, [("t13", '<herdr-assistant from="vm-kil/t3" machine="vm-kil" space="root" can-reply="yes">Disk is at 40%, all fine.</herdr-assistant>', "news")])
+        self.assertEqual(given, [("t13", '<shepherdr-assistant from="vm-kil/t3" machine="vm-kil" space="root" can-reply="yes">Disk is at 40%, all fine.</shepherdr-assistant>', "news")])
         self.assertEqual(report["replies"], [{"from": "vm-kil/t3", "to": "t13", "got": "sent"}])
 
     def test_nothing_asked_means_no_call(self):
@@ -1128,7 +1128,7 @@ class ReplyBack(unittest.TestCase):
 
 class SyncedMachineCore(unittest.TestCase):
     """#1507: a synced machine whose task agents were refused while sync said "current". Sync now also looks at what file
-    shas can't see there (the core's session, a socket pinned for every session, the herdr-task its shell really runs)."""
+    shas can't see there (the core's session, a socket pinned for every session, the shepherdr-task its shell really runs)."""
 
     def test_install_reports_a_pinned_socket_and_an_older_copy_on_the_path(self):
         home = scratch(self)
@@ -1137,7 +1137,7 @@ class SyncedMachineCore(unittest.TestCase):
             f.write('# mine\nsocket = "~/.local/state/herdr-core/default/default.sock"\n[other]\nsocket = "no"\n')
         for d, said in (("old", "3.2.0"), (".local/bin", "3.2.18")):
             os.makedirs(os.path.join(home, d), exist_ok=True)
-            p = os.path.join(home, d, "herdr-task")
+            p = os.path.join(home, d, "shepherdr-task")
             with open(p, "w") as f:
                 f.write(f"#!/bin/sh\necho {said}\n")
             os.chmod(p, 0o755)
@@ -1148,13 +1148,13 @@ class SyncedMachineCore(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         h = json.loads(r.stdout.splitlines()[-1])["health"]
         self.assertEqual(h["pin"], os.path.join(home, ".local/state/herdr-core/default/default.sock"))
-        self.assertEqual((h["session"], h["herdr_task"], h["other_copy"]), ("shepherdr", os.path.join(home, "old", "herdr-task"), True))
-        self.assertRegex(h["herdr_task_date"], r"^\d{4}-\d\d-\d\d$")
-        os.remove(os.path.join(home, "old", "herdr-task"))
+        self.assertEqual((h["session"], h["shepherdr_task"], h["other_copy"]), ("shepherdr", os.path.join(home, "old", "shepherdr-task"), True))
+        self.assertRegex(h["shepherdr_task_date"], r"^\d{4}-\d\d-\d\d$")
+        os.remove(os.path.join(home, "old", "shepherdr-task"))
         r = subprocess.run([sys.executable, "-c", machines.INSTALL], input=json.dumps(install_payload(".x", op="check")), env=env,
                            capture_output=True, text=True, timeout=60)
         h = json.loads(r.stdout.splitlines()[-1])["health"]
-        self.assertEqual((h["herdr_task"], h["other_copy"]), (os.path.join(home, ".local/bin", "herdr-task"), False))
+        self.assertEqual((h["shepherdr_task"], h["other_copy"]), (os.path.join(home, ".local/bin", "shepherdr-task"), False))
 
     def test_a_plain_machine_has_nothing_to_fix(self):
         home = scratch(self)
@@ -1177,9 +1177,9 @@ class SyncedMachineCore(unittest.TestCase):
         self.assertIn("hc machine add me@vm --name vm-demo --session shepherdr", got[0])
         got = machines.problems("vm-demo", link, {"session": "default"})
         self.assertIn("runs as herdr-core session 'default'", got[0])
-        got = machines.problems("vm-demo", link, {"session": "shepherdr", "other_copy": True, "herdr_task": "/o/herdr-task",
-                                                  "herdr_task_date": "2026-10-01"})
-        self.assertIn("runs is /o/herdr-task from 2026-10-01, an older or other copy than the synced ~/.local/bin/herdr-task", got[0])
+        got = machines.problems("vm-demo", link, {"session": "shepherdr", "other_copy": True, "shepherdr_task": "/o/shepherdr-task",
+                                                  "shepherdr_task_date": "2026-10-01"})
+        self.assertIn("runs is /o/shepherdr-task from 2026-10-01, an older or other copy than the synced ~/.local/bin/shepherdr-task", got[0])
 
     def test_sync_says_needs_fix_not_current(self):
         from unittest import mock

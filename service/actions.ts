@@ -1,4 +1,4 @@
-// What a web page may do, each through the shared core, hc and herdr-task: send the
+// What a web page may do, each through the shared core, hc and shepherdr-task: send the
 // person's words to an agent, stop it, mark an Assistant read, accept a Ready task, read a task's evidence.
 // Anything else is refused. Inputs are checked here; commands run with argument lists, never a shell line.
 import type { Hub } from "./hub.ts";
@@ -197,9 +197,9 @@ async function run(cmd: string[]) {
 export const hc = (args: string[]) => run([process.env.SHEPHERDR_HC || "hc", ...args]);
 
 /** Settings › Machines › Find machines (#967): what it would try (go false: contacts nothing), or one run now, as
- *  herdr-task machines find gives it on this machine; its refusals (add-on off, ran recently) come back as error */
+ *  shepherdr-task machines find gives it on this machine; its refusals (add-on off, ran recently) come back as error */
 export async function findMachines(go: boolean) {
-  const r = await run(["herdr-task", "machines", "find", "--json", ...(go ? ["--go"] : [])]);
+  const r = await run(["shepherdr-task", "machines", "find", "--json", ...(go ? ["--go"] : [])]);
   try { return JSON.parse(r.stdout.trim().split("\n").pop() || ""); }
   catch { return { hosts: [], last: null, wait_ms: 0, error: r.stderr.trim().split("\n").pop() || "Find machines failed." }; }
 }
@@ -214,7 +214,7 @@ async function addedMachines() {
 }
 // still running there after a slow or dropped link: its real result, followed (core/pending.js, SHEP-227)
 const task = async (args: string[], folder: string, machine: string | null) =>
-  settle((a: string[]) => run(["herdr-task", ...a]), await run(["herdr-task", ...(machine ? ["--on", machine] : []), ...args, "--folder", folder, "--json"]));
+  settle((a: string[]) => run(["shepherdr-task", ...a]), await run(["shepherdr-task", ...(machine ? ["--on", machine] : []), ...args, "--folder", folder, "--json"]));
 
 function str(v: unknown, max = 100_000) {
   if (typeof v !== "string" || v.length > max) throw new Error("bad input");
@@ -250,7 +250,7 @@ async function startFresh(hub: Hub, b: any, compat: Compat): Promise<any> {
     startWhenBack();
     return { ok: true, waiting: true };
   }
-  const labels = ["--label", "herdr.role=coordinator", "--label", `herdr.coordinator.space=${bare}`, "--label", `herdr.space=${bare}`];
+  const labels = ["--label", "shepherdr.role=coordinator", "--label", `shepherdr.coordinator.space=${bare}`, "--label", `shepherdr.space=${bare}`];
   const tpl = await execTemplate(hub, "assistant", sp.machine ?? null, compat.assistantPick?.(sp.id) ?? null);
   // when it began to go in, by this clock: the page knows its message again in the chat by it, as any send's
   const at = Date.now();
@@ -290,11 +290,11 @@ const reviving = new Map<string, Promise<{ addr: string; mine?: symbol; result?:
 /** how long a restarted Assistant may take to come up before its message is given up on (the page's Retry) */
 export const REVIVE_WAIT = { ms: 120_000, every: 500 };
 
-/** #1545: an alert's Restart all: each Assistant a restart of its machine left stopped (herdr-task revive.py
+/** #1545: an alert's Restart all: each Assistant a restart of its machine left stopped (shepherdr-task revive.py
  *  cut_alert_pass lists them on the alert), started again on its own conversation as the Stopped card's Restart. One
  *  started meanwhile (a message to it, its own Restart) is skipped; the alert goes at that machine's next tick. */
 export async function restartAll(hub: Hub, id: string, compat: Compat) {
-  const alertOf = (t: any) => { try { return JSON.parse(t?.labels?.["herdr.alert"] ?? "null"); } catch { return null; } };
+  const alertOf = (t: any) => { try { return JSON.parse(t?.labels?.["shepherdr.alert"] ?? "null"); } catch { return null; } };
   const k: any = [...hub.terminals.values()].find((t: any) => alertOf(t)?.id === id);
   const list = alertOf(k)?.restart;
   if (!k || !Array.isArray(list)) throw new Error("That alert isn't here any more.");
@@ -604,7 +604,7 @@ export async function act(hub: Hub, b: any, compat: Compat): Promise<unknown> {
     await compat.shared.set("spaces", own.filter((x: any) => x !== mine));
     const bar = compat.shared.value("spaces-chat") ?? {}, next = withoutSpace(bar, b.place);
     if (next !== bar) await compat.shared.set("spaces-chat", next);
-    for (const t of hub.terminals.values()) if (t.state === "live" && t.labels?.["herdr.coordinator.space"] === mine.id && (t.address.includes("/") ? t.address.split("/")[0] : null) === (mine.machine ?? null)) await hc(["kill", t.address]);
+    for (const t of hub.terminals.values()) if (t.state === "live" && t.labels?.["shepherdr.coordinator.space"] === mine.id && (t.address.includes("/") ? t.address.split("/")[0] : null) === (mine.machine ?? null)) await hc(["kill", t.address]);
     return { ok: true };
   }
   if (b?.type === "earlier" && typeof b.chat === "string") {
@@ -639,7 +639,7 @@ export async function act(hub: Hub, b: any, compat: Compat): Promise<unknown> {
     }
   }
   if (b?.type === "send" && typeof b.chat === "string" && b.chat.endsWith("/worker")) {
-    // a reply typed into a task whose agent is gone (Done, or stopped): herdr-task starts its agent again in the same
+    // a reply typed into a task whose agent is gone (Done, or stopped): shepherdr-task starts its agent again in the same
     // thread with the reply, and the task goes back to Working
     const t = compat.taskOf(b.chat.split("/")[0]), a = compat.addrOf(b.chat);
     // (SHEP-324: a plain shell left where its agent was counts as gone: never typed into)
@@ -660,7 +660,7 @@ export async function act(hub: Hub, b: any, compat: Compat): Promise<unknown> {
     b = { ...b, addr: a, ...quoteOf(b, compat, r) };
   }
   else if (b?.type === "stop" && typeof b.chat === "string" && compat.taskOf(b.chat.split("/")[0])) {
-    // Stop on a task pauses its agent, like pressing Esc: it drops what it was doing and waits. herdr-task records
+    // Stop on a task pauses its agent, like pressing Esc: it drops what it was doing and waits. shepherdr-task records
     // that the person stopped it ("Stopped by you"); the next message carries on from there.
     const t = compat.taskOf(b.chat.split("/")[0])!;
     const r = await task(["stop", t.ref], t.folder, t.machine);
@@ -694,9 +694,9 @@ export async function act(hub: Hub, b: any, compat: Compat): Promise<unknown> {
   // a call started or ended on the page: its audio goes over /api/voice; nothing to keep here
   if (b?.type === "call") return { ok: true };
   if (b?.type === "artifact-delete" && typeof b.artifact === "string") {
-    // an artifact deleted from its ⋯, as herdr-artifact rm (it and its versions)
+    // an artifact deleted from its ⋯, as shepherdr-artifact rm (it and its versions)
     if (!/^\w[\w.-]{0,119}$/.test(b.artifact)) throw new Error("Not an artifact.");
-    const r = await run(["herdr-artifact", "rm", "--json", "--", b.artifact]);
+    const r = await run(["shepherdr-artifact", "rm", "--json", "--", b.artifact]);
     if (r.code !== 0) return { ok: false, error: (r.stderr || r.stdout).trim().split("\n").pop() || "It wasn't deleted." };
     return { ok: true };
   }
@@ -719,14 +719,14 @@ export async function act(hub: Hub, b: any, compat: Compat): Promise<unknown> {
     }
     case "read": {
       const a = addr(b.addr), t: any = hub.terminals.get(a);
-      if (!t || t.labels?.["herdr.role"] !== "coordinator" || !(t.turn > 0)) return { ok: true };
+      if (!t || t.labels?.["shepherdr.role"] !== "coordinator" || !(t.turn > 0)) return { ok: true };
       const r = await hc(["label", a, `${READ}=${t.turn}`]);
       return { ok: r.code === 0 };
     }
     case "evidence": {
       const { ref, folder, machine } = taskOf(b);
       const r = await task(["show", ref, "--evidence"], folder, machine);
-      if (r.code !== 0) throw new Error(r.stderr.trim() || "herdr-task show failed");
+      if (r.code !== 0) throw new Error(r.stderr.trim() || "shepherdr-task show failed");
       return JSON.parse(r.stdout);
     }
     case "accept": {
@@ -734,11 +734,11 @@ export async function act(hub: Hub, b: any, compat: Compat): Promise<unknown> {
       const r = await task(["accept", ref], folder, machine);
       let out: any = null;
       try { out = JSON.parse(r.stdout); } catch {}
-      if (r.code !== 0 || out?.error) throw new Error(out?.error || r.stderr.trim() || "herdr-task accept failed");
+      if (r.code !== 0 || out?.error) throw new Error(out?.error || r.stderr.trim() || "shepherdr-task accept failed");
       return out ?? { ok: true };
     }
     case "task-resume": {
-      // an ended task's Resume: herdr-task starts its agent again on its session
+      // an ended task's Resume: shepherdr-task starts its agent again on its session
       const { ref, folder, machine } = taskOf(b);
       const r = await task(["resume", ref], folder, machine);
       let out: any = null;
@@ -746,7 +746,7 @@ export async function act(hub: Hub, b: any, compat: Compat): Promise<unknown> {
       if (r.code !== 0 || out?.error || !out?.terminal) throw new Error(out?.error || r.stderr.trim().split("\n").pop() || "Its agent didn't start.");
       return { ok: true, terminal: out.terminal };
     }
-    // a task's Start later (SHEP-38): herdr-task schedules it, takes that back, or starts it now; its words refused come back
+    // a task's Start later (SHEP-38): shepherdr-task schedules it, takes that back, or starts it now; its words refused come back
     case "schedule": {
       const { ref, folder, machine } = taskOf(b);
       const args = b.now ? ["start", ref, "--now"] : b.off ? ["edit", ref, "--at", ""]
@@ -754,10 +754,10 @@ export async function act(hub: Hub, b: any, compat: Compat): Promise<unknown> {
       const r = await task(args, folder, machine);
       let out: any = null;
       try { out = JSON.parse(r.stdout); } catch {}
-      if (r.code !== 0 || out?.error) return { ok: false, error: out?.error || r.stderr.trim().split("\n").pop() || "herdr-task refused it." };
+      if (r.code !== 0 || out?.error) return { ok: false, error: out?.error || r.stderr.trim().split("\n").pop() || "shepherdr-task refused it." };
       return { ok: true, why: out?.why ?? null };
     }
-    // the person's own calls on a task, as herdr-task makes them: done, removed, or back from the archive
+    // the person's own calls on a task, as shepherdr-task makes them: done, removed, or back from the archive
     // Start task, from the dialog of one not started yet: on the agent picked there
     case "task-start": {
       const { ref, folder, machine } = taskOf(b);
@@ -799,7 +799,7 @@ export async function act(hub: Hub, b: any, compat: Compat): Promise<unknown> {
       const r = await task([b.type === "close" ? "done" : b.type === "delete" ? "rm" : b.type === "reopen" ? "reopen" : b.on === false ? "unarchive" : "archive", ref], folder, machine);
       let out: any = null;
       try { out = JSON.parse(r.stdout); } catch {}
-      if (r.code !== 0 || out?.error) return { ok: false, error: out?.error || r.stderr.trim().split("\n").pop() || "herdr-task refused it." };
+      if (r.code !== 0 || out?.error) return { ok: false, error: out?.error || r.stderr.trim().split("\n").pop() || "shepherdr-task refused it." };
       return { ok: true };
     }
   }

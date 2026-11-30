@@ -1,6 +1,6 @@
-// herdr-mcp --wrap: an agent's start command with each of its stdio MCP servers put behind herdr-mcp, so MCP Apps views
+// shepherdr-mcp --wrap: an agent's start command with each of its stdio MCP servers put behind shepherdr-mcp, so MCP Apps views
 // show for servers a folder brings too (a project .mcp.json or .codex/config.toml that `flowbound init` and the like
-// write, under the same name as the person's own wrapped one, which then wins). Shepherdr's starts (herdr-task's
+// write, under the same name as the person's own wrapped one, which then wins). Shepherdr's starts (shepherdr-task's
 // tasks, the service's Assistants and restarts) run it on the agent's machine, in its folder, just before the agent
 // starts. Only the agents' own documented launch options; no file in the person's folders is changed:
 //   - Claude Code: `--mcp-config <file>` with the folder's .mcp.json servers wrapped (a server given there wins over the
@@ -12,7 +12,7 @@
 //     can't be given again under that name with --mcp-config, so the plugin itself is: `--plugin-dir <copy>`, a
 //     session-only copy that Claude Code's docs say replaces the installed plugin of the same manifest name
 //     (plugins/loading.md, "Name conflicts"): every file of it linked to the plugin's own, only its manifest written
-//     with its stdio servers behind herdr-mcp. The plugins and servers come from Claude Code itself (`claude plugin list
+//     with its stdio servers behind shepherdr-mcp. The plugins and servers come from Claude Code itself (`claude plugin list
 //     --json`, in the folder). Only the person's own installs (user or local scope) it has on here, never one with saved
 //     options (userConfig) or its own data folder (${CLAUDE_PLUGIN_DATA}): the copy's id differs, so those wouldn't
 //     carry over, and such a plugin stays as it is. Checked with Claude Code 2.1.332.
@@ -20,14 +20,14 @@
 //     servers) for each server, then `-c mcp_servers.<name>.command=… -c mcp_servers.<name>.args=…`: only command and
 //     args change, its env, cwd and the rest stay from the config. A plugin's server (see wrapCodex) gets its env and
 //     cwd given the same way.
-// A folder's HTTP server for Claude Code goes behind `herdr-mcp <name> --url <address>` only when it needs no sign-in
+// A folder's HTTP server for Claude Code goes behind `shepherdr-mcp <name> --url <address>` only when it needs no sign-in
 // (openHttp): one that does stays the agent's. Codex can't: a -c can't take a server's url away (Codex 0.172 refuses a
 // stdio server with a url), so its HTTP servers stay as they are.
-// Never twice (a server already behind herdr-mcp stays), never an SSE server, the same name (the same tools),
-// the same command, args and env behind herdr-mcp. A wrap from an earlier start (a restart keeps the old flags) is
-// taken out first. Off (Settings › Plugins › MCP Apps, or `herdr-mcp --switch off` the service sends to other
+// Never twice (a server already behind shepherdr-mcp stays), never an SSE server, the same name (the same tools),
+// the same command, args and env behind shepherdr-mcp. A wrap from an earlier start (a restart keeps the old flags) is
+// taken out first. Off (Settings › Plugins › MCP Apps, or `shepherdr-mcp --switch off` the service sends to other
 // machines): the command as it was, without an earlier wrap. Anything that fails: the command as it was.
-// Node's own modules only: this ships in web/dist/herdr-mcp.mjs (gateway.ts).
+// Node's own modules only: this ships in web/dist/shepherdr-mcp.mjs (gateway.ts).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync, chmodSync } from "node:fs";
@@ -37,13 +37,13 @@ import { urlRefused } from "./http.ts";
 export type WrapOpts = {
   cwd: string;
   home: string;
-  /** what the wrapped server runs: this herdr-mcp */
+  /** what the wrapped server runs: this shepherdr-mcp */
   self: string;
   /** where the --mcp-config files go (0700, each 0600: a server's env may hold a key) */
   dir: string;
   /** runs a command in a folder (codex mcp list, claude plugin list): its exit code and output */
   run?: (argv: string[], cwd: string) => { code: number; stdout: string };
-  /** whether an HTTP server answers with no sign-in (herdr-mcp --probe): only then does it go behind herdr-mcp */
+  /** whether an HTTP server answers with no sign-in (shepherdr-mcp --probe): only then does it go behind shepherdr-mcp */
   probe?: (url: string) => boolean;
   /** where the company's own agent policy lives (Claude Code's managed-mcp.json and managed-settings.json, Codex's
    *  requirements.toml): tests point it elsewhere */
@@ -58,7 +58,7 @@ export const MANAGED = {
 
 /** Whether a company policy decides the agent's MCP servers. Then nothing is wrapped: a managed-mcp.json is the only
  *  servers Claude Code runs (no --mcp-config of ours), and an allow or deny list (Claude Code's allowedMcpServers /
- *  deniedMcpServers, Codex's requirements.toml mcp_servers) may match a server by its command, which herdr-mcp would
+ *  deniedMcpServers, Codex's requirements.toml mcp_servers) may match a server by its command, which shepherdr-mcp would
  *  change, so the server would be blocked. */
 export function companyRules(agent: "claude" | "codex", o: WrapOpts): boolean {
   const m = o.managed ?? MANAGED;
@@ -70,12 +70,12 @@ export function companyRules(agent: "claude" | "codex", o: WrapOpts): boolean {
   try { return /^\s*\[\s*mcp_servers\b/m.test(readFileSync(join(m.codex, "requirements.toml"), "utf8")); } catch { return false; }
 }
 
-const NAME = /^\w[\w.-]{0,63}$/;   // herdr-mcp's own rule for a server's name (gateway.ts main)
-const isHerdrMcp = (w: unknown) => typeof w === "string" && /^herdr-mcp(\.mjs)?$/.test(basename(w));
+const NAME = /^\w[\w.-]{0,63}$/;   // shepherdr-mcp's own rule for a server's name (gateway.ts main)
+const isShepherdrMcp = (w: unknown) => typeof w === "string" && /^shepherdr-mcp(\.mjs)?$/.test(basename(w));
 
-/** Whether a server's command already runs herdr-mcp (directly, or after env, a shell or npx) */
+/** Whether a server's command already runs shepherdr-mcp (directly, or after env, a shell or npx) */
 export function alreadyWrapped(command: unknown, args: unknown): boolean {
-  return isHerdrMcp(command) || (Array.isArray(args) && args.some((a) => isHerdrMcp(a) || (typeof a === "string" && /(^|[\s/])herdr-mcp(\s|$)/.test(a))));
+  return isShepherdrMcp(command) || (Array.isArray(args) && args.some((a) => isShepherdrMcp(a) || (typeof a === "string" && /(^|[\s/])shepherdr-mcp(\s|$)/.test(a))));
 }
 
 /** Where the agent's own word (claude, codex) is: the first word that is no flag and names one (core/agents.js agentAt) */
@@ -83,7 +83,7 @@ export function agentAt(argv: string[]): number {
   return argv.findIndex((a, i) => (i === 0 || !String(a).startsWith("-")) && /^(claude|codex)$/.test(basename(String(a))));
 }
 
-/** Words for sh, each single-quoted when it needs it: `eval "set -- $(herdr-mcp --wrap -- "$@")"` takes them back */
+/** Words for sh, each single-quoted when it needs it: `eval "set -- $(shepherdr-mcp --wrap -- "$@")"` takes them back */
 export function shellJoin(words: string[]): string {
   return words.map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`)).join(" ");
 }
@@ -105,12 +105,12 @@ export function unwrap(argv: string[], dir: string): string[] {
     }
     return [...head, ...out];
   }
-  // codex: -c mcp_servers.<name>.command="…herdr-mcp…" and that name's -c mcp_servers.<name>.args=[…]
+  // codex: -c mcp_servers.<name>.command="…shepherdr-mcp…" and that name's -c mcp_servers.<name>.args=[…]
   const key = (v: string) => v.match(/^mcp_servers\.("[^"]*"|[\w-]+)\.(command|args|env|env_vars|cwd|startup_timeout_sec|tool_timeout_sec)=/);
   const names = new Set<string>();
   for (let i = 0; i < rest.length - 1; i++) {
     const m = (rest[i] === "-c" || rest[i] === "--config") ? key(rest[i + 1]) : null;
-    if (m && m[2] === "command" && /herdr-mcp/.test(rest[i + 1])) names.add(m[1]);
+    if (m && m[2] === "command" && /shepherdr-mcp/.test(rest[i + 1])) names.add(m[1]);
   }
   if (!names.size) return argv;
   const out: string[] = [];
@@ -188,11 +188,11 @@ function runner(o: WrapOpts) {
   });
 }
 
-/** A plugin server's name for herdr-mcp: the one Claude Code puts in its tools' names (mcp__plugin_<plugin>_<server>__…),
+/** A plugin server's name for shepherdr-mcp: the one Claude Code puts in its tools' names (mcp__plugin_<plugin>_<server>__…),
  *  so the chat finds its calls */
 export const pluginServerName = (plugin: string, server: string) => `plugin_${plugin}_${server}`.replace(/[^A-Za-z0-9_-]/g, "_");
 
-/** The plugins' --plugin-dir copies with their stdio servers behind herdr-mcp (see the top of this file) */
+/** The plugins' --plugin-dir copies with their stdio servers behind shepherdr-mcp (see the top of this file) */
 function pluginDirs(argv: string[], at: number, o: WrapOpts): string[] {
   if (["--bare", "--safe-mode"].some((f) => argv.includes(f))) return [];
   const r = runner(o)([argv[at], "plugin", "list", "--json"], o.cwd);
@@ -240,14 +240,14 @@ function pluginCopy(p: any, off: Set<string>, given: Set<string>, o: WrapOpts): 
   for (const [k, s] of Object.entries<any>(listed)) {
     if (!s || typeof s !== "object") continue;
     servers[k] = s;
-    const herdrName = pluginServerName(name, k);
-    if (s.type === "http" && NAME.test(herdrName) && openHttp(s, o)) { servers[k] = { type: "stdio", command: o.self, args: [herdrName, "--url", s.url] }; wrapped++; continue; }
-    if (!NAME.test(herdrName) || (s.type ?? "stdio") !== "stdio" || typeof s.command !== "string" || !s.command || alreadyWrapped(s.command, s.args)) continue;
-    servers[k] = { ...s, command: o.self, args: [herdrName, "--", s.command, ...strings(s.args)] };
+    const ownName = pluginServerName(name, k);
+    if (s.type === "http" && NAME.test(ownName) && openHttp(s, o)) { servers[k] = { type: "stdio", command: o.self, args: [ownName, "--url", s.url] }; wrapped++; continue; }
+    if (!NAME.test(ownName) || (s.type ?? "stdio") !== "stdio" || typeof s.command !== "string" || !s.command || alreadyWrapped(s.command, s.args)) continue;
+    servers[k] = { ...s, command: o.self, args: [ownName, "--", s.command, ...strings(s.args)] };
     wrapped++;
   }
   if (!wrapped) return null;
-  // the copy: the plugin's own files linked, its manifest with the servers behind herdr-mcp (a manifest server
+  // the copy: the plugin's own files linked, its manifest with the servers behind shepherdr-mcp (a manifest server
   // replaces a .mcp.json one of the same name), named by what's in it, so a start reuses the last one
   const text = JSON.stringify({ ...manifest, mcpServers: servers }, null, 2) + "\n";
   const entries = readdirSync(root).filter((e) => e !== ".claude-plugin").sort();
@@ -270,7 +270,7 @@ function pluginCopy(p: any, off: Set<string>, given: Set<string>, o: WrapOpts): 
 
 /** A folder's HTTP server that needs no sign-in: nothing of a sign-in in its entry (no headers, headersHelper or
  *  oauth, no ${VAR} or query in its address) and it answers an initialize with none (probe). Any other stays the
- *  agent's: it signs in itself, and herdr-mcp never sees a token. */
+ *  agent's: it signs in itself, and shepherdr-mcp never sees a token. */
 function openHttp(s: any, o: WrapOpts): boolean {
   if (typeof s.url !== "string" || /\$\{/.test(s.url) || urlRefused(s.url)) return false;
   if (s.headers !== undefined || s.headersHelper !== undefined || s.oauth !== undefined) return false;
@@ -345,7 +345,7 @@ function wrapCodex(argv: string[], at: number, o: WrapOpts): string[] {
   return add.length ? [...argv.slice(0, at + 1), ...add, ...argv.slice(at + 1)] : argv;
 }
 
-/** The agent's start command with its stdio MCP servers behind herdr-mcp (on: true), or without an earlier wrap (off) */
+/** The agent's start command with its stdio MCP servers behind shepherdr-mcp (on: true), or without an earlier wrap (off) */
 export function wrapArgv(argv: string[], o: WrapOpts, on = true): string[] {
   const clean = unwrap(argv, o.dir);
   if (!on) return clean;

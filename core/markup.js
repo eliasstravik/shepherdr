@@ -1,6 +1,6 @@
 // Mark up's words and its pin in words: tap a page an agent made to drop a pin, write what should change, and Send
-// gives it to the agent that keeps it (herdr-artifact note --spot "x,y"). The pin is fractions of the page's width and
-// height (0 to 1), so it means the same at any size; herdr-artifact says it to the agent in the same words (spot_of).
+// gives it to the agent that keeps it (shepherdr-artifact note --spot "x,y"). The pin is fractions of the page's width and
+// height (0 to 1), so it means the same at any size; shepherdr-artifact says it to the agent in the same words (spot_of).
 
 export const MARKUP = {
   placeholder: "What should change?",
@@ -18,7 +18,7 @@ export const markupSent = (keeper) => `Sent to ${keeper}. A new version shows he
 const REGION_Y = ["top", "middle", "bottom"], REGION_X = ["left", "center", "right"];
 const clamp = (v) => Math.min(1, Math.max(0, Number(v) || 0));
 
-/** The pin as herdr-artifact takes it: "0.420,0.310". */
+/** The pin as shepherdr-artifact takes it: "0.420,0.310". */
 export const spotArg = (s) => `${clamp(s?.x).toFixed(3)},${clamp(s?.y).toFixed(3)}`;
 
 /** The pin in words: "42% from the left, 31% from the top of the page (near the top center)". */

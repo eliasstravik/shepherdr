@@ -18,7 +18,7 @@
 export const HOST_DOC = "shepherdr.host";
 export const NODE_DOC = "shepherdr.node";
 // the web app's link, { link, id } (id: the host's), written by the host here and on every machine it links: an agent on
-// a machine with no service of its own (a VM) can still give the person a link (herdr-artifact link, SHEP-99)
+// a machine with no service of its own (a VM) can still give the person a link (shepherdr-artifact link, SHEP-99)
 export const WEB_DOC = "shepherdr.web";
 // a node record older than this: that machine's service is gone (they write theirs every minute)
 export const NODE_STALE = 3 * 60_000;
@@ -52,7 +52,7 @@ export function renamer(from, to, keep = false) {
 
 /** A space, tab or terminal id ("sp1" here, "vm/sp1" there) in other words; undefined: not nameable there. */
 // SHEP-335: a repo's key in the settings file's "repos": its folder on this machine, "<machine>:<folder>" on another
-// (herdr-task reads its own machine's by the bare folder; the push sends each machine its own, bare).
+// (shepherdr-task reads its own machine's by the bare folder; the push sends each machine its own, bare).
 export const repoKey = (machine, folder) => (machine ? `${machine}:${folder}` : folder);
 export function repoOf(key) {
   const s = String(key);
@@ -168,7 +168,7 @@ export function keepForeign(key, next, old, back) {
 
 // ---- the settings file ----------------------------------------------------------------------------------------
 // { version, everywhere, machines: { "local" | name: {...} }, spaces: { id | "m/id": { name, machine, folder, ... } } }:
-// a machine's own file has no "pushed_from" (herdr-task's push to other machines leaves an own file alone).
+// a machine's own file has no "pushed_from" (shepherdr-task's push to other machines leaves an own file alone).
 
 /** The settings file in another machine's words: an own file there (never a pushed copy). */
 export function relocateSettings(file, rename) {

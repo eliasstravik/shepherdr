@@ -8,9 +8,9 @@ import { configOf, setConfig } from "./next.ts";
 // or another machine's copy) shows no Instructions, breaks nothing, and the key can't be set any more.
 test("an old settings file's instructions are ignored, and the setting can't be changed", () => {
   const dir = mkdtempSync(join(tmpdir(), "shep-319-"));
-  const was = process.env.HERDR_TASK_SETTINGS;
+  const was = process.env.SHEPHERDR_TASK_SETTINGS;
   const path = join(dir, "settings.json");
-  process.env.HERDR_TASK_SETTINGS = path;
+  process.env.SHEPHERDR_TASK_SETTINGS = path;
   try {
     const old = { everywhere: { instructions: "Write British English.", tasks: { merge: "checks" } },
       spaces: { sp1: { folder: "/x", name: "shop", instructions: "This shop sells tea." } } };
@@ -26,7 +26,7 @@ test("an old settings file's instructions are ignored, and the setting can't be 
     const now = JSON.parse(readFileSync(path, "utf8"));
     expect(now.everywhere).toEqual({ instructions: "Write British English.", tasks: { merge: "checks", proof: false } });
   } finally {
-    process.env.HERDR_TASK_SETTINGS = was;
+    process.env.SHEPHERDR_TASK_SETTINGS = was;
     rmSync(dir, { recursive: true, force: true });
   }
 });

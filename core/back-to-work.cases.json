@@ -1,5 +1,5 @@
 {
-  "about": "When a Ready task is back at work (Working again, no Accept): core/tasks.js busyAgain() and herdr-task's busy_again() both pass these (core/tasks.test.js, test/test_herdr_task.py). now is fixed; each agent is { address, status, turn, role }.",
+  "about": "When a Ready task is back at work (Working again, no Accept): core/tasks.js busyAgain() and shepherdr-task's busy_again() both pass these (core/tasks.test.js, test/test_shepherdr_task.py). now is fixed; each agent is { address, status, turn, role }.",
   "now": 1800000000000,
   "cases": [
     { "name": "still finishing the turn it said ready in",

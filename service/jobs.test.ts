@@ -13,10 +13,10 @@ test("the service runs the background work unless it is told not to", () => {
 
 test("other machines running an Assistant or a revivable agent get ticked (it comes back after a crash)", () => {
   expect(agentMachines([
-    { address: "t1", state: "live", labels: { "herdr.role": "coordinator" } },
-    { address: "vm/t2", state: "live", labels: { "herdr.role": "coordinator" } },
-    { address: "box/t3", state: "live", labels: { "herdr.resume": "{}" } },
-    { address: "old/t4", state: "finished", labels: { "herdr.role": "coordinator" } },
+    { address: "t1", state: "live", labels: { "shepherdr.role": "coordinator" } },
+    { address: "vm/t2", state: "live", labels: { "shepherdr.role": "coordinator" } },
+    { address: "box/t3", state: "live", labels: { "shepherdr.resume": "{}" } },
+    { address: "old/t4", state: "finished", labels: { "shepherdr.role": "coordinator" } },
     { address: "plain/t5", state: "live", labels: {} },
   ]).sort()).toEqual(["box", "vm"]);
 });

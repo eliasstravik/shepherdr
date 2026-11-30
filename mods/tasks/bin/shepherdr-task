@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""shepherdr-task: Herdr's tasks, the one way to change them.
+
+A task is a name and a prompt that belongs to one folder: the repo root when the folder is in
+git (a linked worktree counts as its main repo), else the folder itself. Each folder's tasks are
+one JSON file on the machine where the folder lives, ~/.local/share/shepherdr/tasks/<slug>.json, never inside a
+repo. Every write takes the file's lock and replaces it atomically, so the Tasks panel, agents and
+coordinators never clash.
+
+States: todo -> (queued ->) running -> ready (its agent said it's finished, with a summary: "looks
+done, your call"; a worktree task's work waits to merge, in a GitHub repo as a pull request) -> done,
+which only the person decides (Mark as done on its card: `shepherdr-task accept`, merging first when
+there is something to merge). A started task waits as "queued" only while the tasks it comes
+after aren't done (or its machine is too busy); `tick` starts it later. Any number run at once.
+Stopped: a running task the person stopped (`stop`: stopped_by "you"), or whose agent crashed, was
+cut off or hit its plan's limit (stopped_by "error" | "limit", stopped_why: one line). Nothing
+restarts an agent by itself: `resume` does, or the person's next message carries on. Every agent
+started for a task carries the hc label shepherdr.task=<key> (key: <slug>#<id>), which is how it is
+found. A worktree task becomes done by itself once its branch or pull request is merged.
+
+Everything runs in Shepherdr's own herdr-core session (HC_SESSION=shepherdr; shepherdr_task/base.py),
+never in the default one the Herdr app shows.
+"""
+
+import os
+import sys
+
+# Its package beside it (or inside it, as a zipapp); no __pycache__ in the mod's folder.
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+
+def _hold_package(archive):
+    """As a zipapp (shepherdr_task inside this one file): its package read into memory once, from one open of the file,
+    and imported from there. Python's own zipimport opens the file by name again for every import, so an update
+    that swapped in a new copy meanwhile made a running shepherdr-task's next import fail ("bad local file header",
+    SHEP-259). Returns whether it holds it."""
+    import importlib.abc
+    import importlib.util
+    import io
+    import time
+    import zipfile
+    src = None
+    for _ in range(20):
+        try:
+            with open(archive, "rb") as f:
+                z = zipfile.ZipFile(io.BytesIO(f.read()))
+                src = {n: z.read(n) for n in z.namelist() if n.startswith("shepherdr_task/") and n.endswith(".py")}
+            break
+        except Exception:
+            # an older writer still filling the file in place: read it again once it's whole
+            time.sleep(0.05)
+    if not src:
+        return False
+
+    class Held(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+        def _rel(self, name):
+            key = name.replace(".", "/")
+            for rel, pkg in ((key + "/__init__.py", True), (key + ".py", False)):
+                if rel in src:
+                    return rel, pkg
+            return None, False
+
+        def find_spec(self, name, path=None, target=None):
+            if name != "shepherdr_task" and not name.startswith("shepherdr_task."):
+                return None
+            rel, pkg = self._rel(name)
+            if rel is None:
+                return None
+            spec = importlib.util.spec_from_loader(name, self, origin=os.path.join(archive, rel), is_package=pkg)
+            spec.has_location = True
+            if pkg:
+                spec.submodule_search_locations = [os.path.join(archive, name.replace(".", "/"))]
+            return spec
+
+        def create_module(self, spec):
+            return None
+
+        def exec_module(self, module):
+            rel, _ = self._rel(module.__name__)
+            exec(compile(src[rel], module.__spec__.origin, "exec", dont_inherit=True), module.__dict__)
+
+        def get_source(self, name):
+            rel, _ = self._rel(name)
+            return src[rel].decode("utf-8") if rel else None
+
+    sys.meta_path.insert(0, Held())
+    return True
+
+
+if os.path.isfile(os.path.dirname(os.path.realpath(__file__))):
+    _hold_package(os.path.dirname(os.path.realpath(__file__)))
+
+# Shepherdr's data in its own folders: moved there once, before anything reads a path (shepherdr_task/layout.py).
+from shepherdr_task import layout  # noqa: E402
+
+if layout.ensure() == "newer":
+    sys.exit("shepherdr-task: this machine's Shepherdr data is on a newer layout than this shepherdr-task knows: update Shepherdr.")
+
+# 3.2.27: the old herdr- names of ours moved over, the first time this copy runs here (shepherdr_task/rename.py).
+from shepherdr_task import rename  # noqa: E402
+
+rename.ensure(first_only=True)
+
+from shepherdr_task.cli import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main())

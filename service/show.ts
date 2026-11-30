@@ -1,17 +1,17 @@
-// An agent shows the person an artifact (`herdr-artifact open <id>`, SHEP-99): it sets the core label herdr.show =
+// An agent shows the person an artifact (`shepherdr-artifact open <id>`, SHEP-99): it sets the core label shepherdr.show =
 // { id, at, artifact } on its own terminal, which this service hears at once, the agent here or on another machine (as
-// herdr-task alert's herdr.alert). Only the machine that serves the web app acts on it: the page the person used last,
+// shepherdr-task alert's shepherdr.alert). Only the machine that serves the web app acts on it: the page the person used last,
 // while on screen, opens the artifact (what matters is where the person is, as a voice call's open). None on screen:
 // nothing opens (the artifact is in its chat and under Artifacts all the same).
 
-export const SHOW = "herdr.show";
+export const SHOW = "shepherdr.show";
 /** an ask older than this is stale when heard (a service started late, a label left from before) */
 export const SHOW_FRESH = 2 * 60_000;
 
 /** machine: the asking terminal's (null: this one), where the artifact is */
 export type ShowAsk = { id: string; at: number; artifact: string; machine: string | null };
 
-/** A terminal's ask to show an artifact (its herdr.show label), or null. */
+/** A terminal's ask to show an artifact (its shepherdr.show label), or null. */
 export function showAsk(t: { address?: string; labels?: Record<string, string> | null } | null | undefined): ShowAsk | null {
   let a: any = null;
   try { a = JSON.parse(t?.labels?.[SHOW] ?? "null"); } catch { return null; }

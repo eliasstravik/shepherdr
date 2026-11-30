@@ -79,7 +79,7 @@ Unchanged from the web push buttons (SHEP-243): `POST /api/action` with
     {
       "key": "need:ELIA-53/worker:q1",   // one thing, stable while it lasts: a new key is a new alert
       "kind": "needs",                   // needs | working | ready | done
-      "type": "need",                    // need | alert (herdr-task alert) | task
+      "type": "need",                    // need | alert (shepherdr-task alert) | task
       "tag": "ELIA-53",                  // one notification per tag: a newer one takes its place
       "task": "ELIA-53",
       "title": "ELIA-53 · Needs you",    // <= 30 characters (a watch line)
@@ -201,7 +201,7 @@ its own, where the app lists "Ready for review" under Needs you.
 
 - Needs you lists only tasks (SHEP-255), oldest first, each once (its oldest card stands for it): a task's agent's
   card or wait (`type: "need"`), a task whose status says Needs you with no card (`type: "task"`), and a task's
-  agent's own `herdr-task alert` while it stands (`type: "alert"`; a helper labelled `herdr.task` counts as its task's).
+  agent's own `shepherdr-task alert` while it stands (`type: "alert"`; a helper labelled `shepherdr.task` counts as its task's).
 - What is no task's is not in it: a chat's own card, a helper's alert of no task (the VM sign-in helper's), a
   machine's memory alert, a schedule that failed to start. Their web pushes still go as before; a schedule that failed and
   a machine out of reach or memory come as `events` (SHEP-447).

@@ -1,8 +1,8 @@
 // Shepherdr's settings file, ~/.config/shepherdr/settings.json, read and written here: its rows as sections (core/settings.js:
 // their words and choices), and a change (the `setting` action: a voice call, an agent) written back to the same
-// file, keeping everything else in it. herdr-task reads the file each time. The web app's own settings window shows
+// file, keeping everything else in it. shepherdr-task reads the file each time. The web app's own settings window shows
 // snapshot.config (service/next.ts), which reads and writes this same file.
-// Levels: Everywhere ("everywhere"), a space ("spaces"[its id], with its repo folder, which is how herdr-task finds
+// Levels: Everywhere ("everywhere"), a space ("spaces"[its id], with its repo folder, which is how shepherdr-task finds
 // it), and for the Machines page each machine ("machines"[its name, "local" here]).
 // Gone with 3.2 and ignored where a file still has them: Autopilot ("autopilot"), "Tasks at once"
 // (tasks.max_running), the add-ons' "off" and Notify; with SHEP-319, Instructions ("instructions", everywhere and per
@@ -20,7 +20,7 @@ const { TASK_ROWS, DEFAULTS, wordFor, valueFor, ROLES: CORE_ROLES, NOTES: CORE_N
   WEB, CODEX_PERMS, CODEX_PERM, codexPermOf, LEFTOVERS, modelLabel, roleSel, otherCli, otherCliWords, backupProblem, homeAbout, webState, fromWord, LOADING_AGENTS, RESET, machineLabel } = C as any;
 const { HOLD } = M as any;
 const TEMPLATES = join(HOME, ".config", "herdr-core", "templates");
-// herdr-task's check of each machine's CLIs (installed, signed in), and its home round (each machine's home space)
+// shepherdr-task's check of each machine's CLIs (installed, signed in), and its home round (each machine's home space)
 const CLI_CHECK = where()["cli-check"];
 const HOME_ROUND = join(where().tasks, ".home.json");
 const LOCAL = "local";
@@ -148,7 +148,7 @@ export class Settings {
 
   private layer(scope: string | null, section?: string) {
     if (!scope) return this.file.everywhere;
-    // a task section: the repo the space sits on (a file not moved yet: the space's own, as herdr-task reads it)
+    // a task section: the repo the space sits on (a file not moved yet: the space's own, as shepherdr-task reads it)
     if (section && REPO_SECTIONS.includes(section)) {
       const key = this.scopes.find((s) => s.id === scope)?.repo;
       if (key && this.file.repos?.[key]) return this.file.repos[key];
@@ -188,7 +188,7 @@ export class Settings {
     this.host = host;
     this.scopes = spaces;
     this.machineNames = machines;
-    // herdr-task's CLI check and home round, read again at most every 10 s (the snapshot is built often)
+    // shepherdr-task's CLI check and home round, read again at most every 10 s (the snapshot is built often)
     if (Date.now() - this.readAt > 10_000) {
       this.readAt = Date.now();
       this.checks = readJson(CLI_CHECK)?.machines ?? {};
@@ -260,15 +260,15 @@ export class Settings {
     const problem = on ? backupProblem(this.checks, s ? b.machine : null, b.value && b.value !== "off" ? b.value : otherCli(worker)) : "";
     rows.push({ label: BACKUP.title, key: "backup.agent", value: ON(on), options: ["on", "off"], hint: problem ? `${BACKUP.about}\n${problem}` : BACKUP.about,
       ...this.follows(s, b, (v) => ON(v !== "off"), "backup", "agent") });
-    // Reactions, for every agent: each reacts to some of your messages with an emoji (herdr-task's reactions.py)
+    // Reactions, for every agent: each reacts to some of your messages with an emoji (shepherdr-task's reactions.py)
     const re = this.pick(scope, "agents", "reactions");
     rows.push({ label: REACTIONS.title, key: "agents.reactions", value: ON(re.value !== false), options: ["on", "off"], hint: REACTIONS.about,
       ...this.follows(s, re, (v) => ON(v !== false), "agents", "reactions") });
-    // Suggested replies: the agent's guesses at what you'd send next, bubbles above the box (SHEP-186; the agents' side is herdr-task's settings)
+    // Suggested replies: the agent's guesses at what you'd send next, bubbles above the box (SHEP-186; the agents' side is shepherdr-task's settings)
     const sg = this.pick(scope, "agents", "suggestions");
     rows.push({ label: SUGGESTIONS.title, key: "agents.suggestions", value: ON(sg.value !== false), options: ["on", "off"], hint: SUGGESTIONS.about,
       ...this.follows(s, sg, (v) => ON(v !== false), "agents", "suggestions") });
-    // Feedback offers: agents offer once to file a problem in Shepherdr itself, only on your yes (herdr-task's feedback.py);
+    // Feedback offers: agents offer once to file a problem in Shepherdr itself, only on your yes (shepherdr-task's feedback.py);
     // the repo it files to is Everywhere's only
     const fb = this.pick(scope, "agents", "feedback");
     rows.push({ label: FEEDBACK.title, key: "agents.feedback", value: ON(fb.value !== false), options: ["on", "off"], hint: FEEDBACK.about,
@@ -366,7 +366,7 @@ export class Settings {
       hint: MACHINES.old.about([...new Set(old.map((x) => OLD_NAMES[x] ?? x))]) } as SettingRow);
     if (m) rows.push(...this.leftoverRows(m, group));
     if (m) {
-      // Home Assistant: its line says what herdr-task's home round last found; a machine without a home space has
+      // Home Assistant: its line says what shepherdr-task's home round last found; a machine without a home space has
       // Make home space beside the switch
       const home = typeof layer.home === "boolean" ? layer.home : m === LOCAL;
       const st = this.homes?.[m];
@@ -377,7 +377,7 @@ export class Settings {
     return rows;
   }
 
-  /** SHEP-565: what herdr-task's leftover pass last saw on a machine (its probe's `tasks`), given by main.ts: null
+  /** SHEP-565: what shepherdr-task's leftover pass last saw on a machine (its probe's `tasks`), given by main.ts: null
    *  while not read yet. m: null for this computer. */
   usage: (m: string | null) => any = () => null;
 
@@ -413,7 +413,7 @@ export class Settings {
   }
 
   /** A row changed on the web, at a level ("all", a space's id, "m:<machine>"): its new words, written as the value
-   *  the file keeps. null: back to what it follows. scope: the space's name, machine and repo folder (herdr-task
+   *  the file keeps. null: back to what it follows. scope: the space's name, machine and repo folder (shepherdr-task
    *  finds a space's settings by its folder). */
   set(key: string, word: string | null, level = "all", scope?: Scope | null) {
     // a machine's own row on the Machines page: machine.<field>@<machine>
@@ -485,7 +485,7 @@ export class Settings {
       if (!space) throw new Error("A base branch is set per space.");
       put("tasks", "base", word?.trim() ? word.trim() : null);
     } else if (key === "tasks.claude_flags" || key === "tasks.codex_flags") {
-      // herdr-task's own list (service/main.ts asked `herdr-task flags` first); null: back to the level above
+      // shepherdr-task's own list (service/main.ts asked `shepherdr-task flags` first); null: back to the level above
       let v: unknown = null;
       if (word !== null && word.trim()) {
         try { v = JSON.parse(word); } catch { throw new Error("Not a list of flags."); }
@@ -493,7 +493,7 @@ export class Settings {
       }
       put("tasks", field, v);
     } else if (key === "tasks.branch") {
-      // a pattern herdr-task can fill in (core/settings.js branchPattern); empty: back to the level above
+      // a pattern shepherdr-task can fill in (core/settings.js branchPattern); empty: back to the level above
       const v = word?.trim() ?? "";
       const why = branchPattern(v);
       if (why) throw new Error(why);

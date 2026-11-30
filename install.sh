@@ -1,5 +1,5 @@
 #!/bin/sh
-# Shepherdr's installer: the service, the web app and the helpers (herdr-task, herdr-artifact, ...), under
+# Shepherdr's installer: the service, the web app and the helpers (shepherdr-task, shepherdr-artifact, ...), under
 # ~/.local/share/shepherdr. It needs herdr-core (hc); the Herdr app is optional (it gets an "Open Shepherdr" button).
 # ./install.sh [--root DIR] [--dry-run] [--no-hooks] ...   (bin/shepherdr install --help for all)
 # Run it again to update; `shepherdr uninstall` takes it all back out.

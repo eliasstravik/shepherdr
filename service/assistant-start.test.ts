@@ -38,13 +38,13 @@ test("the Assistant runs the agent its settings choose, with its model, effort a
 test("no choice: the template's own command, as before", async () => {
   const { hub, made } = machine(["claude"]);
   await execTemplate(hub, "assistant", null, null);
-  expect(commandOf(made()[0])).toMatch(/set -- claude; .*herdr-mcp --wrap .*exec "\$@"$/);
+  expect(commandOf(made()[0])).toMatch(/set -- claude; .*shepherdr-mcp --wrap .*exec "\$@"$/);
 });
 
 test("the chosen agent missing there: the template's own; neither there: a plain refusal, never a dead start", async () => {
   const a = machine(["claude"]);
   await execTemplate(a.hub, "assistant", null, { agent: "codex", model: null, effort: null, fast: false, perm: "auto" });
-  expect(commandOf(a.made()[0])).toMatch(/set -- claude; .*herdr-mcp --wrap .*exec "\$@"$/);
+  expect(commandOf(a.made()[0])).toMatch(/set -- claude; .*shepherdr-mcp --wrap .*exec "\$@"$/);
   const b = machine([]);
   await expect(execTemplate(b.hub, "assistant", null, { agent: "codex", perm: "full" })).rejects.toThrow("Codex isn't installed on this computer");
   expect(b.made()).toEqual([]);

@@ -168,7 +168,7 @@ test("only what the app shows: no alert from a finished terminal, a done task, d
   // SHEP-255: one of no task (a helper's, the memory guard's) is Chat's and notifications', never Needs you's
   expect(shown([al({ chat: "vm-signin" })])).toBe(0);
   expect(shown([al({ chat: undefined, memory: true })], { machines: [{ machine: "box", here: true, stats: { health: { memory: 91 } } }] })).toBe(0);
-  // a task's helper (herdr.task): on its task
+  // a task's helper (shepherdr.task): on its task
   expect(shown([al({ chat: "shep-3-review", task: "HERD-3" })])).toBe(1);
 });
 

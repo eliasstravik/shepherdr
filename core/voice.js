@@ -407,7 +407,7 @@ export const apiError = (status, body) => `ElevenLabs said ${status}${body ? `: 
 // ---- the key ------------------------------------------------------------------------------
 // ELEVENLABS_API_KEY lives in Settings › Voice (the same secret as Settings › Secrets' Everywhere ELEVENLABS_API_KEY: one
 // key, two ways to set it; the old secrets/elevenlabs.env file wins over both while it is there), in the vault on the machine that keeps the secrets
-// (`herdr-secret where`; Settings › Secrets › Kept on). A call on another machine reads it from there over herdr-core's
+// (`shepherdr-secret where`; Settings › Secrets › Kept on). A call on another machine reads it from there over herdr-core's
 // link into memory only: it's never written, logged or copied here. The voice agent's id made with it is kept beside it
 // there (secrets/elevenlabs-agent.env, with a tag of the key), so every machine uses the same "Herdr chat" agent.
 
@@ -465,7 +465,7 @@ export function vaultValue(text, name = KEY_NAME) {
  * No machine named to keep them yet (the services name one on their own, core/secrets.js autoKeeper; this is until that
  * reaches here): this machine's vault, then each machine linked from here, the first with a key. io:
  *   oldFile()          the old <app home>/secrets/elevenlabs.env here: its key or ""
- *   where()            `herdr-secret where --json` here: { here, set, name } (null: no herdr-secret: this machine)
+ *   where()            `shepherdr-secret where --json` here: { here, set, name } (null: no shepherdr-secret: this machine)
  *   vault()            the vault file's text here, or null
  *   ask(name, script)  python3 -c script on that machine: its stdout, or null when it couldn't run there
  *   machines()         the names of the machines linked from here that are on now (only asked when none is named)
@@ -588,7 +588,7 @@ export const dictateKeyError = (k) => k.why === "none" ? DICTATE_NO_KEY : k.erro
 /** The words dictation should know (SHEP-334): Shepherdr's own names, then the person's (their spaces and machines, from
  *  the page). ElevenLabs biases the writing towards them ("keyterms"): Shepherdr, not "Shepherd or". At most 50 (the
  *  realtime limit), each at most 20 characters and 5 words, none with < > { } [ ] \\ (ElevenLabs refuses those). */
-export const DICTATE_WORDS = ["Shepherdr", "Herdr", "herdr-core", "herdr-task", "herdr-browser", "herdr-artifact", "herdr-secret", "Claude", "Codex", "ElevenLabs", "repo", "worktree", "PR"];
+export const DICTATE_WORDS = ["Shepherdr", "Herdr", "herdr-core", "shepherdr-task", "shepherdr-browser", "shepherdr-artifact", "shepherdr-secret", "Claude", "Codex", "ElevenLabs", "repo", "worktree", "PR"];
 export function vocabulary(names = []) {
   const seen = new Set(), out = [];
   for (const raw of [...DICTATE_WORDS, ...names]) {

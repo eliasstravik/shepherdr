@@ -2,7 +2,7 @@
 // between the page's client (noVNC) and the server on 127.0.0.1 of this machine. Nothing here captures or encodes a
 // screen: the picture is the screen server's. One small interface (DesktopDriver) with the VNC driver now; Vercel
 // Labs' screen-relay can become a second one without the callers changing.
-//   Linux: each agent's own virtual display (bin/herdr-desktop starts Xvnc on a loopback port, no password).
+//   Linux: each agent's own virtual display (bin/shepherdr-desktop starts Xvnc on a loopback port, no password).
 //   macOS: the built-in Screen Sharing on 5900, the Mac's one real screen (its password comes from the caller).
 // The service ends the screen server's handshake itself (so a password never reaches the page, and the page always
 // sees a server that asks for none), then passes bytes both ways. What the page sends is read message by message:
@@ -19,7 +19,7 @@ export type DesktopCode =
   | "elsewhere"      // on a machine this one doesn't know
   | "offline"        // its machine can't be reached now
   | "no-screen"      // a machine with no screen of its own (each agent has its own desktop)
-  | "no-tool"        // herdr-desktop isn't on that machine
+  | "no-tool"        // shepherdr-desktop isn't on that machine
   | "missing"        // no virtual display to start (Xvnc, or Xvfb with x11vnc)
   | "start"          // the display didn't start
   | "starting"       // it is starting now
@@ -292,7 +292,7 @@ export function png(px: Bytes, width: number, height: number): Bytes {
   return [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", new Uint8Array(deflateSync(rows))), chunk("IEND", new Uint8Array(0))].reduce(cat);
 }
 
-/** One page's view of a desktop (ws api/desktop): `target` says where its screen server is (bin/herdr-desktop --own
+/** One page's view of a desktop (ws api/desktop): `target` says where its screen server is (bin/shepherdr-desktop --own
  *  --up, through service/screens.ts); a desktop that can't be shown closes the page's connection at once (the page asks
  *  why first: screens.ts desktopCheck). */
 export function desktopRelay(target: DesktopTarget | Promise<DesktopTarget>, page: DesktopPage, gate: Gate, driver: DesktopDriver = vnc) {

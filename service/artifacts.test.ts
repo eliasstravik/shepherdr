@@ -29,9 +29,9 @@ const PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000
 put("files/picks-3c4d/v1/index.html", `<h2>The best matches</h2>${[1, 2, 3, 4].map((n) => `<section><h3>Pick ${n}</h3><img src="pic${n}.png"><p>${"More words. ".repeat(80)}</p></section>`).join("")}<p id="end">The end.</p>`);
 for (const n of [1, 2, 3, 4]) { mkdirSync(join(store, "files/picks-3c4d/v1"), { recursive: true }); writeFileSync(join(store, `files/picks-3c4d/v1/pic${n}.png`), PNG); }
 
-// herdr-artifact, faked: says what it was asked and answers as the real one does
+// shepherdr-artifact, faked: says what it was asked and answers as the real one does
 const log = join(dir, "asked.log");
-const fake = join(dir, "herdr-artifact");
+const fake = join(dir, "shepherdr-artifact");
 writeFileSync(fake, `#!/bin/sh
 sep=$(printf '\\037'); line=""; for a in "$@"; do line="$line$a$sep"; done; printf '%s\\n' "$line" >> "${log}"
 [ "$1" = "--on" ] && shift 2
@@ -56,7 +56,7 @@ const get = (path: string, init: RequestInit = {}) => { const url = new URL(`htt
 const refused = async (path: string) => { const r = await get(path); if (r) expect(r.headers.get("content-security-policy")).toBe(SANDBOX); return !r || r.status === 404; };
 const page = (rest = "", v = 2, id = "plan-1a2b", on: string | null = null) => `/api/artifacts/${id}/v/${v}/${on ? `on/${on}/` : ""}k/${pageKey(id, on)}/page/${rest}`;
 
-test("a space's artifact store is herdr-artifact's: the repo's main folder, named as the Artifacts header", () => {
+test("a space's artifact store is shepherdr-artifact's: the repo's main folder, named as the Artifacts header", () => {
   expect(artifactStore({ folder: "/h/u" }, "/h/u")).toEqual({ folder: "/h/u", key: "|/h/u", name: "~" });
   expect(artifactStore({ folder: "/h/u/wt/x", git: { repo: "/h/u/dev/app/.git" } }, "/h/u")).toEqual({ folder: "/h/u/dev/app", key: "|/h/u/dev/app", name: "app" });
   // another machine's home reads "~" there too; its key names the machine
@@ -78,7 +78,7 @@ test("an artifact on the wire: a page, with its proof and pin marks, its picture
   expect(artifactOf({ id: "z-1a2b", title: "Plan", version: 1, at: 1, folder: "/root", versions: [{ v: 1, at: 1 }] }, []).thumb).toBeUndefined();
 });
 
-test("herdr-artifact's error is plain words, never JSON in JSON (#1213)", () => {
+test("shepherdr-artifact's error is plain words, never JSON in JSON (#1213)", () => {
   const hc = JSON.stringify({ error: { hint: "typing would answer its dialog", kind: "blocked", message: "t7 is blocked (question)" } });
   expect(plainError(JSON.stringify({ error: hc }))).toBe("t7 is blocked (question)");
   expect(plainError(JSON.stringify({ error: "The agent that made this artifact has ended." }))).toBe("The agent that made this artifact has ended.");
@@ -203,7 +203,7 @@ test("another machine's version 2 picture is read there, its bytes whole; none t
   arts.hub = null;
 });
 
-test("what the person does with an artifact runs herdr-artifact", async () => {
+test("what the person does with an artifact runs shepherdr-artifact", async () => {
   expect(await artifactAction({ type: "artifact-rename", place: "p1", artifact: "plan-1a2b", name: " -The plan " })).toEqual({ ok: true });
   expect(lastAsked()).toEqual(["rename", "--json", "--", "plan-1a2b", "-The plan"]);
   expect(await artifactAction({ type: "artifact-pin", artifact: "plan-1a2b", on: true })).toEqual({ ok: true });

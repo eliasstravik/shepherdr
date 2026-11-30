@@ -6,7 +6,7 @@
 // What waits on you, each thing once, a task at most once:
 // - a card or wait of a task's agent (snapshot.needs: a question, a permission, a plan, a secret ask, a turn waiting);
 // - a task whose status is Needs you with no such record;
-// - a task's agent's own alert (herdr-task alert, or a helper's labelled herdr.task) while it stands (alertStands), a working task's too: that task is in Needs
+// - a task's agent's own alert (shepherdr-task alert, or a helper's labelled shepherdr.task) while it stands (alertStands), a working task's too: that task is in Needs
 //   you, not Working, until it goes;
 // Only tasks are in it (SHEP-255): what isn't a task's goes to Chat and notifications, where it already shows. An
 // Assistant's new message (SHEP-253; unreadChats lists those for a Chat badge, the glance feed's `unread`), an
@@ -38,7 +38,7 @@ export type NeedsSnap = Pick<Snapshot, 'places' | 'tasks' | 'needs'> & Partial<P
 /** an agent's own alert is a moment, as in the app (a toast, once): Needs you lists it this long, then lets it go;
  *  longer while its task still waits on you (#1561: a guard's approval code it is stuck on) */
 export const ALERT_FRESH_MS = 15 * 60_000
-/** a memory guard's alert is over once its machine's memory is back under this (herdr-task tick GUARD_BACK_UNDER) */
+/** a memory guard's alert is over once its machine's memory is back under this (shepherdr-task tick GUARD_BACK_UNDER) */
 export const MEMORY_BACK_UNDER = 75
 
 /** has the chat something you haven't read ('*': since when read marks are kept, anything older counts as read) */

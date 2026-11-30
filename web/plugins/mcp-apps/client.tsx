@@ -1,5 +1,5 @@
 // MCP Apps in the chat (spec 2026-01-26): a call an agent made to an MCP tool that has a view shows that view under
-// its step, the way an MCP Apps host does. The agent reached the server through herdr-mcp (service/mcp/gateway.ts),
+// its step, the way an MCP Apps host does. The agent reached the server through shepherdr-mcp (service/mcp/gateway.ts),
 // which kept the call; the view runs in a sandbox with no origin of its own (service/mcp-apps.ts) and talks to the
 // page over postMessage (bridge.ts). A tool the view calls asks the person first (Allow once, Always, No), unless
 // they said Always for that tool before.

@@ -243,7 +243,7 @@ test("a file alone (no words, not a picture) still in the box is not taken as se
 });
 
 
-// SHEP-324: what is in front of an agent's terminal before anything is typed into it (herdr-task's agents.front too).
+// SHEP-324: what is in front of an agent's terminal before anything is typed into it (shepherdr-task's agents.front too).
 test("inFront: a plain shell, a shell running the agent, the agent, another program, none", async () => {
   const { inFront, NOT_TYPED } = await import("./send.js");
   const live = (fg, labels = {}) => ({ state: "live", foreground: fg, labels });
@@ -251,13 +251,13 @@ test("inFront: a plain shell, a shell running the agent, the agent, another prog
   expect(inFront(live({ name: "/usr/bin/zsh", argv: ["-zsh"] }))).toBe("shell");
   expect(inFront(live({ name: "bash", argv: ["/bin/bash", "-ic", '"$@"; exec "$0" -i', "/bin/bash", "claude"] }))).toBe("agent");
   expect(inFront(live({ name: "fish", argv: ["fish", "-ic", "claude; exec fish -i"] }))).toBe("agent");
-  expect(inFront(live({ name: "claude", argv: ["claude"] }, { "herdr.agent": "claude" }))).toBe("agent");
-  expect(inFront(live({ name: "node", argv: ["node", "codex"] }, { "herdr.agent": "codex" }))).toBe("agent");
-  expect(inFront(live({ name: "vim", argv: ["vim"] }, { "herdr.agent": "claude" }))).toBe("other");
+  expect(inFront(live({ name: "claude", argv: ["claude"] }, { "shepherdr.agent": "claude" }))).toBe("agent");
+  expect(inFront(live({ name: "node", argv: ["node", "codex"] }, { "shepherdr.agent": "codex" }))).toBe("agent");
+  expect(inFront(live({ name: "vim", argv: ["vim"] }, { "shepherdr.agent": "claude" }))).toBe("other");
   // #1410: Nix's makeWrapper runs the real program as .<name>-wrapped
-  expect(inFront(live({ name: ".claude-wrapped" }, { "herdr.agent": "claude" }))).toBe("agent");
-  expect(inFront(live({ name: "/nix/store/x/bin/.codex-wrapped" }, { "herdr.agent": "codex" }))).toBe("agent");
-  expect(inFront(live({ name: ".vim-wrapped" }, { "herdr.agent": "claude" }))).toBe("other");
+  expect(inFront(live({ name: ".claude-wrapped" }, { "shepherdr.agent": "claude" }))).toBe("agent");
+  expect(inFront(live({ name: "/nix/store/x/bin/.codex-wrapped" }, { "shepherdr.agent": "codex" }))).toBe("agent");
+  expect(inFront(live({ name: ".vim-wrapped" }, { "shepherdr.agent": "claude" }))).toBe("other");
   expect(inFront(live({ name: ".zsh-wrapped", argv: ["zsh"] }))).toBe("shell");
   expect(inFront({ state: "finished" })).toBe("gone");
   expect(inFront(null)).toBe("gone");

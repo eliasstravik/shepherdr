@@ -1,0 +1,33 @@
+#!/bin/sh
+# shepherdr-mcp: Shepherdr's MCP gateway (service/mcp/gateway.ts). An agent starts it as an MCP server, from its own
+# documented MCP config, in front of the real server, so Shepherdr can show that server's MCP Apps views in its chat:
+#   claude mcp add flowbound -- shepherdr-mcp flowbound -- npx -y flowbound mcp
+#   codex mcp add flowbound -- shepherdr-mcp flowbound -- npx -y flowbound mcp
+# Where Shepherdr is installed it runs the source (service/mcp/cli.ts) on Bun. On a machine that only got the task
+# tools (shepherdr-task machines sync), it runs the one-file build beside it (../shepherdr-mcp.mjs) on Bun, else Node.
+self=$0
+# what a wrapped server runs (--wrap, service/mcp/wrap.ts): this launcher as it was called (~/.local/bin/shepherdr-mcp)
+case $0 in /*) SHEPHERDR_MCP_SELF=$0; export SHEPHERDR_MCP_SELF ;; esac
+while [ -L "$self" ]; do
+  to=$(readlink "$self")
+  case $to in /*) self=$to ;; *) self=$(dirname "$self")/$to ;; esac
+done
+root=$(cd "$(dirname "$self")/.." && pwd)
+bun=$(command -v bun 2>/dev/null)
+[ -n "$bun" ] || bun="$HOME/.bun/bin/bun"
+if [ -f "$root/service/mcp/cli.ts" ]; then
+  if [ ! -x "$bun" ]; then
+    echo "shepherdr-mcp: Bun isn't here (Shepherdr's installer puts it in ~/.bun/bin)" >&2
+    exit 1
+  fi
+  exec "$bun" "$root/service/mcp/cli.ts" "$@"
+fi
+if [ -f "$root/shepherdr-mcp.mjs" ]; then
+  [ -x "$bun" ] && exec "$bun" "$root/shepherdr-mcp.mjs" "$@"
+  node=$(command -v node 2>/dev/null)
+  [ -n "$node" ] && exec "$node" "$root/shepherdr-mcp.mjs" "$@"
+  echo "shepherdr-mcp: it needs Bun or Node here (https://bun.sh, https://nodejs.org)" >&2
+  exit 1
+fi
+echo "shepherdr-mcp: its program isn't beside it ($root): run shepherdr-task machines sync from the main machine" >&2
+exit 1

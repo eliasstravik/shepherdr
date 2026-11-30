@@ -1,9 +1,9 @@
 """Every test runs on a throwaway home, never the person's (SHEP-147). Each test file imports this first.
 
-On import: HOME is a throwaway folder for the whole run (so `~` in a test, a program it runs, or the herdr-task it
-starts lands there), and the agent's own terminal and chat (HC_TERMINAL_*, HERDR_BROWSER_TASK and the rest) are
-dropped, so nothing reaches the real herdr-core, the real chat's question hook (~/.local/share/herdr/ask/ask-hook.sh)
-or its cards. herdr-task itself refuses hc and herdr-app on a changed HOME (base.not_real).
+On import: HOME is a throwaway folder for the whole run (so `~` in a test, a program it runs, or the shepherdr-task it
+starts lands there), and the agent's own terminal and chat (HC_TERMINAL_*, SHEPHERDR_BROWSER_TASK and the rest) are
+dropped, so nothing reaches the real herdr-core, the real chat's question hook (~/.local/share/shepherdr-tools/ask/ask-hook.sh)
+or its cards. shepherdr-task itself refuses hc and herdr-app on a changed HOME (base.not_real).
 
 Then a Python audit hook fails a test at once, with what it touched, when it opens a file in the real home's Herdr
 folders, or starts a program with the real HOME (or none, which falls back to it)."""
@@ -25,12 +25,12 @@ def _real_home():
 REAL = os.path.realpath(_real_home())
 # The person's Herdr and Shepherdr state: data, settings, the synced question hook, chat cards, agents' own configs.
 REAL_DIRS = [os.path.join(REAL, p) for p in (
-    ".herdr", ".config/herdr-app", ".config/herdr-core", ".config/shepherdr", ".local/share/herdr",
+    ".herdr", ".config/herdr-app", ".config/herdr-core", ".config/shepherdr", ".local/share/herdr", ".local/share/shepherdr-tools",
     ".local/share/shepherdr", ".local/state/herdr-core", ".local/state/shepherdr", ".cache/shepherdr", ".claude", ".codex")]
 # What the person's environment points at its own terminal, chat and agent with.
-DROP = ("HC_TERMINAL_SOCKET", "HC_TERMINAL_ID", "HC_SCOPE", "HC_SOCKET", "HC_SESSION", "HERDR_BROWSER_TASK",
-        "HERDR_ASK_CHAINED", "HERDR_APP_HOME", "SHEPHERDR_HOME", "SHEPHERDR_DATA", "HERDR_TASK_STORE",
-        "HERDR_TASK_SETTINGS", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+DROP = ("HC_TERMINAL_SOCKET", "HC_TERMINAL_ID", "HC_SCOPE", "HC_SOCKET", "HC_SESSION", "SHEPHERDR_BROWSER_TASK",
+        "SHEPHERDR_ASK_CHAINED", "HERDR_APP_HOME", "HERDR_BROWSER_TASK", "HERDR_BROWSER_SPACE", "HERDR_ASK_CHAINED", "SHEPHERDR_HOME", "SHEPHERDR_DATA", "SHEPHERDR_TASK_STORE",
+        "SHEPHERDR_TASK_SETTINGS", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
         "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN")
 
 
@@ -54,8 +54,8 @@ def touches(path):
     return _inside(path, REAL_DIRS) and not _inside(path, [os.path.realpath(ROOT)])
 
 
-# The person's installed commands (herdr-task's zipapp and the links beside it): a test may read them, never write
-# them. One once replaced the real ~/.local/bin/herdr-task (SHEP-227), and a copy changed under running herdr-tasks
+# The person's installed commands (shepherdr-task's zipapp and the links beside it): a test may read them, never write
+# them. One once replaced the real ~/.local/bin/shepherdr-task (SHEP-227), and a copy changed under running shepherdr-tasks
 # broke their imports (SHEP-259).
 REAL_BIN = [os.path.join(REAL, ".local", "bin")]
 _WRITES = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
@@ -67,7 +67,7 @@ def writes_bin(path):
     path = os.fsdecode(path)
     if not os.path.isabs(path):
         path = os.path.join(os.getcwd(), path)
-    # the folder itself, not where a link in it leads: ~/.local/bin/herdr-task may lead into this repo
+    # the folder itself, not where a link in it leads: ~/.local/bin/shepherdr-task may lead into this repo
     d, base = os.path.split(path)
     return _inside(os.path.join(os.path.realpath(d), base), REAL_BIN) or _inside(d, REAL_BIN)
 

@@ -2,9 +2,10 @@
 // (web/shared/view.ts works its status out from them by plain rules: no model in that path), the settings window's
 // values for everything and each space, the picker's lists read from each agent's own catalog, the plans' use and
 // the warnings line. And the app's own actions on them. The service only says what is so; behaviour stays words the
-// agents read (herdr-task turns Settings into lines of a brief).
+// agents read (shepherdr-task turns Settings into lines of a brief).
 import type { Automation, Catalog, CatalogAgent, Config, LevelConfig, Place, Snapshot, Task, AgentPick } from "../web/shared/types.ts";
 import { HOME } from "./paths.ts";
+import { oldNamesLeft } from "./old-names.ts";
 import { everythingOf, sameFolder } from "../core/spaces.js";
 import { readSettings, repoLayer, REPO_SECTIONS, writeSettings } from "./settings.ts";
 import { repoKey, repoOf } from "../core/host.js";
@@ -81,7 +82,7 @@ function levelOf(layer: any, base: LevelConfig): { lv: LevelConfig; own: string[
   if (has("review_rounds")) own.push("review");
   if (has("merge")) own.push("merge");
   if (has("proof")) own.push("proof");
-  // several reviewers (reviewer.agents, a list of CLIs: herdr-task's settings.reviewer_picks); [] is "one", set here
+  // several reviewers (reviewer.agents, a list of CLIs: shepherdr-task's settings.reviewer_picks); [] is "one", set here
   const several = Array.isArray(layer?.reviewer?.agents) ? layer.reviewer.agents : null;
   if (several) own.push("reviewBoth");
   return {
@@ -118,7 +119,7 @@ export const spaceRepo = (sp: { folder?: string; machine?: string | null; git?: 
 
 /** The repos and folders tasks work in or a space sits on, per machine (spaces: Shepherdr's, their machine null here; tasks:
  *  the snapshot's, `on` their machine by name; host: this machine's name). A space in a repo's subfolder or worktree is
- *  on the repo's main checkout, as herdr-task keys a folder's tasks. Most tasks first. */
+ *  on the repo's main checkout, as shepherdr-task keys a folder's tasks. Most tasks first. */
 export function reposOf(spaces: { id: string; folder?: string; machine?: string | null; git?: { repo?: string } | null; archived?: boolean }[],
   tasks: { on?: string; taskFolder?: string }[], host: string | null): RepoInfo[] {
   const out = new Map<string, RepoInfo>();
@@ -299,8 +300,10 @@ export function warningsOf(snap: Snapshot, plans: Config["plans"]): NonNullable<
     const w = [...p.windows].sort((a, b) => b.used - a.used)[0];
     if (w && w.used > 75) out.push({ id: `u:${p.name}:${w.name}`, kind: "usage", text: `You've used ${w.used}% of ${/week/i.test(w.name) ? "this week's" : "your"} ${p.name.split(" ")[0]} plan` });
   }
+  const old = oldNamesLeft();
+  if (old.length) out.push({ id: "rename", kind: "machine", text: `Old herdr- names are left on this computer (${old.length}): run shepherdr-task rename` });
   for (const m of snap.machines) {
-    if (m.status === "off" && !m.connecting) { out.push({ id: `m:${m.machine}:down`, kind: "machine", text: `Can't reach ${m.name}${m.unreachableSince ? ` · last seen ${m.unreachableSince}` : ""}${m.linkWhy ? " · its link is broken: run herdr-task carry-over to link it again" : ""}` }); continue; }
+    if (m.status === "off" && !m.connecting) { out.push({ id: `m:${m.machine}:down`, kind: "machine", text: `Can't reach ${m.name}${m.unreachableSince ? ` · last seen ${m.unreachableSince}` : ""}${m.linkWhy ? " · its link is broken: run shepherdr-task carry-over to link it again" : ""}` }); continue; }
     const hot = m.health?.meters.find((x) => /disk|memory/i.test(x.name) && x.pct > 90);
     if (hot) out.push({ id: `m:${m.machine}:${hot.name.toLowerCase()}`, kind: "machine", text: `${m.name}: ${/disk/i.test(hot.name) ? "disk" : "memory"} nearly full` });
   }
@@ -328,7 +331,7 @@ export interface Facts {
   screens?: Snapshot["screens"];
   /** the screen keys ("task:<id>") waiting for a Mac's one desktop */
   waiting?: string[];
-  /** every schedule as herdr-task keeps it (its list's folder and machine with it) */
+  /** every schedule as shepherdr-task keeps it (its list's folder and machine with it) */
   schedules?: any[];
 }
 

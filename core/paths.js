@@ -1,5 +1,5 @@
 // Where Shepherdr keeps its own data (SHEP-141): its own `shepherdr` folders, never under Herdr's name. The one
-// source is mods/tasks/bin/herdr_task/layout.py (the move, healing, rollback); this is its table and its shell for
+// source is mods/tasks/bin/shepherdr_task/layout.py (the move, healing, rollback); this is its table and its shell for
 // the window's mods, the service and the web app. test/test_layout.py checks both say the same.
 //   config ~/.config/shepherdr        settings.json, model-picks.json
 //   data   ~/.local/share/shepherdr   tasks/, artifacts/, secrets/, worktrees/, analytics/, tools.json, LAYOUT

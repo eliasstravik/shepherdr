@@ -18,7 +18,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(ROOT, "mods", "tasks", "bin"))
-from herdr_task import machines  # noqa: E402
+from shepherdr_task import machines  # noqa: E402
 
 
 def load(name, path):
@@ -29,7 +29,7 @@ def load(name, path):
     return module
 
 
-secret = load("herdr_secret_main_under_test", os.path.join(ROOT, "bin", "herdr-secret"))
+secret = load("shepherdr_secret_main_under_test", os.path.join(ROOT, "bin", "shepherdr-secret"))
 
 M3, MINI, VM = "id-m3", "id-mini", "id-vm"
 
@@ -51,9 +51,9 @@ class Machine(unittest.TestCase):
                         # its Shepherdr paths: that home's, not moved yet (the old ~/.herdr ones)
                         mock.patch.object(machines, "WHERE", machines.layout.Where(home=os.path.join(self.dir, "home"), env={})),
                         mock.patch.dict(os.environ, {"XDG_STATE_HOME": os.path.join(self.dir, "state")})]
-        os.environ.pop("HC_SESSION", None)
         for p in self.patches:
             p.start()
+        os.environ.pop("HC_SESSION", None)   # inside patch.dict: back as it was after the test (later files need it)
 
     def tearDown(self):
         for p in self.patches:
@@ -92,7 +92,7 @@ class Record(Machine):
         self.assertIn(service_vault, err.getvalue())
 
     def test_the_record_wins_over_the_mark(self):
-        # m3 named as the main one keeps them, a stray mark or not (it once made `herdr-secret set` refuse there)
+        # m3 named as the main one keeps them, a stray mark or not (it once made `shepherdr-secret set` refuse there)
         self.be(M3, {"id": M3, "at": 1}, mark=True)
         self.assertFalse(secret.remote())
         self.be(M3, {"id": MINI, "at": 2}, mark=False, vault=[])
@@ -123,8 +123,8 @@ class Record(Machine):
 
 
 class OwnSession(Machine):
-    """3.2: herdr-secret lives in Shepherdr's own herdr-core session, as herdr-task and the service do: the record of
-    who keeps the secrets, this machine's id and the machines are that session's. Until `herdr-task carry-over` brought
+    """3.2: shepherdr-secret lives in Shepherdr's own herdr-core session, as shepherdr-task and the service do: the record of
+    who keeps the secrets, this machine's id and the machines are that session's. Until `shepherdr-task carry-over` brought
     the record over, the default session's is read (with that session's ids)."""
 
     def test_which_session_a_call_belongs_in(self):
@@ -135,7 +135,7 @@ class OwnSession(Machine):
         # an agent still running in the default session (a machine that hasn't switched): where its terminal is
         self.assertEqual(s({"HC_TERMINAL_SOCKET": "/run/hc/default.sock"}), "default")
         self.assertEqual(s({"HC_SESSION": "mine", "HC_TERMINAL_SOCKET": "/run/hc/mine.sock"}), "mine")                 # a test's own
-        self.assertEqual(os.path.basename(load("herdr_secret_fresh", os.path.join(ROOT, "bin", "herdr-secret")).CORE), "shepherdr")
+        self.assertEqual(os.path.basename(load("shepherdr_secret_fresh", os.path.join(ROOT, "bin", "shepherdr-secret")).CORE), "shepherdr")
 
     def sessions(self):
         new = os.path.join(os.path.dirname(self.core), "shepherdr")
@@ -205,7 +205,7 @@ class Mark(Machine):
                 mock.patch.object(secret, "sync_held", lambda: None), mock.patch("sys.stdout"):
             secret.cmd_install("m3")
         script = calls[-1][-1]
-        self.assertIn("herdr-secret\" mark-remote", script)
+        self.assertIn("shepherdr-secret\" mark-remote", script)
         self.assertNotIn("secret-remote", script, "no blind mark there")
 
     def test_install_from_a_machine_without_secrets_marks_nothing_there(self):
@@ -234,9 +234,9 @@ class Mark(Machine):
 
     def test_manifest_touch(self):
         os.makedirs(os.path.join(self.dir, "home", ".local", "bin"))
-        tool = os.path.join(self.dir, "home", ".local", "bin", "herdr-secret")
-        shutil.copy(os.path.join(ROOT, "bin", "herdr-secret"), tool)
-        with mock.patch.object(machines, "_real", lambda rel: tool if rel.endswith("herdr-secret") else None), \
+        tool = os.path.join(self.dir, "home", ".local", "bin", "shepherdr-secret")
+        shutil.copy(os.path.join(ROOT, "bin", "shepherdr-secret"), tool)
+        with mock.patch.object(machines, "_real", lambda rel: tool if rel.endswith("shepherdr-secret") else None), \
                 mock.patch.object(machines, "bundle", lambda: b"x"), mock.patch.object(machines, "ROLES", []):
             self.be(MINI, None, mark=True)
             self.assertEqual(machines.manifest()["touch"], [])
@@ -269,7 +269,7 @@ class Forward(Machine):
     def hc(self, answer=b'', code=0):
         def run(argv, **k):
             self.calls.append((list(argv), k.get("input")))
-            return types.SimpleNamespace(returncode=code, stdout=answer, stderr=b"herdr-secret: refused there" if code == 1 else b"offline")
+            return types.SimpleNamespace(returncode=code, stdout=answer, stderr=b"shepherdr-secret: refused there" if code == 1 else b"offline")
         return run
 
     def args(self, *a):
@@ -291,7 +291,7 @@ class Forward(Machine):
 
     def test_none_named_set_goes_to_the_linked_machine_that_keeps_them(self):
         # SHEP-33: the web app's machine is marked remote and no keeper is named yet: Settings › Secrets › Add there
-        # finds the linked machine that keeps them (herdr-secret where there) and hands it the value on stdin
+        # finds the linked machine that keeps them (shepherdr-secret where there) and hands it the value on stdin
         self.be(MINI, None, mark=True)
         links = [{"name": "vm", "id": VM, "state": "connected"}, {"name": "m3", "id": M3, "state": "connected"}]
 
@@ -385,7 +385,7 @@ class Forward(Machine):
 
 
 class Cancel(unittest.TestCase):
-    """An agent withdraws an ask it no longer needs (the plan changed): herdr-secret cancel clears its label, and its
+    """An agent withdraws an ask it no longer needs (the plan changed): shepherdr-secret cancel clears its label, and its
     box closes (the service shows it as No longer needed). hc is a recorder."""
 
     def run_cancel(self, labels):
@@ -399,8 +399,8 @@ class Cancel(unittest.TestCase):
         return calls, out
 
     def test_withdraws_its_own_ask(self):
-        calls, out = self.run_cancel({"herdr.secret.ask.SLACK_CLIENT_SECRET": "for the Slack app"})
-        self.assertEqual(calls, [["hc", "label", "t1", "herdr.secret.ask.SLACK_CLIENT_SECRET="]])
+        calls, out = self.run_cancel({"shepherdr.secret.ask.SLACK_CLIENT_SECRET": "for the Slack app"})
+        self.assertEqual(calls, [["hc", "label", "t1", "shepherdr.secret.ask.SLACK_CLIENT_SECRET="]])
         self.assertIn("Withdrawn", out[0])
 
     def test_nothing_asked_nothing_done(self):

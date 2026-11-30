@@ -1,17 +1,17 @@
 // #-mentions of spaces in a chat, the window's and the web app's: typing "#" lists the spaces the machine that runs this
-// chat's agent can reach (herdr-task's reach map, the same one `herdr-task assistants` and `tell-assistant` follow:
+// chat's agent can reach (shepherdr-task's reach map, the same one `shepherdr-task assistants` and `tell-assistant` follow:
 // the herdr-core links the person added, one way as each machine sees it), and a picked one goes to the agent as
-// `[#shop](space:vm-demo/sp1)`: its name, then the target `herdr-task tell-assistant` takes (the route from the agent's
+// `[#shop](space:vm-demo/sp1)`: its name, then the target `shepherdr-task tell-assistant` takes (the route from the agent's
 // machine, then the space's id; a space on the agent's own machine is just its id). Rows show it as a chip; a space the
 // agent can't reach (or the viewer doesn't see) shows locked, like Slack's private channel links.
 // Shared core: the source is core/mentions.js; bin/sync-shared copies it into the mods in lib/COPIES.
 
-// Where each machine's herdr-task keeps its reach map (refreshed by its scheduler every 5 minutes).
+// Where each machine's shepherdr-task keeps its reach map (refreshed by its scheduler every 5 minutes).
 import { SH } from "./paths.js";
-export const REACH_FILE = SH + 'cat "${HERDR_TASK_STORE:-$SHEP_TASKS}/.reach.json" 2>/dev/null';
+export const REACH_FILE = SH + 'cat "${SHEPHERDR_TASK_STORE:-$SHEP_TASKS}/.reach.json" 2>/dev/null';
 
 // Every machine in a reach map once, nearest first, with the route that reaches it from the map's start (as
-// herdr_task/machines.py nodes(): herdr-core links before ssh).
+// shepherdr_task/machines.py nodes(): herdr-core links before ssh).
 export function nodes(graph) {
   const out = [], seen = new Set();
   let level = graph ? [[graph, []]] : [];
@@ -153,7 +153,7 @@ export function plain(text, reach, machineOf, titleOf) {
 // "@" lists the tasks in the spaces this chat's agent reaches (the same reach map: a task is reachable when its space
 // is), and a picked one goes to the agent as `[@SHEP-4](task:vm-demo/SHEP-4?folder=~/dev/shop)`: the route from the
 // agent's machine ("" here, "laptop>vm-x" through a hop), then its ID, then the folder whose tasks it is, which
-// `herdr-task show SHEP-4 --folder <folder>` takes (`herdr-task --on vm-demo show ...` on another machine). A task in the
+// `shepherdr-task show SHEP-4 --folder <folder>` takes (`shepherdr-task --on vm-demo show ...` on another machine). A task in the
 // chat's own space leaves the folder out: `[@SHEP-4](task:SHEP-4)`. "@" and not "#": # is spaces, and a task is its
 // agent, like mentioning a person. Agent CLIs' own @file pickers never see it: hc send pastes the words.
 

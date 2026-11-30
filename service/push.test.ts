@@ -47,7 +47,7 @@ test("alerts say what the window's toasts say", () => {
 
 test("an agent's own alert, from its label", () => {
   const snap = { places: [{ id: "sp1", name: "tt-repo", chat: "sp1" }], tasks: [], settings: [] };
-  const terms = [{ address: "t1", state: "live", labels: { "herdr.role": "coordinator", "herdr.alert": JSON.stringify({ id: "x", at: 5, title: "Can't wait", body: "Look now" }) } }];
+  const terms = [{ address: "t1", state: "live", labels: { "shepherdr.role": "coordinator", "shepherdr.alert": JSON.stringify({ id: "x", at: 5, title: "Can't wait", body: "Look now" }) } }];
   const out = agentAlerts(terms, snap, (a) => (a === "t1" ? "sp1" : null), "/nonexistent");
   expect(out).toEqual([{ id: "x", at: 5, title: "#tt-repo · Can't wait", what: "Can't wait", body: "Look now", chat: "sp1", place: "sp1", notify: true }]);
 });
@@ -79,13 +79,13 @@ test("a cleared need gets a quiet replacement even when there is no new alert", 
   expect(ready).toMatchObject({ topic: "ready", tag: "SHOP-1" });
 });
 
-test("SHEP-255: an alert carries the task it is about: its chat's, or a task's helper's by its herdr.task label; a helper of no task's none", () => {
+test("SHEP-255: an alert carries the task it is about: its chat's, or a task's helper's by its shepherdr.task label; a helper of no task's none", () => {
   const snap = { places: [{ id: "sp1", name: "home", chat: "sp1" }], tasks: [{ id: "SHOP-1", place: "sp1" }, { id: "vmb:SHOP-2", place: "vmb/sp2" }], settings: [] };
   const al = (id: string) => JSON.stringify({ id, at: 5, title: "Look", body: "now" });
   const terms = [
-    { address: "t1", name: "worker", state: "live", labels: { "herdr.task": "shop#1", "herdr.alert": al("a") } },
-    { address: "vmb/t2", name: "shop-2-review", state: "live", labels: { "herdr.task": "shop#2", "herdr.role": "reviewer", "herdr.alert": al("b") } },
-    { address: "t3", name: "vm-signin", state: "live", labels: { "herdr.alert": al("c") } },
+    { address: "t1", name: "worker", state: "live", labels: { "shepherdr.task": "shop#1", "shepherdr.alert": al("a") } },
+    { address: "vmb/t2", name: "shop-2-review", state: "live", labels: { "shepherdr.task": "shop#2", "shepherdr.role": "reviewer", "shepherdr.alert": al("b") } },
+    { address: "t3", name: "vm-signin", state: "live", labels: { "shepherdr.alert": al("c") } },
   ];
   const chats: Record<string, string> = { t1: "SHOP-1/worker", "vmb/t2": "shop-2-review", t3: "vm-signin" };
   const out = agentAlerts(terms, snap, (a) => chats[a] ?? null, "/nonexistent");
@@ -98,9 +98,9 @@ test("SHEP-322: an agent's alert names its task by title, never its key (--task 
   const snap = { places: [{ id: "sp1", name: "home", chat: "sp1" }], tasks: [{ id: "SHOP-1", name: "Fix login", place: "sp1" }, { id: "SHOP-3", name: "Docs", place: "sp1" }], settings: [] };
   const al = (id: string, task?: string) => JSON.stringify({ id, at: 5, title: "Look", body: "now", ...(task ? { task, about: true } : {}) });
   const terms = [
-    { address: "t1", name: "worker", state: "live", labels: { "herdr.task": "shop#1", "herdr.alert": al("a") } },
-    { address: "t2", name: "shop-1-review", state: "live", labels: { "herdr.task": "shop#1", "herdr.role": "reviewer", "herdr.alert": al("b") } },
-    { address: "t5", name: "worker2", state: "live", labels: { "herdr.task": "shop#1", "herdr.alert": al("c", "SHOP-3") } },
+    { address: "t1", name: "worker", state: "live", labels: { "shepherdr.task": "shop#1", "shepherdr.alert": al("a") } },
+    { address: "t2", name: "shop-1-review", state: "live", labels: { "shepherdr.task": "shop#1", "shepherdr.role": "reviewer", "shepherdr.alert": al("b") } },
+    { address: "t5", name: "worker2", state: "live", labels: { "shepherdr.task": "shop#1", "shepherdr.alert": al("c", "SHOP-3") } },
   ];
   const out = agentAlerts(terms, snap, (a) => (a === "t1" || a === "t5" ? "SHOP-1/worker" : null), "/nonexistent");
   expect(out.map((a) => [a.title, a.task])).toEqual([["Fix login · Look", "SHOP-1"], ["Fix login · Look", "SHOP-1"], ["Docs · Look", "SHOP-3"]]);

@@ -30,7 +30,7 @@ test("no core: it says so at once", async () => {
 });
 
 // SHEP-324: herdr-core lost the agent (or it exited) and left a plain shell: nothing is typed, the sender is told why.
-const SHELL_T = { address: "t7", state: "live", labels: { "herdr.agent": "claude" }, foreground: { name: "bash", argv: ["/bin/bash"], pid: 9 } };
+const SHELL_T = { address: "t7", state: "live", labels: { "shepherdr.agent": "claude" }, foreground: { name: "bash", argv: ["/bin/bash"], pid: 9 } };
 const CLAUDE_T = { ...SHELL_T, foreground: { name: "claude", argv: ["claude", "--resume", "x"], pid: 10 } };
 
 test("a plain shell in front: nothing typed, refused as no_agent in plain words", async () => {

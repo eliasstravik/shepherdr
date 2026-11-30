@@ -7,19 +7,19 @@ web/shared/              what the page and the service share: types.ts, view.ts 
 web/demo/                the demo (serve.ts, data.ts) and live.ts, a go-between for a throwaway service
 service/                 the always-on service (Bun): the app's API, background work, tailnet sharing (docs/web.md)
 core/                    plain JavaScript the service and the page share
-mods/tasks/bin/          herdr-task (entry) and its herdr_task package
-mods/tasks/bin/herdr_task/layout.py   where Shepherdr's data lives (the one source); core/paths.js says the same
-mods/artifacts/          herdr-artifact (bin/) and ARTIFACTS.md, the guide agents read
+mods/tasks/bin/          shepherdr-task (entry) and its shepherdr_task package
+mods/tasks/bin/shepherdr_task/layout.py   where Shepherdr's data lives (the one source); core/paths.js says the same
+mods/artifacts/          shepherdr-artifact (bin/) and ARTIFACTS.md, the guide agents read
 bin/shepherdr            the installer (install, update, uninstall, doctor); ./install.sh runs it
-bin/                     herdr-secret, herdr-browser, herdr-desktop, sync-shared
+bin/                     shepherdr-secret, shepherdr-browser, shepherdr-desktop, sync-shared
 herdr/open-shepherdr/    the one Herdr mod: an "Open Shepherdr" button
 hooks/                   the agents' question and permission hooks
 templates/               assistant.md, worker.md, reviewer.md: the agents' instructions (herdr-core templates)
 lib/addons.json          a marker 3.1's `shepherdr update` looks for; nothing reads it
-test/                    python tests: repo rules, the installer in throwaway roots, herdr-task
+test/                    python tests: repo rules, the installer in throwaway roots, shepherdr-task
 ```
 
-`herdr-task` and `herdr-artifact` keep their 3.1 paths under `mods/`, so machines on 3.1 and 3.2 find each other's
+`shepherdr-task` and `shepherdr-artifact` keep their 3.1 paths under `mods/`, so machines on 3.1 and 3.2 find each other's
 copies.
 
 ## Rules
@@ -36,11 +36,11 @@ copies.
 ## Where data lives
 
 - Shepherdr's data is in its own folders ([Install](install.md)). Never write a `~/.herdr/...` path in new code.
-  Python reads `layout.Where().path(kind)` (herdr-task: `base.WHERE`), the service `where()` from `service/paths.ts`,
-  a one-file helper (herdr-secret, herdr-artifact) its SHEP block, which `bin/sync-shared` writes from `layout.py`.
+  Python reads `layout.Where().path(kind)` (shepherdr-task: `base.WHERE`), the service `where()` from `service/paths.ts`,
+  a one-file helper (shepherdr-secret, shepherdr-artifact) its SHEP block, which `bin/sync-shared` writes from `layout.py`.
 - A new kind of data: add it to `KINDS` in `layout.py` and `core/paths.js` (`test/test_layout.py` checks they agree),
   then run `bin/sync-shared`.
-- Tests never touch the real folders: herdr-task moves nothing when `HERDR_TASK_STORE`, `HERDR_TASK_SETTINGS` or
+- Tests never touch the real folders: shepherdr-task moves nothing when `SHEPHERDR_TASK_STORE`, `SHEPHERDR_TASK_SETTINGS` or
   `SHEPHERDR_NO_MIGRATE` is set. `shepherdr --root <scratch>` ignores `SHEPHERDR_HOME` and `XDG_*`.
 
 ## Checks
@@ -55,7 +55,7 @@ for f in core/*.js herdr/open-shepherdr/main.js; do node --input-type=module --c
 bun install --frozen-lockfile && bun web/build-plugins.ts
 bunx tsc --noEmit -p . && bun test service core web && bun run build
 bun web/demo/tap-check.ts          # tap sizes on a touch screen, against the build (needs a Chrome; $CHROME)
-for f in install.sh bin/herdr-browser bin/herdr-desktop hooks/*.sh service/restart.sh; do bash -n "$f"; done
+for f in install.sh bin/shepherdr-browser bin/shepherdr-desktop hooks/*.sh service/restart.sh; do bash -n "$f"; done
 python3 -m unittest discover -s test
 ```
 
@@ -76,13 +76,13 @@ folders:
 
 ```bash
 SHEPHERDR_SESSION=try HC_SESSION=try SHEPHERDR_PORT=7801 SHEPHERDR_WEB=off SHEPHERDR_DATA=<scratch> \
-  HERDR_TASK_STORE=<scratch> HERDR_TASK_SETTINGS=<scratch file> SHEPHERDR_NO_MIGRATE=1 bun service/main.ts
+  SHEPHERDR_TASK_STORE=<scratch> SHEPHERDR_TASK_SETTINGS=<scratch file> SHEPHERDR_NO_MIGRATE=1 bun service/main.ts
 bun web/demo/live.ts 7801 <scratch>/token 7802      # a page in front of it, on 127.0.0.1:7802
 ```
 
-Put wrapper scripts for `herdr-task` and `herdr-artifact` first on the PATH, so they run this checkout's copies with
+Put wrapper scripts for `shepherdr-task` and `shepherdr-artifact` first on the PATH, so they run this checkout's copies with
 the same variables. A page can't use the service on 127.0.0.1 by itself, so `live.ts` stands between them and adds
 the token.
 
-Never run the service or herdr-task on a changed `HOME`: a scheduler on another home can overwrite every machine's
+Never run the service or shepherdr-task on a changed `HOME`: a scheduler on another home can overwrite every machine's
 spaces.

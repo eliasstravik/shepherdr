@@ -79,12 +79,12 @@ DATA_PLACES = (".config/shepherdr/", ".local/share/shepherdr/", ".local/state/sh
 
 class HelperOutput(unittest.TestCase):
     """#1429: a helper's output that isn't UTF-8 (agent-desktop's first download wrote a 0x80 byte) never stops the
-    install: herdr-desktop's and herdr-browser's --install and --status are read with what can't be decoded replaced."""
+    install: shepherdr-desktop's and shepherdr-browser's --install and --status are read with what can't be decoded replaced."""
 
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="shepherdr-bytes-")
         os.makedirs(os.path.join(self.root, SHARE, "bin"))
-        for name, ready in (("herdr-desktop", "agent-desktop is ready"), ("herdr-browser", "agent-browser is ready")):
+        for name, ready in (("shepherdr-desktop", "agent-desktop is ready"), ("shepherdr-browser", "agent-browser is ready")):
             with open(os.path.join(self.root, SHARE, "bin", name), "w") as f:
                 f.write(f"printf 'odd \\200 byte\\n' >&2\necho '{name}: {ready}'\n")
         self.sh = installer()
@@ -137,10 +137,10 @@ class Install(unittest.TestCase):
         rec = json.load(open(self.p(RECORD)))
         self.assertEqual(rec["version"], "3.2.26")
         self.assertFalse(os.path.exists(self.p(OLD_RECORD)), "no record in the Herdr app any more")
-        self.assertTrue(os.path.isfile(self.p(SHARE, "mods/tasks/bin/herdr-task")))
-        self.assertEqual(os.path.realpath(self.p(".local/bin/herdr-task")), os.path.realpath(self.p(SHARE, "mods/tasks/bin/herdr-task")))
+        self.assertTrue(os.path.isfile(self.p(SHARE, "mods/tasks/bin/shepherdr-task")))
+        self.assertEqual(os.path.realpath(self.p(".local/bin/shepherdr-task")), os.path.realpath(self.p(SHARE, "mods/tasks/bin/shepherdr-task")))
         # the agents' browser and desktop (Screens): shipped in bin/, linked on the PATH, runnable
-        for name in ("herdr-browser", "herdr-desktop"):
+        for name in ("shepherdr-browser", "shepherdr-desktop"):
             self.assertTrue(os.access(self.p(SHARE, "bin", name), os.X_OK), name)
             self.assertEqual(os.path.realpath(self.p(".local/bin", name)), os.path.realpath(self.p(SHARE, "bin", name)))
             self.assertIn(f"{SHARE}/bin/{name}", rec["files"])
@@ -212,9 +212,9 @@ class Install(unittest.TestCase):
                 self.assertEqual(json.loads(after[k]), json.loads(v), k)
             else:
                 self.assertEqual(after[k], v, k)
-        for name in ("herdr-task", "herdr-browser", "herdr-desktop"):
+        for name in ("shepherdr-task", "shepherdr-browser", "shepherdr-desktop"):
             self.assertFalse(os.path.lexists(self.p(".local/bin", name)), name)
-        self.assertFalse(os.path.exists(self.p(SHARE, "bin/herdr-desktop")))
+        self.assertFalse(os.path.exists(self.p(SHARE, "bin/shepherdr-desktop")))
         self.assertFalse(os.path.exists(self.p(APP, "mods/open-shepherdr")))
         self.assertFalse(os.path.exists(self.p(".codex/hooks.json")), "a hooks file it made goes with its hooks")
         self.assertFalse(os.path.exists(self.p(SHARE, "service")))
@@ -236,7 +236,7 @@ class Install(unittest.TestCase):
             self.assertIn("whole", run("doctor", "--root", root).stdout)
             run("uninstall", "--root", root)
             self.assertFalse(os.path.exists(os.path.join(root, SHARE, "service")))
-            self.assertFalse(os.path.lexists(os.path.join(root, ".local/bin/herdr-task")))
+            self.assertFalse(os.path.lexists(os.path.join(root, ".local/bin/shepherdr-task")))
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
@@ -352,14 +352,14 @@ class Install(unittest.TestCase):
         self.assertFalse(os.path.exists(self.p(".local/share/shepherdr/service/main.ts")))
 
     def test_helpers_run_from_shepherdrs_folder(self):
-        """herdr-task and herdr-artifact run from where the links lead, the artifact guide comes along (#735), and the
+        """shepherdr-task and shepherdr-artifact run from where the links lead, the artifact guide comes along (#735), and the
         installed folder's own sync-shared finds layout.py beside it (doctor runs it)."""
         run("install", "--root", self.root, "--yes")
         share = self.p(SHARE)
         env = {**os.environ, "HOME": self.root}
-        p = subprocess.run([sys.executable, os.path.join(share, "mods/tasks/bin/herdr-task"), "--help"], capture_output=True, text=True, env=env)
+        p = subprocess.run([sys.executable, os.path.join(share, "mods/tasks/bin/shepherdr-task"), "--help"], capture_output=True, text=True, env=env)
         self.assertEqual(p.returncode, 0, p.stderr)
-        p = subprocess.run([sys.executable, os.path.join(share, "mods/artifacts/bin/herdr-artifact"), "guide"], capture_output=True, text=True, env=env)
+        p = subprocess.run([sys.executable, os.path.join(share, "mods/artifacts/bin/shepherdr-artifact"), "guide"], capture_output=True, text=True, env=env)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertTrue(p.stdout.strip())
         p = subprocess.run([sys.executable, os.path.join(share, "bin/sync-shared"), "--check"], capture_output=True, text=True, env=env)
@@ -443,7 +443,7 @@ class Install(unittest.TestCase):
             shutil.rmtree(src, ignore_errors=True)
 
     def test_the_installed_copy_uninstalls_to_its_end(self):
-        """#1430: the installed shepherdr removes its own herdr_task, then still needs layout.py (the sync hold's and
+        """#1430: the installed shepherdr removes its own shepherdr_task, then still needs layout.py (the sync hold's and
         the data folders' paths): uninstall finishes and takes away everything it lists."""
         run("install", "--root", self.root, "--yes")
         with open(self.p(".herdr/sync-hold"), "w") as f:
@@ -463,7 +463,7 @@ class Install(unittest.TestCase):
         src = tempfile.mkdtemp(prefix="shepherdr-src-")
         try:
             s = copy_source(os.path.join(src, "s"))
-            helper = os.path.join(s, "bin", "herdr-secret")
+            helper = os.path.join(s, "bin", "shepherdr-secret")
             text = open(helper).read()
             a = text.index("# ---- SHEP:")
             b = text.index("\n", text.index("# ---- end SHEP ----")) + 1
@@ -471,7 +471,7 @@ class Install(unittest.TestCase):
                 f.write(text[:a] + text[b:])
             up = run("install", "--root", self.root, "--yes", "--source", s).stdout
             self.assertIn("✗ the helpers' paths differ: ", up)
-            self.assertIn("bin/herdr-secret has no SHEP block", up)
+            self.assertIn("bin/shepherdr-secret has no SHEP block", up)
             self.assertIn("NOT DONE: the install isn't whole", up)
             self.assertNotIn("  done. Next:", up)
             self.assertIn("has no SHEP block", run("doctor", "--root", self.root, ok=False).stdout)
@@ -603,9 +603,9 @@ class Install(unittest.TestCase):
         self.assertEqual(r.notes, [])
         with open(moved) as f:
             self.assertEqual(f.read(), kept)
-        # herdr-task reads the moved file: root's task in the shop repo merges right away
+        # shepherdr-task reads the moved file: root's task in the shop repo merges right away
         sys.path.insert(0, os.path.join(ROOT, "mods", "tasks", "bin"))
-        from herdr_task import settings as hs
+        from shepherdr_task import settings as hs
         with mock.patch.object(hs, "SETTINGS", path):
             store = types.SimpleNamespace(loc={"folder": shop, "kind": "repo"})
             self.assertEqual(hs.merge_policy(store, {"space": "sproot"}), "auto")
@@ -661,7 +661,7 @@ class Install(unittest.TestCase):
             f.write("#!/bin/sh\ncase \"$2\" in\n  repos/o/locked/*check-runs*) echo 'gh: Resource not accessible by personal access token (HTTP 403)' >&2; exit 1;;\n"
                     "  *) echo '{}';;\nesac\n")
         os.chmod(gh, 0o755)
-        with mock.patch.dict(os.environ, {"HERDR_TASK_GH": gh}):
+        with mock.patch.dict(os.environ, {"SHEPHERDR_TASK_GH": gh}):
             out = sh.github_checks_check(self.root)
         self.assertEqual(len(out), 1, out)
         self.assertIn("o/locked", out[0])
@@ -809,7 +809,7 @@ class Install(unittest.TestCase):
             tarfile.open(fileobj=io.BytesIO(sh.pack(ROOT))).extractall(src)
             self.assertTrue(sh.is_source(src))
             os.makedirs(os.path.join(root, ".local/bin"))
-            with open(os.path.join(root, ".local/bin/herdr-task"), "w") as f:
+            with open(os.path.join(root, ".local/bin/shepherdr-task"), "w") as f:
                 f.write("#!/bin/sh\necho the old one\n")
             run("install", "--root", root, "--source", src, "--yes", "--force")
             share = os.path.join(root, SHARE)
@@ -820,7 +820,7 @@ class Install(unittest.TestCase):
             names = lambda b: sorted(tarfile.open(fileobj=io.BytesIO(b)).getnames())
             self.assertEqual(names(sh.pack(share)), names(sh.pack(ROOT)))
             run("uninstall", "--root", root)
-            self.assertEqual(open(os.path.join(root, ".local/bin/herdr-task")).read(), "#!/bin/sh\necho the old one\n")
+            self.assertEqual(open(os.path.join(root, ".local/bin/shepherdr-task")).read(), "#!/bin/sh\necho the old one\n")
         finally:
             shutil.rmtree(root, ignore_errors=True)
             shutil.rmtree(src, ignore_errors=True)
@@ -1232,7 +1232,7 @@ class SwitchFromTheWindow(unittest.TestCase):
         lay["children"][0]["size"] = {"px": 312}                       # Herdr saved their sidebar width
         with open(self.p(APP, "layouts/shepherdr.json"), "w") as f:
             json.dump(lay, f)
-        os.makedirs(self.p(APP, "mods/art-abc123"))                    # an artifact's mod, as 3.1's herdr-artifact wrote it
+        os.makedirs(self.p(APP, "mods/art-abc123"))                    # an artifact's mod, as 3.1's shepherdr-artifact wrote it
         with open(self.p(APP, "mods/art-abc123/main.js"), "w") as f:
             f.write("export default {}\n")
         os.makedirs(self.p(APP, "bin/__pycache__"))
@@ -1297,8 +1297,8 @@ class SwitchFromTheWindow(unittest.TestCase):
         self.assertEqual(codex.count("/hooks/ask-hook.sh"), 1)
         # the --guard link is gone; the helpers' links lead into Shepherdr's own folder
         self.assertFalse(os.path.lexists(self.p(".local/bin/herdr-app")))
-        for name, target in (("herdr-task", "mods/tasks/bin/herdr-task"), ("shepherdr", "bin/shepherdr"), ("herdr-secret", "bin/herdr-secret"),
-                             ("herdr-browser", "bin/herdr-browser"), ("herdr-desktop", "bin/herdr-desktop")):
+        for name, target in (("shepherdr-task", "mods/tasks/bin/shepherdr-task"), ("shepherdr", "bin/shepherdr"), ("shepherdr-secret", "bin/shepherdr-secret"),
+                             ("shepherdr-browser", "bin/shepherdr-browser"), ("shepherdr-desktop", "bin/shepherdr-desktop")):
             self.assertEqual(os.path.realpath(self.p(".local/bin", name)), os.path.realpath(self.p(SHARE, target)))
         # what 3.1 kept in Shepherdr's folder and no longer ships is retired with it
         for gone in ("lib", "mods/coordinator", "mods/artifacts/recipe-view.js", "mods/artifacts/core", "service/layout-scripts.ts"):
@@ -1316,8 +1316,8 @@ class SwitchFromTheWindow(unittest.TestCase):
             self.assertEqual(open(self.p(rel)).read(), self.data[rel], rel)
         self.assertEqual(json.load(open(self.p(".herdr/vault.json"))), {"secret": "kept"})
         self.assertEqual(len(json.load(open(self.p(SHARE, "tasks/dev-shop.json")))["tasks"]), 4)
-        # (d) old artifacts are converted once, by the new herdr-artifact's own command when it has one
-        if b'"convert"' in open(self.p(SHARE, "mods/artifacts/bin/herdr-artifact"), "rb").read():
+        # (d) old artifacts are converted once, by the new shepherdr-artifact's own command when it has one
+        if b'"convert"' in open(self.p(SHARE, "mods/artifacts/bin/shepherdr-artifact"), "rb").read():
             self.assertRegex(out, r"  artifacts: |the old artifacts weren't turned into pages")
         self.assertIn("whole", run("doctor", "--root", self.root).stdout)
         # again: a plain update, no second switch
@@ -1328,7 +1328,7 @@ class SwitchFromTheWindow(unittest.TestCase):
 
         # uninstall: the helper 3.1 had set aside is back, the Herdr app as before Shepherdr
         run("uninstall", "--root", self.root)
-        self.assertEqual(open(self.p(".local/bin/herdr-task")).read(), "#!/bin/sh\necho the old one\n")
+        self.assertEqual(open(self.p(".local/bin/herdr-task")).read(), "#!/bin/sh\necho the old one\n")   # old name on purpose: 3.1 set aside this file of the person's
         self.assertEqual(json.load(open(self.p(APP, "keys.json"))), {"global": {"ctrl-k": "mine.open", "alt-1": "space.select:1"}})
         self.assertEqual(sorted(os.listdir(self.p(APP, "mods"))), ["changes"])
         self.assertFalse(os.path.exists(self.p(".codex/hooks.json")), "the hooks file 3.1 made for Codex goes with our hooks")
@@ -1363,7 +1363,7 @@ class SwitchFromTheWindow(unittest.TestCase):
         self.assertFalse(os.path.exists(self.p(OLD_RECORD)))
         self.assertFalse(os.path.exists(self.p(SHARE, "service")))
         self.assertFalse(os.path.exists(self.p(".config/herdr-core/templates/worker.md")))
-        self.assertEqual(open(self.p(".local/bin/herdr-task")).read(), "#!/bin/sh\necho the old one\n")
+        self.assertEqual(open(self.p(".local/bin/herdr-task")).read(), "#!/bin/sh\necho the old one\n")   # old name on purpose: 3.1 set aside this file of the person's
         self.assertFalse(os.path.lexists(self.p(".local/bin/herdr-app")))
         self.assertNotIn("mods/chat", open(self.p(".claude/settings.json")).read())
         self.assertEqual(open(self.p(f"{APP}/data/chat-asks/req/t1.json")).read(), "{}")
@@ -1402,13 +1402,13 @@ class SwitchFromTheWindow(unittest.TestCase):
                 files[rel] = sh.sha_bytes(f"// 3.1.46 {rel}\n".encode())
             backup = P(APP, ".shepherdr-backup", "20260101-120000")
             os.makedirs(os.path.join(backup, ".local/bin"))
-            with open(os.path.join(backup, ".local/bin/herdr-task"), "w") as f:
+            with open(os.path.join(backup, ".local/bin/shepherdr-task"), "w") as f:
                 f.write("#!/bin/sh\necho the old one\n")
             os.makedirs(P(".local/bin"))
-            os.symlink(P(SHARE, "mods/tasks/bin/herdr-task"), P(".local/bin/herdr-task"))
+            os.symlink(P(SHARE, "mods/tasks/bin/shepherdr-task"), P(".local/bin/shepherdr-task"))
             with open(P(RECORD), "w") as f:
                 json.dump({"version": "3.1.46", "web": True, "files": files, "source": ROOT, "root": root, "backups": [backup],
-                           "links": {"herdr-task": P(SHARE, "mods/tasks/bin/herdr-task")}}, f)
+                           "links": {"shepherdr-task": P(SHARE, "mods/tasks/bin/shepherdr-task")}}, f)
             os.makedirs(P(".herdr/tasks"))
             with open(P(".herdr/tasks/a.json"), "w") as f:
                 json.dump({"folder": "/x", "prefix": "WEB", "tasks": [{"id": 1, "title": "Busy", "state": "running"}]}, f)
@@ -1424,7 +1424,7 @@ class SwitchFromTheWindow(unittest.TestCase):
             self.assertNotIn("backups", rec)
             self.assertFalse(os.path.exists(P(APP, "mods")), "no Herdr app here: no button")
             run("uninstall", "--root", root)
-            self.assertEqual(open(P(".local/bin/herdr-task")).read(), "#!/bin/sh\necho the old one\n")
+            self.assertEqual(open(P(".local/bin/shepherdr-task")).read(), "#!/bin/sh\necho the old one\n")
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
@@ -1550,7 +1550,7 @@ class WindowNotices(unittest.TestCase):
 
 
 class AgentBrowser(unittest.TestCase):
-    """herdr-browser finds a usable agent-browser (0.41.1 up to 0.41.x) or installs Shepherdr's own (SHEP-156): the
+    """shepherdr-browser finds a usable agent-browser (0.41.1 up to 0.41.x) or installs Shepherdr's own (SHEP-156): the
     release's binary, checked against the pin's checksum, from a local folder standing in for GitHub."""
 
     def setUp(self):
@@ -1565,7 +1565,7 @@ class AgentBrowser(unittest.TestCase):
         import hashlib
         self.sha = hashlib.sha256(FAKE_RELEASE.encode()).hexdigest()
         self.mine = os.path.join(self.home, ".local/share/shepherdr/agent-browser/0.41.1/agent-browser")
-        self.hb = os.path.join(ROOT, "bin", "herdr-browser")
+        self.hb = os.path.join(ROOT, "bin", "shepherdr-browser")
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -1582,7 +1582,7 @@ class AgentBrowser(unittest.TestCase):
 
     def hbr(self, *args, path=None, url=None, sha=None, **extra):
         env = {"HOME": self.home, "PATH": f"{path or self.on_path(None)}:/usr/bin:/bin",
-               "HERDR_BROWSER_URL": url or "file://" + self.rel, "HERDR_BROWSER_SHA256": sha or self.sha, **fake_ab.ENV, **extra}
+               "SHEPHERDR_BROWSER_URL": url or "file://" + self.rel, "SHEPHERDR_BROWSER_SHA256": sha or self.sha, **fake_ab.ENV, **extra}
         return subprocess.run(["sh", self.hb, *args], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
 
     def status(self, **kw):
@@ -1592,7 +1592,7 @@ class AgentBrowser(unittest.TestCase):
         p = self.hbr("--task", "a#1", "open", "x")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("installing agent-browser 0.41.1", p.stderr)
-        self.assertIn("mine --session herdr-a-1", p.stdout)
+        self.assertIn("mine --session shepherdr-a-1", p.stdout)
         self.assertTrue(os.access(self.mine, os.X_OK))
         self.assertTrue(os.path.exists(os.path.join(self.home, "chrome")), "Chrome: agent-browser install ran")
         st = self.status()
@@ -1623,7 +1623,7 @@ class AgentBrowser(unittest.TestCase):
             f.write('#!/bin/sh\nout=; while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n'
                     'head -c 2097152 /dev/zero > "$out"; sleep 3; cp "%s" "$out"\n' % os.path.join(self.rel, "agent-browser-linux-x64"))
         os.chmod(os.path.join(slow, "curl"), 0o755)
-        p = self.hbr("--install", path=slow, HERDR_BROWSER_PROGRESS_EVERY="1")
+        p = self.hbr("--install", path=slow, SHEPHERDR_BROWSER_PROGRESS_EVERY="1")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("downloading agent-browser 0.41.1: 2.0 MB after", p.stderr)
         self.assertIn("is ready", p.stdout)
@@ -1653,7 +1653,7 @@ class AgentBrowser(unittest.TestCase):
         newer = self.on_path("0.41.2")
         p = self.hbr("--task", "a#1", "open", "x", path=newer)
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn("path --session herdr-a-1", p.stdout)
+        self.assertIn("path --session shepherdr-a-1", p.stdout)
         self.assertNotIn("installing", p.stderr)
         self.assertFalse(os.path.exists(self.mine))
         self.assertEqual(self.hbr("--bin", path=newer).stdout.strip(), os.path.join(newer, "agent-browser"))
@@ -1702,8 +1702,8 @@ class AgentBrowser(unittest.TestCase):
         os.makedirs(os.path.join(root, APP))
         # the PATH without this machine's own agent-browser
         path = ":".join(d for d in os.environ["PATH"].split(":") if not os.path.exists(os.path.join(d, "agent-browser")))
-        env = {**os.environ, "PATH": path, "HERDR_BROWSER_URL": "file://" + self.rel,
-               "HERDR_BROWSER_SHA256": self.sha}
+        env = {**os.environ, "PATH": path, "SHEPHERDR_BROWSER_URL": "file://" + self.rel,
+               "SHEPHERDR_BROWSER_SHA256": self.sha}
         env.pop("SHEPHERDR_AGENT_BROWSER", None)
         sh = lambda *a, **e: subprocess.run([sys.executable, SHEPHERDR, *a], capture_output=True, text=True,
                                             stdin=subprocess.DEVNULL, env={**env, **e})
@@ -1788,4 +1788,4 @@ class DoctorSyncedMachines(unittest.TestCase):
                                     "laptop": {"state": "current", "details": []}}}, f)
         got = mod.machines_needing_fix(root)
         self.assertEqual(got, ["vm-demo needs a fix (its last sync): its link leads to 'default'. "
-                               "`herdr-task machines sync vm-demo` checks again"])
+                               "`shepherdr-task machines sync vm-demo` checks again"])

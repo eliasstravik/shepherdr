@@ -28,13 +28,13 @@ class Repo(unittest.TestCase):
     def test_the_window_is_gone(self):
         """3.2 is one web app: no layout, no window mods, no keys of Shepherdr's own, no shared-module copies, no
         add-on or feature manifest, no herdr.dev listing. Of mods/, only the helpers that keep their 3.1 paths stay
-        (herdr-task, herdr-artifact), and of lib/ only the marker 3.1's `shepherdr update` looks for."""
+        (shepherdr-task, shepherdr-artifact), and of lib/ only the marker 3.1's `shepherdr update` looks for."""
         for gone in ("layouts", "keys.json", "guard", "RECIPE.md", "preview.png", "scripts/parity.py", "lib/COPIES",
                      "lib/features.json", "lib/ui.js", "web/viewer"):
             self.assertFalse(os.path.exists(J(gone)), gone)
         self.assertEqual(sorted(os.listdir(J("mods"))), ["artifacts", "tasks"])
-        self.assertTrue(os.path.isfile(J("mods", "tasks", "bin", "herdr-task")))
-        self.assertTrue(os.path.isfile(J("mods", "artifacts", "bin", "herdr-artifact")))
+        self.assertTrue(os.path.isfile(J("mods", "tasks", "bin", "shepherdr-task")))
+        self.assertTrue(os.path.isfile(J("mods", "artifacts", "bin", "shepherdr-artifact")))
         self.assertTrue(os.path.isfile(J("mods", "artifacts", "ARTIFACTS.md")))
         self.assertEqual(sorted(os.listdir(J("lib"))), ["addons.json"])
         for f in ("ask-hook.sh", "ask-end.py", "session-note.sh"):
@@ -118,12 +118,12 @@ console.log(JSON.stringify(out));"""
             self.assertTrue(os.path.isfile(J("web", "plugins", name, "client.tsx")), f"web/plugins/{name}/client.tsx")
 
     def test_the_build_is_the_one_web_app(self):
-        """package.json builds the web app only (3.1's recipe viewer is gone), plus herdr-mcp's one file beside it (MCP
-        Apps on other machines: herdr-task machines sync ships web/dist/herdr-mcp.mjs), and what the web app no longer
+        """package.json builds the web app only (3.1's recipe viewer is gone), plus shepherdr-mcp's one file beside it (MCP
+        Apps on other machines: shepherdr-task machines sync ships web/dist/shepherdr-mcp.mjs), and what the web app no longer
         uses isn't installed."""
         pkg = json.load(open(J("package.json")))
         self.assertEqual(pkg["scripts"]["build"], "vite build --config web/vite.config.ts"
-                         " && bun build service/mcp/cli.ts --target=node --outfile web/dist/herdr-mcp.mjs")
+                         " && bun build service/mcp/cli.ts --target=node --outfile web/dist/shepherdr-mcp.mjs")
         deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
         for gone in ("tailwindcss", "@tailwindcss/vite", "@heroicons/react", "clsx"):
             self.assertNotIn(gone, deps)
@@ -296,6 +296,32 @@ console.log(JSON.stringify(out));"""
                         found.append(f"{os.path.relpath(p, ROOT)}:{src.count(chr(10), 0, m.start()) + 1}")
         self.assertFalse(found, "a component made inside openDialog's render (use openForm):\n" + "\n".join(found))
 
+    def test_no_old_herdr_names_of_ours(self):
+        """3.2.27: Shepherdr's own tools, tags, labels, variables and folders say shepherdr-, never herdr- (Herdr's name:
+        herdr-core, the Herdr app and herdr.dev keep theirs). The old names stay only where old things are read or moved:
+        the rename itself (rename.py), the reader of old session logs (core/legacy-names.js), the changelog, an old
+        installer kept as a test fixture, the tests of those, and a line that says "old name on purpose"."""
+        import sys
+        sys.path.insert(0, J("mods", "tasks", "bin"))
+        from shepherdr_task.rename import old_in
+        allowed = {"mods/tasks/bin/shepherdr_task/rename.py", "core/legacy-names.js", "CHANGELOG.md", "test/test_rename.py",
+                   "test/home_guard.py", "core/legacy-names.test.js", "test/test_repo.py", "docs/upgrading.md",
+                   "docs/agents-and-terms.md"}
+        files = subprocess.run(["git", "ls-files"], cwd=ROOT, stdout=subprocess.PIPE, universal_newlines=True).stdout.split()
+        bad = []
+        for rel in files:
+            if rel in allowed or rel.startswith("test/fixtures/") or not os.path.isfile(J(rel)):
+                continue
+            try:
+                with open(J(rel), encoding="utf-8") as f:
+                    lines = f.read().split("\n")
+            except UnicodeDecodeError:
+                continue
+            # a "\\n" or "\\t" written in a string hides the word's start from \\b: read it as a space
+            bad += [f"{rel}:{i + 1}: {line.strip()[:120]}" for i, line in enumerate(lines) if old_in(re.sub(r"\\[nt]", " ", line), code=True)
+                    and "old name on purpose" not in line]
+        self.assertEqual(bad, [], "old herdr- names of ours: rename them to shepherdr- (rename.py moves machines over)")
+
     def test_no_leftovers(self):
         for p in text_files():
             name = os.path.basename(p)
@@ -338,7 +364,7 @@ console.log(JSON.stringify(out));"""
         """Every Chrome Shepherdr (or its tests, or a note telling an agent how) starts itself gets --use-mock-keychain
         and --password-store=basic: without them a Mac asks for 'Chromium Safe Storage' in the keychain, again on every
         Deny. A launch line is one naming --user-data-dir, --headless=new or --remote-debugging-port; the flags (or
-        herdr-browser's $NO_KEYCHAIN) must be in it or the lines around it (one argument list)."""
+        shepherdr-browser's $NO_KEYCHAIN) must be in it or the lines around it (one argument list)."""
         launch = re.compile(r"--user-data-dir|--headless=new|--remote-debugging-port")
         files = list(text_files()) + [J("AGENTS.md")]
         for top in ("test", "docs", "web/demo"):
@@ -361,7 +387,7 @@ console.log(JSON.stringify(out));"""
                 ok = "$NO_KEYCHAIN" in near or ("--use-mock-keychain" in near and "--password-store=basic" in near)
                 self.assertTrue(ok, f"{os.path.relpath(f, ROOT)}:{i + 1} starts Chrome without the keychain flags")
         self.assertGreaterEqual(found, 5, "the launch lines were found")
-        browser = open(J("bin", "herdr-browser"), encoding="utf-8").read()
+        browser = open(J("bin", "shepherdr-browser"), encoding="utf-8").read()
         self.assertIn('NO_KEYCHAIN="--use-mock-keychain --password-store=basic"', browser)
 
     def test_version_everywhere(self):
@@ -403,11 +429,11 @@ class NoTaskNumbers(unittest.TestCase):
         for gone in ("PREFIX-n", "by its ID", "config --prefix", "The prefix is yours to pick", "by ID (", "PREFIX-An"):
             self.assertNotIn(gone, a)
         self.assertIn("name a task by its title, never by a key or a number", a)
-        self.assertIn("Every `herdr-task` command takes a task by its title", a)
+        self.assertIn("Every `shepherdr-task` command takes a task by its title", a)
         self.assertIn("never write it in anything the person reads", a)
         self.assertIn("which wait, by title.", a)
         # the news it gets: the title in its words, the key only in the tag
-        for line in re.findall(r"<herdr-news task=\"[A-Z]+-\d+\" event=\"[a-z-]+\">([^<]*)</herdr-news>", a):
+        for line in re.findall(r"<shepherdr-news task=\"[A-Z]+-\d+\" event=\"[a-z-]+\">([^<]*)</shepherdr-news>", a):
             self.assertNotRegex(line, r"\b[A-Z]{2,}-\d+\b", line)
         # what it says to the person, in its examples, never holds a key
         for said in re.findall(r'\("([^"]+)"\)', a):
@@ -437,8 +463,8 @@ class ShellScripts(unittest.TestCase):
         self.assertIn(os.path.join("hooks", "session-note.sh"), names)
         self.assertIn("install.sh", names)
         self.assertIn(os.path.join("hooks", "ask-hook.sh"), names)
-        self.assertIn(os.path.join("bin", "herdr-browser"), names)
-        self.assertIn(os.path.join("bin", "herdr-desktop"), names)
+        self.assertIn(os.path.join("bin", "shepherdr-browser"), names)
+        self.assertIn(os.path.join("bin", "shepherdr-desktop"), names)
 
     def test_no_here_doc_inside_command_substitution(self):
         # $( up to its first ), across lines, holding a here-doc (<< or <<-, not the <<< here-string)
@@ -481,8 +507,8 @@ class ShellScripts(unittest.TestCase):
 
 class SessionNote(unittest.TestCase):
     """SHEP-42, SHEP-48: the chat's SessionStart hook (hooks/session-note.sh) adds every agent's Reactions
-    words (herdr-task _session-note, on or off by its space) to its JSON: an Assistant's, a task worker's, an
-    agent tab's. Outside Herdr it says nothing. hc and herdr-task are fakes."""
+    words (shepherdr-task _session-note, on or off by its space) to its JSON: an Assistant's, a task worker's, an
+    agent tab's. Outside Herdr it says nothing. hc and shepherdr-task are fakes."""
 
     def run_hook(self, role, terminal="t5", stdin=""):
         import shutil
@@ -493,13 +519,13 @@ class SessionNote(unittest.TestCase):
         d = tempfile.mkdtemp()
         log = os.path.join(d, "asked")
         with open(os.path.join(d, "hc"), "w") as f:
-            f.write(f"#!/bin/sh\necho '{json.dumps({'labels': {'herdr.role': role} if role else {}})}'\n")
+            f.write(f"#!/bin/sh\necho '{json.dumps({'labels': {'shepherdr.role': role} if role else {}})}'\n")
         # what _session-note prints: JSON string content, escaped
         with open(os.path.join(d, "words"), "w") as f:
             f.write(json.dumps(' Reactions (on in Settings): <hc react="👀" to="x"/>', ensure_ascii=False)[1:-1])
-        with open(os.path.join(d, "herdr-task"), "w") as f:
+        with open(os.path.join(d, "shepherdr-task"), "w") as f:
             f.write(f"#!/bin/sh\necho \"$@\" >> {log}\ncat {d}/words\n")
-        for x in ("hc", "herdr-task"):
+        for x in ("hc", "shepherdr-task"):
             os.chmod(os.path.join(d, x), 0o755)
         env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}", "HC_TERMINAL_ID": terminal}
         if not terminal:
@@ -515,18 +541,18 @@ class SessionNote(unittest.TestCase):
 
     def test_an_assistant_gets_its_reactions_words(self):
         ctx, asked = self.run_hook("coordinator")
-        self.assertTrue(ctx.startswith("Herdr chat:"))
-        self.assertTrue(ctx.endswith('`herdr-artifact guide` first. Reactions (on in Settings): <hc react="👀" to="x"/>'), ctx[-120:])
+        self.assertTrue(ctx.startswith("Shepherdr chat:"))
+        self.assertTrue(ctx.endswith('`shepherdr-artifact guide` first. Reactions (on in Settings): <hc react="👀" to="x"/>'), ctx[-120:])
         self.assertEqual(asked.split(), ["_session-note", "t5"])
 
     def test_a_worker_and_an_agent_tab_get_theirs_too(self):
         for role, terminal in ((None, "t9"), ("", "t11")):
             ctx, asked = self.run_hook(role, terminal)
-            self.assertTrue(ctx.endswith('`herdr-artifact guide` first. Reactions (on in Settings): <hc react="👀" to="x"/>'), ctx[-120:])
+            self.assertTrue(ctx.endswith('`shepherdr-artifact guide` first. Reactions (on in Settings): <hc react="👀" to="x"/>'), ctx[-120:])
             self.assertEqual(asked.split(), ["_session-note", terminal])
 
     def test_it_passes_on_how_the_session_started(self):
-        """Claude Code and Codex give the hook their JSON on stdin; its source (clear, compact...) goes to herdr-task, so
+        """Claude Code and Codex give the hook their JSON on stdin; its source (clear, compact...) goes to shepherdr-task, so
         an Assistant is pointed back at its instructions after /clear or /compact. None: asked as before."""
         for src in ("clear", "compact", "startup"):
             _, asked = self.run_hook("coordinator", stdin=json.dumps({"session_id": "x", "hook_event_name": "SessionStart", "source": src, "cwd": "/a b"}, indent=1))
@@ -562,7 +588,7 @@ class TestsOnAThrowawayHome(unittest.TestCase):
 
     def test_touching_the_real_home_fails_at_once(self):
         import subprocess
-        hook = os.path.join(home_guard.REAL, ".local", "share", "herdr", "ask", "ask-hook.sh")
+        hook = os.path.join(home_guard.REAL, ".local", "share", "shepherdr-tools", "ask", "ask-hook.sh")
         with self.assertRaises(home_guard.RealHome):
             open(hook)
         with self.assertRaises(home_guard.RealHome):

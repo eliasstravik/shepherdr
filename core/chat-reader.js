@@ -55,7 +55,7 @@ export class ChatReader {
       if (this.path) return false; // keep the conversation already found when its agent ends
       // The agent's last recorded log is still readable when a page opens after it stopped.
       let saved = null;
-      try { saved = JSON.parse(t.labels?.["herdr.resume"] || "null"); } catch {}
+      try { saved = JSON.parse(t.labels?.["shepherdr.resume"] || "null"); } catch {}
       if (typeof saved?.log === "string" && saved.log.startsWith("/") && ["claude", "codex"].includes(saved.kind)) {
         this.fixed(saved.log, saved.kind);
         return true;

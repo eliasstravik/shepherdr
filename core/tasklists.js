@@ -2,22 +2,22 @@
 // Shared core: the source is core/tasklists.js (the window's mods, the service and the web app all use it);
 // bin/sync-shared copies it into each mod in lib/COPIES. Edit core/tasklists.js, never a copy, then run bin/sync-shared.
 //
-// The rule (herdr-task's is_task_list in mods/tasks/bin/herdr_task/store.py; keep them equal): a
+// The rule (shepherdr-task's is_task_list in mods/tasks/bin/shepherdr_task/store.py; keep them equal): a
 // file there is a task list only when it's a JSON object with a string "folder" and a list
-// "tasks". Everything else (herdr-task's own .news.json, .seen.json, .newslog.json, ...; some are
+// "tasks". Everything else (shepherdr-task's own .news.json, .seen.json, .newslog.json, ...; some are
 // lists) is skipped. A folder under a hidden one has a dot slug (~/.config/x: .config-x.json), so
 // file names can't tell them apart.
 
 // Prints each file's name on a line, then the file, then a line of its own between files (output
 // stops at a NUL, so not that). Run with exec("sh", ["-c", READ_LISTS], { on }).
 import { SH } from "./paths.js";
-export const READ_LISTS = SH + 'cd "${HERDR_TASK_STORE:-$SHEP_TASKS}" 2>/dev/null || exit 0; for f in *.json .*.json; do [ -f "$f" ] && printf "%s\\n" "$f" && cat "$f" && printf "\\n@@herdr-task-list@@\\n"; done; true';
+export const READ_LISTS = SH + 'cd "${SHEPHERDR_TASK_STORE:-$SHEP_TASKS}" 2>/dev/null || exit 0; for f in *.json .*.json; do [ -f "$f" ] && printf "%s\\n" "$f" && cat "$f" && printf "\\n@@shepherdr-task-list@@\\n"; done; true';
 
 export const isTaskList = (d) => !!d && typeof d === "object" && !Array.isArray(d) && typeof d.folder === "string" && Array.isArray(d.tasks);
 
 // One of READ_LISTS's files by its name (".autopilot.json": that machine's Autopilot), parsed; null when it isn't there.
 export function fileIn(stdout, name) {
-  for (const x of (stdout ?? "").split("\n@@herdr-task-list@@\n")) {
+  for (const x of (stdout ?? "").split("\n@@shepherdr-task-list@@\n")) {
     const nl = x.indexOf("\n");
     if (x.slice(0, nl) !== name) continue;
     try { return JSON.parse(x.slice(nl + 1)); } catch { return null; }
@@ -28,7 +28,7 @@ export function fileIn(stdout, name) {
 // READ_LISTS's output -> [{ slug, ...list }], task lists only.
 export function taskLists(stdout) {
   const out = [];
-  for (const x of (stdout ?? "").split("\n@@herdr-task-list@@\n")) {
+  for (const x of (stdout ?? "").split("\n@@shepherdr-task-list@@\n")) {
     if (!x.trim()) continue;
     const nl = x.indexOf("\n");
     let d = null;
@@ -79,9 +79,9 @@ for n in sorted(os.listdir(".")):
             body = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
     except (OSError, ValueError):
         continue
-    out.write((n + "\\t" + stamp + "\\n" + body + "\\n@@herdr-task-list@@\\n").encode("utf-8", "replace"))
+    out.write((n + "\\t" + stamp + "\\n" + body + "\\n@@shepherdr-task-list@@\\n").encode("utf-8", "replace"))
 `;
-export const READ_PANEL = SH + 'cd "$SHEP_TASKS" 2>/dev/null || exit 0; p=$1; shift; if command -v python3 >/dev/null 2>&1; then exec python3 -c "$p" "$@"; fi; for f in *.json .*.json; do [ -f "$f" ] && printf "%s\\n" "$f" && cat "$f" && printf "\\n@@herdr-task-list@@\\n"; done; true';
+export const READ_PANEL = SH + 'cd "$SHEP_TASKS" 2>/dev/null || exit 0; p=$1; shift; if command -v python3 >/dev/null 2>&1; then exec python3 -c "$p" "$@"; fi; for f in *.json .*.json; do [ -f "$f" ] && printf "%s\\n" "$f" && cat "$f" && printf "\\n@@shepherdr-task-list@@\\n"; done; true';
 
 // READ_PANEL's arguments: its script, then each file read before with its stamp (sent again only once it changed).
 export const panelArgs = (files) => ["sh", PANEL_PY, ...[...(files ?? new Map())].filter(([, f]) => f.stamp).map(([n, f]) => `${n}\t${f.stamp}`)];
@@ -90,7 +90,7 @@ export const panelArgs = (files) => ["sh", PANEL_PY, ...[...(files ?? new Map())
 // for the next read), warn: words when the read came near what Herdr passes back, else null }.
 export function panelLists(stdout, files = new Map()) {
   const next = new Map();
-  for (const x of (stdout ?? "").split("\n@@herdr-task-list@@\n")) {
+  for (const x of (stdout ?? "").split("\n@@shepherdr-task-list@@\n")) {
     if (!x.trim()) continue;
     const nl = x.indexOf("\n");
     if (nl < 0) continue;
@@ -161,9 +161,9 @@ for n in sorted(os.listdir(".")):
             body = json.dumps(dict(d, tasks=tasks), ensure_ascii=False, separators=(",", ":"))
     except (OSError, ValueError):
         continue
-    out.write((n + "\\t" + stamp + "\\n" + body + "\\n@@herdr-task-list@@\\n").encode("utf-8", "replace"))
+    out.write((n + "\\t" + stamp + "\\n" + body + "\\n@@shepherdr-task-list@@\\n").encode("utf-8", "replace"))
 `;
-export const READ_CHANGES = SH + 'cd "${HERDR_TASK_STORE:-$SHEP_TASKS}" 2>/dev/null || exit 0; p=$1; shift; if command -v python3 >/dev/null 2>&1; then exec python3 -c "$p" "$@"; fi; for f in *.json .*.json; do [ -f "$f" ] && printf "%s\\n" "$f" && cat "$f" && printf "\\n@@herdr-task-list@@\\n"; done; true';
+export const READ_CHANGES = SH + 'cd "${SHEPHERDR_TASK_STORE:-$SHEP_TASKS}" 2>/dev/null || exit 0; p=$1; shift; if command -v python3 >/dev/null 2>&1; then exec python3 -c "$p" "$@"; fi; for f in *.json .*.json; do [ -f "$f" ] && printf "%s\\n" "$f" && cat "$f" && printf "\\n@@shepherdr-task-list@@\\n"; done; true';
 
 // READ_CHANGES's arguments: its script, then each list read before: its name, its stamp and its tasks' hashes.
 export const changesArgs = (files) => ["sh", CHANGES_PY, ...[...(files ?? new Map())].filter(([, f]) => f.stamp).map(([n, f]) => `${n}\t${f.stamp}\t${f.hashes.join(",")}`)];
@@ -173,7 +173,7 @@ export const changesArgs = (files) => ["sh", CHANGES_PY, ...[...(files ?? new Ma
 export function changedLists(stdout, files = new Map()) {
   const next = new Map();
   let stale = false;
-  for (const x of (stdout ?? "").split("\n@@herdr-task-list@@\n")) {
+  for (const x of (stdout ?? "").split("\n@@shepherdr-task-list@@\n")) {
     if (!x.trim()) continue;
     const nl = x.indexOf("\n");
     if (nl < 0) continue;

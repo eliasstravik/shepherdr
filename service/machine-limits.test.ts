@@ -6,7 +6,7 @@ import { join } from "node:path";
 // #1547: Settings › Machines changes a machine's start limits with the rows' own keys (machine.<field>@<machine>)
 const file = join(mkdtempSync(join(tmpdir(), "shep-limits-")), "shepherdr.json");
 writeFileSync(file, JSON.stringify({}));
-process.env.HERDR_TASK_SETTINGS = file;
+process.env.SHEPHERDR_TASK_SETTINGS = file;
 const { Settings } = await import("./settings.ts");
 const { Machines } = await import("./machines.ts");
 

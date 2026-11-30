@@ -8,14 +8,14 @@ import { setConfig, shortcutsOf } from "./next.ts";
 // command's id to its keys (empty: none), null back to its default, Reset all, and single letters on or off.
 function withFile(d: any, fn: (path: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), "shep-470-"));
-  const was = process.env.HERDR_TASK_SETTINGS;
+  const was = process.env.SHEPHERDR_TASK_SETTINGS;
   const path = join(dir, "settings.json");
-  process.env.HERDR_TASK_SETTINGS = path;
+  process.env.SHEPHERDR_TASK_SETTINGS = path;
   try {
     writeFileSync(path, JSON.stringify(d));
     fn(path);
   } finally {
-    process.env.HERDR_TASK_SETTINGS = was;
+    process.env.SHEPHERDR_TASK_SETTINGS = was;
     rmSync(dir, { recursive: true, force: true });
   }
 }

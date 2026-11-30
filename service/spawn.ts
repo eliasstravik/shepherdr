@@ -1,7 +1,7 @@
 // Every program the service starts goes through here, so it lands in Shepherdr's own herdr-core session (session.ts).
 // Bun.spawn and Bun.spawnSync without an `env` hand a child the environment the process started with, not
 // process.env as changed since (Bun 1.4: useSession()'s HC_SESSION never reached a child, and every hc and
-// herdr-task the service ran went to herdr-core's default session; SHEP-294). So each call here gives its child an
+// shepherdr-task the service ran went to herdr-core's default session; SHEP-294). So each call here gives its child an
 // explicit environment: the one asked for (default: process.env now) with HC_SESSION set to the session (unset when
 // SHEPHERDR_SESSION is empty: herdr-core's default). test/test_repo.py refuses a Bun.spawn elsewhere in service/.
 import { SESSION } from "./session.ts";

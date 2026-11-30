@@ -1,5 +1,5 @@
 // SHEP-69 (#589, #591): an Assistant started from its chat, its log through the shared core into the web's chat. Its
-// first message is the role template (with example <herdr-news> lines) and the person's words: the template folds
+// first message is the role template (with example <shepherdr-news> lines) and the person's words: the template folds
 // into one "New session" row, the person's words are their own bubble as typed, and no news row comes of the examples.
 import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -33,7 +33,7 @@ test("the template folds, the person's first words are their own bubble, no news
   const compat = new Compat() as any;
   // what data/chat-first/<slot>.txt holds (the file itself: core/chat-view.test.js firstKeys)
   compat.firstTask = () => asked;
-  const chat = compat.chat("p:local:s1", { conv: c, start: 0, machine: null, addr: "t9", kind: "claude" }, { template: "herdr-assistant", labels: { "herdr.chat.slot": "s1" } });
+  const chat = compat.chat("p:local:s1", { conv: c, start: 0, machine: null, addr: "t9", kind: "claude" }, { template: "shepherdr-assistant", labels: { "shepherdr.chat.slot": "s1" } });
   const rows = chat.messages.map((m: any) => (m.news ? `news ${m.news.ref}` : m.brief ? `brief ${m.brief.label}` : `${m.who}: ${m.text}`));
   expect(rows).toEqual(["brief New session", `you: ${asked}`, "agent: Got it.", "you: Name it <project> please"]);
 });

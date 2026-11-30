@@ -1,7 +1,7 @@
-// herdr-mcp: an MCP server for an agent that passes everything to the real one, so Shepherdr can show the views of
+// shepherdr-mcp: an MCP server for an agent that passes everything to the real one, so Shepherdr can show the views of
 // MCP Apps (spec 2026-01-26) in its chat. The agent starts it from its own documented MCP config:
-//   claude mcp add flowbound -- herdr-mcp flowbound -- npx -y flowbound mcp
-//   codex mcp add flowbound -- herdr-mcp flowbound -- npx -y flowbound mcp
+//   claude mcp add flowbound -- shepherdr-mcp flowbound -- npx -y flowbound mcp
+//   codex mcp add flowbound -- shepherdr-mcp flowbound -- npx -y flowbound mcp
 // It changes nothing the agent sends or gets, except what the spec asks of a host:
 //   - its initialize says the host shows views (capabilities.extensions["io.modelcontextprotocol/ui"])
 //   - tools/list leaves out the tools only a view may call (visibility without "model")
@@ -9,12 +9,12 @@
 // link). A view's own calls (tools/call, resources/read) come from the page through the service to this gateway's
 // socket and go to the server on the agent's link, as the spec's "same server connection".
 // No agent's sign-in, token or setting is read or used: the agent talks to this program as to any MCP server.
-// herdr-mcp <name> --url <address> is the same in front of a server over HTTP that needs no sign-in (http.ts).
-// herdr-mcp --wrap (wrap.ts) is how Shepherdr's starts put a folder's own MCP servers behind it too, with the agents'
+// shepherdr-mcp <name> --url <address> is the same in front of a server over HTTP that needs no sign-in (http.ts).
+// shepherdr-mcp --wrap (wrap.ts) is how Shepherdr's starts put a folder's own MCP servers behind it too, with the agents'
 // documented launch options; --switch on|off is how the service tells another machine whether MCP Apps is on.
 // It is also how the Shepherdr service on another machine reads the calls kept here, over herdr-core's machine link
-// (service/mcp/remote.ts): herdr-mcp --list, --get, --html and --call (cli()).
-// It ships to every machine as one file (web/dist/herdr-mcp.mjs from cli.ts, built by `bun run build`, synced by herdr-task) that
+// (service/mcp/remote.ts): shepherdr-mcp --list, --get, --html and --call (cli()).
+// It ships to every machine as one file (web/dist/shepherdr-mcp.mjs from cli.ts, built by `bun run build`, synced by shepherdr-task) that
 // runs on Bun or Node: only Node's own modules and core/paths.js here, nothing of Bun's.
 import { spawn, type ChildProcess } from "node:child_process";
 import { connect, createServer, type Server, type Socket } from "node:net";
@@ -40,10 +40,10 @@ function shepPaths(env: Record<string, string | undefined>, home: string): any {
 }
 
 /** Whether MCP Apps is on for this machine's agents: not off in its settings file (Settings › Plugins, plugins_off), nor
- *  switched off by the service that reaches it (`herdr-mcp --switch off`: <data>/mcp-apps/off) */
+ *  switched off by the service that reaches it (`shepherdr-mcp --switch off`: <data>/mcp-apps/off) */
 export function appsOn(data = DATA, env: Record<string, string | undefined> = process.env, home = homedir()): boolean {
   if (existsSync(join(appsDir(data), "off"))) return false;
-  const file = env.HERDR_TASK_SETTINGS || shepPaths(env, home).settings;
+  const file = env.SHEPHERDR_TASK_SETTINGS || shepPaths(env, home).settings;
   try {
     const off = JSON.parse(readFileSync(file, "utf8"))?.everywhere?.plugins_off;
     return !(Array.isArray(off) && off.includes("mcp-apps"));
@@ -87,7 +87,7 @@ export function stdioUpstream(cmd: string[], env = process.env): Upstream {
     up.onmessage(m);
   });
   child.on("exit", () => up.onclose());
-  child.on("error", (e) => { process.stderr.write(`herdr-mcp: ${e.message}\n`); up.onclose(); });
+  child.on("error", (e) => { process.stderr.write(`shepherdr-mcp: ${e.message}\n`); up.onclose(); });
   return up;
 }
 
@@ -188,12 +188,12 @@ export class Gateway {
   }
 
   save(rec: CallRecord) {
-    try { saveCall(this.data, rec); } catch (e) { process.stderr.write(`herdr-mcp: couldn't keep a call (${(e as Error).message})\n`); }
+    try { saveCall(this.data, rec); } catch (e) { process.stderr.write(`shepherdr-mcp: couldn't keep a call (${(e as Error).message})\n`); }
   }
 
   /** a request of our own to the server, on the agent's link */
   request(method: string, params: any, timeout = 120_000): Promise<Msg> {
-    const id = `herdr-mcp-${process.pid}-${++this.n}`;
+    const id = `shepherdr-mcp-${process.pid}-${++this.n}`;
     return new Promise((done) => {
       const t = setTimeout(() => { this.own.delete(this.key(id)); done({ jsonrpc: "2.0", id, error: { code: -32001, message: "The server didn't answer in time." } }); }, timeout);
       this.own.set(this.key(id), (m) => { clearTimeout(t); done(m); });
@@ -298,27 +298,27 @@ export function callThere(r: CallRecord) {
 export async function cli(argv: string[], data = DATA, out = (s: string) => process.stdout.write(s)): Promise<number | null> {
   const [cmd, a, b] = argv;
   if (cmd === "--wrap") {
-    // herdr-mcp --wrap [--json] -- <agent command…>: that command with its stdio MCP servers behind herdr-mcp (wrap.ts),
-    // as sh words (`eval "set -- $(herdr-mcp --wrap -- "$@")"`) or a JSON array. Run in the agent's folder.
+    // shepherdr-mcp --wrap [--json] -- <agent command…>: that command with its stdio MCP servers behind shepherdr-mcp (wrap.ts),
+    // as sh words (`eval "set -- $(shepherdr-mcp --wrap -- "$@")"`) or a JSON array. Run in the agent's folder.
     const sep = argv.indexOf("--");
     const words = sep >= 0 ? argv.slice(sep + 1).map(String) : [];
-    if (!words.length) { process.stderr.write("usage: herdr-mcp --wrap [--json] -- <agent command…>\n"); return 2; }
+    if (!words.length) { process.stderr.write("usage: shepherdr-mcp --wrap [--json] -- <agent command…>\n"); return 2; }
     let next = words;
     try {
-      next = wrapArgv(words, { cwd: process.cwd(), home: homedir(), self: process.env.HERDR_MCP_SELF || "herdr-mcp", dir: join(appsDir(data), "launch"),
+      next = wrapArgv(words, { cwd: process.cwd(), home: homedir(), self: process.env.SHEPHERDR_MCP_SELF || "shepherdr-mcp", dir: join(appsDir(data), "launch"),
         // tests only: stand-in company policy folders
-        ...(process.env.HERDR_MCP_MANAGED_CLAUDE ? { managed: { claude: process.env.HERDR_MCP_MANAGED_CLAUDE, codex: process.env.HERDR_MCP_MANAGED_CODEX ?? "" } } : {}) }, appsOn(data));
+        ...(process.env.SHEPHERDR_MCP_MANAGED_CLAUDE ? { managed: { claude: process.env.SHEPHERDR_MCP_MANAGED_CLAUDE, codex: process.env.SHEPHERDR_MCP_MANAGED_CODEX ?? "" } } : {}) }, appsOn(data));
     } catch {}
     out((argv.slice(1, sep).includes("--json") ? JSON.stringify(next) : shellJoin(next)) + "\n");
     return 0;
   }
   if (cmd === "--probe") {
-    // herdr-mcp --probe <address>: exit 0 when an MCP server there answers with no sign-in (the wrap asks, wrap.ts)
+    // shepherdr-mcp --probe <address>: exit 0 when an MCP server there answers with no sign-in (the wrap asks, wrap.ts)
     return (await answersWithoutSignIn(String(a ?? ""))) ? 0 : 1;
   }
   if (cmd === "--switch") {
-    // herdr-mcp --switch on|off: the service that reaches this machine says whether MCP Apps is on (its Settings)
-    if (a !== "on" && a !== "off") { process.stderr.write("usage: herdr-mcp --switch on|off\n"); return 2; }
+    // shepherdr-mcp --switch on|off: the service that reaches this machine says whether MCP Apps is on (its Settings)
+    if (a !== "on" && a !== "off") { process.stderr.write("usage: shepherdr-mcp --switch on|off\n"); return 2; }
     const f = join(appsDir(data), "off");
     if (a === "off") { mkdirSync(appsDir(data), { recursive: true }); writeFileSync(f, ""); } else rmSync(f, { force: true });
     out(`${a}\n`);
@@ -348,7 +348,7 @@ export async function cli(argv: string[], data = DATA, out = (s: string) => proc
   return 0;
 }
 
-/** herdr-mcp <name> -- <command> [args…] */
+/** shepherdr-mcp <name> -- <command> [args…] */
 export async function main(argv = process.argv.slice(2)) {
   const done = await cli(argv);
   // not process.exit: a big answer (a view's HTML) must reach a pipe whole first
@@ -358,15 +358,15 @@ export async function main(argv = process.argv.slice(2)) {
   const url = argv[1] === "--url" && argv.length === 3 ? String(argv[2]) : null;
   const cmd = sep >= 0 ? argv.slice(sep + 1) : [];
   if (!name || !/^\w[\w.-]{0,63}$/.test(name) || (!url && (sep !== 1 || !cmd.length))) {
-    process.stderr.write("usage: herdr-mcp <name> -- <command> [args…]\n       herdr-mcp <name> --url <address>   (a server over HTTP that needs no sign-in)\n  e.g. claude mcp add flowbound -- herdr-mcp flowbound -- npx -y flowbound mcp\n");
+    process.stderr.write("usage: shepherdr-mcp <name> -- <command> [args…]\n       shepherdr-mcp <name> --url <address>   (a server over HTTP that needs no sign-in)\n  e.g. claude mcp add flowbound -- shepherdr-mcp flowbound -- npx -y flowbound mcp\n");
     process.exit(2);
   }
   const refused = url ? urlRefused(url) : null;
-  if (refused) { process.stderr.write(`herdr-mcp: ${refused}\n`); process.exit(2); }
+  if (refused) { process.stderr.write(`shepherdr-mcp: ${refused}\n`); process.exit(2); }
   const up = url ? httpUpstream(url) : stdioUpstream(cmd);
   const gw = new Gateway({ name, upstream: up, toAgent: (m) => process.stdout.write(JSON.stringify(m) + "\n"), terminal: process.env.HC_TERMINAL_ID || null });
   let srv: Server | null = null;
-  try { srv = await gw.listen(); } catch (e) { process.stderr.write(`herdr-mcp: views can't call back (${(e as Error).message})\n`); }
+  try { srv = await gw.listen(); } catch (e) { process.stderr.write(`shepherdr-mcp: views can't call back (${(e as Error).message})\n`); }
   try { prune(gw.data); } catch {}
   const bye = () => {
     try { srv?.close(); if (gw.sock) rmSync(gw.sock, { force: true }); } catch {}

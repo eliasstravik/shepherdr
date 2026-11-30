@@ -1,8 +1,8 @@
 // Which machine keeps the secrets (SecretsHome: core/secrets.js SECRETS_DOC), and, on that machine, every other
-// machine's agent asking for one (herdr.secret.want) answered by herdr-secret serve from the vault here, whether or not
+// machine's agent asking for one (shepherdr.secret.want) answered by shepherdr-secret serve from the vault here, whether or not
 // a window is open (the window's tab bar does it too while no service runs: lib/secrets.js serveRemote).
-// Secrets from the web: an agent's ask (herdr.secret.ask.<NAME> on its terminal) as 2.1's masked card, a value kept
-// in the vault on this machine with herdr-secret set (from stdin: a value is never in a command line, a chat or a log),
+// Secrets from the web: an agent's ask (shepherdr.secret.ask.<NAME> on its terminal) as 2.1's masked card, a value kept
+// in the vault on this machine with shepherdr-secret set (from stdin: a value is never in a command line, a chat or a log),
 // and the agent told by name only (core/secrets.js), as the window's card does. Settings > Secrets lists names only.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { MachineRow } from "./host.ts";
@@ -16,14 +16,14 @@ import { spawn } from "./spawn.ts";
 
 const { NAME, ASK, asksIn, keptLine, declinedLine, SECRETS_DOC, secretsRecord, believeRecord, autoKeeper, followTo, COUNT_SCRIPT } = SC as any;
 const { HOST_DOC, newestHost } = HC as any;
-const VAULT = resolve(process.env.HERDR_SECRET_VAULT || where().vault);
+const VAULT = resolve(process.env.SHEPHERDR_SECRET_VAULT || where().vault);
 const VAULT_DOC = "shepherdr.secret-vault";
 const MARK = where()["secret-remote"];
-// herdr-secret beside this service (Shepherdr's own folder, or a checkout), else the installed one. It runs in
+// shepherdr-secret beside this service (Shepherdr's own folder, or a checkout), else the installed one. It runs in
 // Shepherdr's own herdr-core session, as this service does (session.ts), so both read the same record.
-const BIN = [join(import.meta.dir, "..", "bin", "herdr-secret"), join(HOME, ".local", "share", "shepherdr", "bin", "herdr-secret"), join(HOME, ".local", "bin", "herdr-secret")].find(existsSync) ?? "herdr-secret";
+const BIN = [join(import.meta.dir, "..", "bin", "shepherdr-secret"), join(HOME, ".local", "share", "shepherdr", "bin", "shepherdr-secret"), join(HOME, ".local", "bin", "shepherdr-secret")].find(existsSync) ?? "shepherdr-secret";
 
-/** herdr-secret as installed here. */
+/** shepherdr-secret as installed here. */
 export const secretBin = () => BIN;
 
 /** One secret's value for the service's own use (a Mac's Screen Sharing password: service/screens.ts), never shown
@@ -63,7 +63,7 @@ async function hc(args: string[]) {
   return p.exited;
 }
 
-/** A level as 2.1 names it (all, m:<machine>, p:<machine>:<space>) as herdr-secret's flags, and its words. */
+/** A level as 2.1 names it (all, m:<machine>, p:<machine>:<space>) as shepherdr-secret's flags, and its words. */
 function scope(level: string): { args: string[]; words: string } {
   if (level === "all") return { args: [], words: "Everywhere" };
   // the machine and the space as the window keeps them: another machine's by its name, its space as "<machine>/<id>"
@@ -78,7 +78,7 @@ function scope(level: string): { args: string[]; words: string } {
   throw new Error("Not a place a secret can be kept.");
 }
 
-/** A secret ask that closed without the person keeping or declining it (its agent withdrew it with herdr-secret
+/** A secret ask that closed without the person keeping or declining it (its agent withdrew it with shepherdr-secret
  *  cancel, its terminal is gone, or its task finished): a quiet "No longer needed" line where it was asked. */
 export type SecretEnd = { id: string; address: string; name: string; why: string; at: number; how: string };
 type Seen = { id: string; address: string; name: string; why: string; at: number };
@@ -270,11 +270,11 @@ export class SecretsHome {
         .filter((c) => c.here || !choices.length || choices.some((x) => x.name === c.name)) };
   }
 
-  /** Each other machine's request, once, from here only (herdr-secret serve also refuses a second answer). */
+  /** Each other machine's request, once, from here only (shepherdr-secret serve also refuses a second answer). */
   serve() {
     if (!this.me || !this.here()) return;
     for (const t of this.hub.terminals.values()) {
-      const w = t.labels?.["herdr.secret.want"];
+      const w = t.labels?.["shepherdr.secret.want"];
       if (!w || !t.address.includes("/") || this.served.has(w)) continue;
       this.served.add(w);
       void spawn([BIN, "serve", t.address], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited.catch(() => {});

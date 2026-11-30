@@ -49,7 +49,7 @@ test("a space made on another machine joins the list of spaces, named after its 
   expect(s.d["spaces-chat"].icons).toEqual({ [place]: "🎵" });
   // its Assistant, on its machine, in its folder, labelled for it
   const call = readFileSync(CALLS, "utf8");
-  expect(call).toContain(`run --bg --keep --no-parent --on vmb --cwd ${VMB}/crescendo --label herdr.role=coordinator --label herdr.coordinator.space=${id} --label herdr.space=${id}`);
+  expect(call).toContain(`run --bg --keep --no-parent --on vmb --cwd ${VMB}/crescendo --label shepherdr.role=coordinator --label shepherdr.coordinator.space=${id} --label shepherdr.space=${id}`);
   expect(existsSync(join(APP, "herdr-app-calls"))).toBe(false);
   // in Shepherdr's own session, not herdr-core's default one (SHEP-294)
   const { SESSION } = await import("./session.ts");

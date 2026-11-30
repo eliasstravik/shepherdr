@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-PROBE = Path(__file__).resolve().parents[1] / "mods/tasks/bin/herdr_task/machine.py"
+PROBE = Path(__file__).resolve().parents[1] / "mods/tasks/bin/shepherdr_task/machine.py"
 
 
 class MachineUsage(unittest.TestCase):
