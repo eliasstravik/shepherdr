@@ -304,7 +304,7 @@ Bun.serve<Sock['data'], never>({
       // SHEPHERDR_DEMO_VIEW=<a view's HTML> (its call's result beside it, <file>.result.json): a real server's view
       const real = process.env.SHEPHERDR_DEMO_VIEW
       const result = real ? JSON.parse(await Bun.file(`${real}.result.json`).text()) : { content: [{ type: 'text', text: 'Start' }] }
-      if (what === '') return Response.json({ id: VIEW_ID, server: process.env.SHEPHERDR_DEMO_VIEW_SERVER ?? 'workbench', tool: 'show', args: { view: 'start' }, state: 'done', result, view: { uri: 'ui://workbench/show', sha: 'demo', meta: process.env.SHEPHERDR_DEMO_VIEW_META ? JSON.parse(process.env.SHEPHERDR_DEMO_VIEW_META) : { prefersBorder: false } }, live: true, always: [] })
+      if (what === '') return Response.json({ id: VIEW_ID, server: process.env.SHEPHERDR_DEMO_VIEW_SERVER ?? 'workbench', tool: 'show', args: JSON.parse(process.env.SHEPHERDR_DEMO_VIEW_ARGS ?? '{"view":"start"}'), state: 'done', result, view: { uri: 'ui://workbench/show', sha: 'demo', meta: process.env.SHEPHERDR_DEMO_VIEW_META ? JSON.parse(process.env.SHEPHERDR_DEMO_VIEW_META) : { prefersBorder: false } }, live: true, always: [] })
       if (what === '/html') return new Response(Bun.file(real ?? fileURLToPath(new URL('./view.html', import.meta.url))), { headers: { 'content-type': 'text/plain; charset=utf-8' } })
       if (what === '/sandbox') return new Response(sandboxPage(cspOf(undefined), ''), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; ${cspOf(undefined)}` } })
       // SHEPHERDR_DEMO_DOOR=<its MCP server's address>: the view's own calls go there
