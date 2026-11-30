@@ -1,5 +1,27 @@
 # Changelog
 
+## 3.2.26
+
+### What you will notice first
+
+- A task can now be reviewed by more than one reviewer, for example Claude Code and Codex side by side. They review in
+  parallel, each gets its own line in the task's Settings, and a round passes only when every one of them passes it.
+  One reviewer works as before.
+- Reset in a space's menu starts its Assistant again fresh: a new conversation with only its starting instructions,
+  for one that is stuck or confused. It asks first, and the space's tasks keep running.
+
+### Also
+
+- After `/clear` or `/compact`, an Assistant reads its starting instructions again, on Claude Code and Codex.
+- MCP tool views now also show for agent plugins' MCP servers (Claude Code and Codex plugins you installed) and for a
+  folder's MCP servers over HTTP that need no sign-in. The installed plugin is never changed, and servers with a
+  sign-in stay the agent's own. [MCP Apps](https://github.com/eliasstravik/shepherdr/blob/v3.2.26/docs/mcp-apps.md)
+  has a table of what shows views where.
+
+### Updating
+
+Run `shepherdr update`.
+
 ## 3.2.25
 
 ### What you will notice first
