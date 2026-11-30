@@ -7,7 +7,15 @@
 .mcpv-s{font-size:12px}
 .mcpv-b{position:relative;transition:height .15s ease}
 .mcpv-b iframe{display:block;width:100%;height:100%;border:0;background:transparent}
-.mcpv-l,.mcpv-e{padding:12px;color:var(--muted);font-size:13px;line-height:18px}
+/* until the view has started: its frame loads out of sight, and a few soft lines stand in for it */
+.mcpv-b iframe.mcpv-wait{position:absolute;inset:0;opacity:0}
+.mcpv-sk{display:grid;align-content:start;gap:10px;height:100%;padding:14px 12px;box-sizing:border-box;overflow:hidden}
+.mcpv-sk i{display:block;height:12px;border-radius:6px;background:var(--line);animation:mcpv-pulse 1.2s ease-in-out infinite}
+.mcpv-sk i:nth-child(1){width:42%;height:16px}
+.mcpv-sk i:nth-child(2){width:88%}
+.mcpv-sk i:nth-child(3){width:64%}
+@keyframes mcpv-pulse{50%{opacity:.45}}
+.mcpv-e{padding:12px;color:var(--muted);font-size:13px;line-height:18px}
 .mcpv-e{color:var(--red)}
 .mcpv-ask{display:grid;gap:8px;padding:12px;border-top:1px solid var(--line);background:var(--well)}
 .mcpv-q{font-size:14px;line-height:20px;color:var(--fg);overflow-wrap:anywhere}
@@ -19,8 +27,9 @@
    (Workbench's), else the chat's own header showed through under the view's name */
 .mcpv.full.bare{background:var(--canvas)}
 .mcpv.full.bare .mcpv-h{border-bottom:1px solid var(--line)}
-@media (prefers-reduced-motion:reduce){.mcpv-b{transition:none}}
+@media (prefers-reduced-motion:reduce){.mcpv-b{transition:none}.mcpv-sk i{animation:none}}
 :root[data-motion=reduced] .mcpv-b{transition:none}
+:root[data-motion=reduced] .mcpv-sk i{animation:none}
 /* the chat column's fade mask clips everything inside it, a fixed layer too: off while a view is full screen */
 .scroll:has(.mcpv.full){mask:none!important;-webkit-mask:none!important}
 .mcpv.mcpv-none{margin:0;border:0;opacity:0;pointer-events:none}

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { getView } from './client.tsx'
+import { getView, htmlOf } from './client.tsx'
 
 const real = globalThis.fetch
 afterEach(() => void (globalThis.fetch = real))
@@ -30,4 +30,25 @@ test('a real no is said at once; a machine still away is said after the last try
   expect(getView('api/mcp-apps/on/vm/x', false, 3, now)).rejects.toThrow("vm-2 couldn't be reached.")
   await Bun.sleep(1)
   expect(asked()).toBe(3)
+})
+
+test("a view's HTML is read once for every card showing it; one that failed is read afresh", async () => {
+  const urls: string[] = []
+  let fail = true
+  const get = (async (url: string) => {
+    urls.push(url)
+    await Bun.sleep(5)
+    if (fail) throw new Error('vm-2 couldn\'t be reached.')
+    return '<p>view</p>'
+  }) as unknown as typeof getView
+  const sha = 'a'.repeat(64)
+  expect(htmlOf('api/mcp-apps/on/vm/x', 'vm', sha, get)).rejects.toThrow("vm-2 couldn't be reached.")
+  await Bun.sleep(10)
+  fail = false
+  const all = await Promise.all([htmlOf('api/mcp-apps/on/vm/x', 'vm', sha, get), htmlOf('api/mcp-apps/on/vm/y', 'vm', sha, get), htmlOf('api/mcp-apps/on/vm/z', 'vm', sha, get)])
+  expect(all).toEqual(['<p>view</p>', '<p>view</p>', '<p>view</p>'])
+  expect(urls).toEqual([`api/mcp-apps/on/vm/x/html?sha=${sha}`, `api/mcp-apps/on/vm/x/html?sha=${sha}`])
+  // the same sha on another machine is its own
+  await htmlOf('api/mcp-apps/on/vm-3/x', 'vm-3', sha, get)
+  expect(urls.length).toBe(3)
 })

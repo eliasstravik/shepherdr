@@ -146,3 +146,19 @@ test('a view whose own frame loaded again (only the inner one: Safari) asks init
   expect(sent.map((m) => m.method ?? 'answer')).toEqual(once)
   expect(sent.at(-1)!.params.structuredContent).toEqual({ n: 1 })
 })
+
+test('the host hears when the view is up (its card stops showing a skeleton)', async () => {
+  let up = 0
+  const { b } = setup({}, { ready: () => void up++ })
+  await b.receive(init)
+  expect(up).toBe(0)
+  await b.receive({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} })
+  expect(up).toBe(1)
+})
+
+test('the HTML sent before the sandbox said ready, and again when it does: the sandbox takes the first it gets', async () => {
+  const { b, sent } = setup()
+  b.sendResource()
+  await b.receive({ jsonrpc: '2.0', method: 'ui/notifications/sandbox-proxy-ready', params: {} })
+  expect(sent.map((m) => m.method)).toEqual(['ui/notifications/sandbox-resource-ready', 'ui/notifications/sandbox-resource-ready'])
+})

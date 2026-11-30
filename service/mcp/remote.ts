@@ -4,12 +4,14 @@
 //   shepherdr-mcp --list <since>   the calls started since then: the chats of that machine's agents match their MCP steps
 //   shepherdr-mcp --get <id>       a call, --html <id> its view, --call <id> <b64> a view's own request to that gateway
 // A view's tool calls still ask the person here first (mcp-apps.ts): only a yes goes to that machine.
+import { createHash } from "node:crypto";
 import type { Hub } from "../hub.ts";
 
 export type CallIndexRow = { id: string; server: string; tool: string; args: Record<string, unknown>; at: number; terminal?: string | null };
 
 export const MACHINE = /^[\w.-]{1,64}$/;
 const KEEP_MS = 30 * 86400_000;
+const PAGES_MAX = 32 * 1024 * 1024;
 // hc exec has a bare PATH there: shepherdr-mcp in ~/.local/bin, Bun in ~/.bun/bin
 const SH = 'PATH="$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; exec shepherdr-mcp "$@"';
 
@@ -38,6 +40,11 @@ export class RemoteCalls {
    *  obeys, so agents started there put their MCP servers behind shepherdr-mcp only while it is on */
   allMachines: () => string[] = () => [];
   appsOn: () => boolean = () => true;
+  /** views' HTML kept by its sha (sha256): many calls show one view (every Workbench view is the same page, ~1 MB), so
+   *  it is read from that machine once, not for every card. Newest last; at most PAGES_MAX bytes. */
+  private pages = new Map<string, string>();
+  /** calls read lately, with their view known: a card's HTML and sandbox right after its call need no new read there */
+  private recent = new Map<string, { at: number; call: any }>();
   /** what each machine was last told (shepherdr-mcp --switch), so only a change goes again */
   private told = new Map<string, "on" | "off">();
 
@@ -108,17 +115,47 @@ export class RemoteCalls {
     throw new Error(`${machine} couldn't be reached${r.err ? ` (${r.err.trim().split("\n").pop()})` : ""}.`);
   }
 
-  /** one call there (gateway.ts callThere) or null; throws when that machine couldn't be asked */
-  async get(machine: string, id: string): Promise<any | null> {
+  /** one call there (gateway.ts callThere) or null; throws when that machine couldn't be asked. Within maxAge ms of the
+   *  last read, a call whose view was known then is taken as it was (the sandbox's CSP and the HTML's sha don't change) */
+  async get(machine: string, id: string, maxAge = 0): Promise<any | null> {
+    const key = `${machine}/${id}`;
+    const had = this.recent.get(key);
+    if (maxAge > 0 && had && this.now() - had.at < maxAge) return had.call;
     const out = await this.answer(machine, ["--get", id]);
     if (!out) return null;
-    try { const v = JSON.parse(out.toString("utf8")); return v?.id === id ? v : null; } catch { throw new Error(`${machine}'s answer wasn't readable.`); }
+    let v: any;
+    try { v = JSON.parse(out.toString("utf8")); } catch { throw new Error(`${machine}'s answer wasn't readable.`); }
+    if (v?.id !== id) return null;
+    if (v.view?.sha) {
+      this.recent.set(key, { at: this.now(), call: v });
+      if (this.recent.size > 500) this.recent.delete(this.recent.keys().next().value!);
+    }
+    return v;
   }
 
-  /** its view's HTML, or null; throws when that machine couldn't be asked */
-  async html(machine: string, id: string): Promise<string | null> {
+  /** a view's HTML read before, by its sha, or null */
+  kept(machine: string, sha: string): string | null {
+    const key = `${machine}:${sha}`;
+    const h = this.pages.get(key);
+    if (h === undefined) return null;
+    this.pages.delete(key);
+    this.pages.set(key, h);
+    return h;
+  }
+
+  /** its view's HTML, or null; throws when that machine couldn't be asked. Read there once per sha */
+  async html(machine: string, id: string, sha?: string): Promise<string | null> {
+    const had = sha ? this.kept(machine, sha) : null;
+    if (had !== null) return had;
     const out = await this.answer(machine, ["--html", id]);
-    return out ? out.toString("utf8") : null;
+    if (!out) return null;
+    const h = out.toString("utf8");
+    // kept under its real sha, so a sha asked for never gets another view's HTML
+    this.pages.set(`${machine}:${createHash("sha256").update(h).digest("hex")}`, h);
+    let size = 0;
+    for (const v of this.pages.values()) size += v.length;
+    for (const [k, v] of this.pages) { if (size <= PAGES_MAX || this.pages.size <= 1) break; this.pages.delete(k); size -= v.length; }
+    return h;
   }
 
   /** a view's own request to that machine's gateway (the person's yes was asked here) */
