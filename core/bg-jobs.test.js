@@ -88,7 +88,7 @@ test("the processes have the last say: a job no process holds open is gone", () 
 
 test("Codex: a shell of its own that outlives two looks is a job; its hooks and a shell's own shells aren't", () => {
   const b = new BgJobs();
-  const tree = "ok\n  100     1 codex\n  200   100 /bin/bash -lc npm run dev\n  201   200 node server.js\n  202   200 /bin/sh -c inner\n  300   100 sh -c ~/.codex/herdr-agent-state.sh working\n  400   100 node mcp-server.js\n";
+  const tree = "ok\n  100     1 codex\n  200   100 /bin/bash -lc npm run dev\n  201   200 node server.js\n  202   200 /bin/sh -c inner\n  300   100 sh -c ~/.codex/shepherdr-agent-state.sh working\n  400   100 node mcp-server.js\n";
   b.read("codex", 100, tree, 1000);
   expect(b.list("codex", null)).toEqual([]);
   b.read("codex", 100, tree, 6000);

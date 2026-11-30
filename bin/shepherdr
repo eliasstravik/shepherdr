@@ -25,11 +25,11 @@
 
 What goes where (each under --root, default your home):
   .local/share/shepherdr/               everything Shepherdr runs: the service (service/, core/, web/shared), the built
-                                        web app (web/dist), herdr-task (mods/tasks/bin), herdr-artifact
+                                        web app (web/dist), shepherdr-task (mods/tasks/bin), shepherdr-artifact
                                         (mods/artifacts/bin), the helpers and this installer (bin/), the agents' hooks
                                         (hooks/), the role instructions (templates/), the Herdr button (herdr/)
   .local/share/shepherdr/installed.json what it installed (a sha256 per file), so running it again changes only what changed
-  .local/bin/{herdr-task,herdr-artifact,herdr-secret,herdr-browser,herdr-desktop,herdr-mcp,shepherdr}   links into that folder
+  .local/bin/{shepherdr-task,shepherdr-artifact,shepherdr-secret,shepherdr-browser,shepherdr-desktop,shepherdr-mcp,shepherdr}   links into that folder
   .config/herdr-core/templates/*.md     the Assistant's, worker's and reviewer's instructions
   .config/systemd/user/shepherdr.service    Linux: keeps the service running (systemctl --user)
   Library/LaunchAgents/dev.shepherdr.service.plist   macOS: the same with launchd
@@ -41,7 +41,7 @@ Shepherdr's own folder is replaced whole on update. Never overwritten: a role in
 goes beside it as <file>.new), a key you set, a file by the button's name that isn't ours (--adopt takes it over).
 What it replaces of yours goes to .local/share/shepherdr/.shepherdr-backup/<time>/ first. While it replaces a helper
 or template, a sync hold (sync-hold in Shepherdr's state folder, and .herdr/sync-hold for older helpers) keeps
-herdr-task from sending them to other machines until the install finds itself whole at its end (else `shepherdr doctor`).
+shepherdr-task from sending them to other machines until the install finds itself whole at its end (else `shepherdr doctor`).
 
 From 3.1 (the Herdr-window layout and its mods): one switch. The update waits while tasks are working (it says which;
 --force switches anyway), then takes out what 3.1 put in the Herdr app (its mods, layout, lib/, core/, bin/, keys and
@@ -52,9 +52,9 @@ also on a later update of a machine 3.2.0-3.2.2 switched; `shepherdr window --re
 Shepherdr's own data (tasks, artifacts, settings, secrets, browsers, the service's files) lives in its
 own folders: ~/.config/shepherdr, ~/.local/share/shepherdr, ~/.local/state/shepherdr, ~/.cache/shepherdr
 (SHEPHERDR_HOME or XDG_* move them). install and update move it there from ~/.herdr once, leaving links at
-the old paths (mods/tasks/bin/herdr_task/layout.py):
+the old paths (mods/tasks/bin/shepherdr_task/layout.py):
   shepherdr where                     every path in use, and the move's state
-  shepherdr migrate [--dry-run]       the move now (install, update and herdr-task do it by themselves)
+  shepherdr migrate [--dry-run]       the move now (install, update and shepherdr-task do it by themselves)
   shepherdr migrate --rollback        everything back to ~/.herdr (for an older Shepherdr); `migrate` moves again
   shepherdr migrate --cleanup-legacy  remove the old paths' links, once no machine runs an older Shepherdr
 """
@@ -87,13 +87,13 @@ HOLD = f"{HERDR}/sync-hold"          # older helpers look here; this version's l
 
 
 def layout_mod():
-    """herdr_task/layout.py beside this script (a checkout, the app's copy, or a web-only install's)."""
+    """shepherdr_task/layout.py beside this script (a checkout, the app's copy, or a web-only install's)."""
     here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
     p = os.path.join(here, "mods", "tasks", "bin")
     if p not in sys.path:
         sys.path.insert(0, p)
     sys.dont_write_bytecode = True
-    from herdr_task import layout
+    from shepherdr_task import layout
     return layout
 
 
@@ -120,7 +120,7 @@ def env_for(root):
     return {k: v for k, v in os.environ.items() if k in ("SHEPHERDR_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME") and v.startswith("/")}
 
 
-# Shepherdr's own herdr-core session (service/session.ts, herdr-task's base.SESSION): the service's unit names it, so
+# Shepherdr's own herdr-core session (service/session.ts, shepherdr-task's base.SESSION): the service's unit names it, so
 # every hc and agent the service starts lands there, never in herdr-core's default session (the Herdr app's).
 SESSION = "shepherdr"
 
@@ -169,21 +169,21 @@ def pinned_socket_problem():
             break
         if "=" in ln and ln.split("=", 1)[0].strip() == "socket":
             return (f"{cfg} pins every herdr-core session's socket to {ln.split('=', 1)[1].strip()}: Shepherdr's core ({SESSION}) "
-                    "and the Herdr app's share it, and task agents' own herdr-task calls can be refused. With no task running, "
+                    "and the Herdr app's share it, and task agents' own shepherdr-task calls can be refused. With no task running, "
                     f"remove that line, then stop the core on the old socket (`HC_SOCKET={ln.split('=', 1)[1].strip()} hc server "
                     "stop`): Shepherdr's service starts its own again")
     return None
 
 
 def machines_needing_fix(root):
-    """#1507: the other machines whose last sync found current files but something that stops task agents there (herdr-task
+    """#1507: the other machines whose last sync found current files but something that stops task agents there (shepherdr-task
     machines sync's "needs-fix"), each with what it found and the fix."""
     d = json_file(os.path.join(where_for(root).path("tasks"), ".machines.json")) or {}
     out = []
     for name, e in sorted(((d.get("machines") or {}) if isinstance(d, dict) else {}).items()):
         if isinstance(e, dict) and e.get("state") == "needs-fix":
             out.append(f"{name} needs a fix (its last sync): " + "; ".join(str(x) for x in e.get("details") or [])
-                       + f". `herdr-task machines sync {name}` checks again")
+                       + f". `shepherdr-task machines sync {name}` checks again")
     return out
 
 
@@ -209,6 +209,26 @@ def release_hold(root):
         except FileNotFoundError:
             pass
     return held
+
+
+def rename_names(r, a, home):
+    """3.2.27: Shepherdr's own herdr- names (helpers, tags, labels, MCP entries, ...) moved to shepherdr- on this machine
+    (shepherdr_task/rename.py), before the service starts again. hc and the agents' CLIs only at the real home. Never
+    stops the install: `shepherdr doctor` says what's left."""
+    layout_mod()
+    from shepherdr_task import rename
+    try:
+        res = rename.migrate(home=r.root, dry=a.dry_run, hc=bool(home), cli=bool(home))
+    except Exception as e:
+        r.notes.append(f"the rename from herdr- to shepherdr- didn't finish ({e}); `shepherdr-task rename` tries again")
+        return
+    for line in res["changed"]:
+        say(f"  rename: {'would: ' if a.dry_run else ''}{line}")
+    for line in res["left"]:
+        r.notes.append(f"rename: {line}")
+    if res["waiting"]:
+        r.notes.append(f"rename: {res['waiting']} agent(s) started before this update keep a stand-in for the old herdr- "
+                       "commands; each restarts on its own conversation once idle, then the stand-ins go")
 
 
 def move_data(r, a, home):
@@ -300,7 +320,7 @@ MERGE_NAMES = {"ask": "When I mark it as done", "checks": "When checks pass", "a
 
 
 def repo_folder(folder):
-    """The repo's main checkout a folder is in (as herdr-task keys a folder's tasks), else the folder itself."""
+    """The repo's main checkout a folder is in (as shepherdr-task keys a folder's tasks), else the folder itself."""
     if not folder or not os.path.isdir(folder):
         return folder
     try:
@@ -461,11 +481,11 @@ def move_repo_settings(r, a, root):
         r.notes.append(f"what moved where is in {short(out)}")
 
 
-# Helpers on the PATH: their name, and where the link leads (under Shepherdr's own folder). herdr-task and
-# herdr-artifact keep their 3.1 paths, so machines on 3.1 and 3.2 find each other's copies.
-LINKS = {"herdr-task": "mods/tasks/bin/herdr-task", "herdr-artifact": "mods/artifacts/bin/herdr-artifact",
-         "herdr-secret": "bin/herdr-secret", "herdr-browser": "bin/herdr-browser", "herdr-desktop": "bin/herdr-desktop",
-         "herdr-mcp": "bin/herdr-mcp", "shepherdr": "bin/shepherdr"}
+# Helpers on the PATH: their name, and where the link leads (under Shepherdr's own folder). shepherdr-task and
+# shepherdr-artifact keep their 3.1 paths, so machines on 3.1 and 3.2 find each other's copies.
+LINKS = {"shepherdr-task": "mods/tasks/bin/shepherdr-task", "shepherdr-artifact": "mods/artifacts/bin/shepherdr-artifact",
+         "shepherdr-secret": "bin/shepherdr-secret", "shepherdr-browser": "bin/shepherdr-browser", "shepherdr-desktop": "bin/shepherdr-desktop",
+         "shepherdr-mcp": "bin/shepherdr-mcp", "shepherdr": "bin/shepherdr"}
 # Written by Herdr into each mod (editor types): never ours, never touched.
 GENERATED = {"gpui-kit.d.ts", "jsconfig.json"}
 SKIP = {"__pycache__", ".DS_Store"}
@@ -670,7 +690,7 @@ def walk_files(top):
 
 def share_items(src):
     """Everything that goes into Shepherdr's own folder: the service (its TypeScript runs on Bun as it is), the
-    shared core, the built web app, herdr-task, herdr-artifact, the helpers, the hooks, the role instructions, the
+    shared core, the built web app, shepherdr-task, shepherdr-artifact, the helpers, the hooks, the role instructions, the
     Herdr button and the installer. That folder is then a whole source to install another machine from (Serve from:
     `shepherdr web install-on` packs it)."""
     items = [("share", f"{SHARE}/{f}", os.path.join(src, f)) for f in ("package.json", "install.sh")]
@@ -687,7 +707,7 @@ def share_items(src):
         for f in walk_files(os.path.join(src, top)) if os.path.isdir(os.path.join(src, top)) else []:
             if top != "templates" or f.endswith(".md"):
                 items.append(("share", f"{SHARE}/{top}/{f}", os.path.join(src, top, f)))
-    # the artifact guide (`herdr-artifact guide` reads it from beside its bin/)
+    # the artifact guide (`shepherdr-artifact guide` reads it from beside its bin/)
     guide = os.path.join(src, "mods", "artifacts", "ARTIFACTS.md")
     if os.path.isfile(guide):
         items.append(("share", f"{SHARE}/mods/artifacts/ARTIFACTS.md", guide))
@@ -748,7 +768,7 @@ def unit_text(root, bun, port=None):
     from its service.json, so this is the only place it is set. SHEPHERDR_HOME and XDG_* as the installer saw them go
     along, so the service finds the same folders, and HC_SESSION, so its agents land in Shepherdr's own session."""
     main = os.path.join(root, SHARE, "service", "main.ts")
-    # hc, herdr-task and the helpers live in ~/.local/bin, which a user service's PATH lacks; and the tools herdr-task
+    # hc, shepherdr-task and the helpers live in ~/.local/bin, which a user service's PATH lacks; and the tools shepherdr-task
     # and the agents run (gh, git, node, agent-browser, the CLIs…) where this install finds them (mise, nvm, brew…)
     # hc (herdr-core) too, wherever it is: a Nix or other package manager's install isn't in ~/.local/bin (GitHub #1048)
     tools = ["hc", "herdr-app", "gh", "git", "node", "agent-browser", "claude", "codex", "python3", "tailscale", "pw-record",
@@ -931,7 +951,7 @@ def web_outcome(root, since, port=None, wait=15):
 def fence_worktrees(r):
     """GitHub #1132: our package.json (type: module) sits above the task worktrees folder, so Node ran a repo with
     none of its own (its tests, a git hook's require()) as ESM there. A plain package.json in that folder stops Node's
-    search; herdr-task writes the same for new worktrees (launch.fence_node). A file already there stays."""
+    search; shepherdr-task writes the same for new worktrees (launch.fence_node). A file already there stays."""
     d = r.p(f"{SHARE}/worktrees")
     path = os.path.join(d, "package.json")
     if r.dry or not os.path.isdir(d) or os.path.lexists(path):
@@ -952,7 +972,7 @@ def service_running(root):
 
 def stop_service(r, home):
     """Before an install or update swaps files: the running service (and the old helpers it runs) would read files
-    while they move, and crashed on ones gone a moment (ENOENT on herdr-task's or herdr-secret's files). It stops,
+    while they move, and crashed on ones gone a moment (ENOENT on shepherdr-task's or shepherdr-secret's files). It stops,
     and cmd_install starts it again after, also when the install fails halfway. True when it stopped one."""
     if not home or r.dry or not has_unit(r.root) or not service_running(r.root):
         return False
@@ -1326,10 +1346,10 @@ def set_hooks(r, rec, add):
 
 
 # ---- agent-browser (the task browser, SHEP-156) ------------------------------------------------
-# herdr-browser owns it: which versions work, where Shepherdr's own copy goes, how it's fetched. Install, update and
+# shepherdr-browser owns it: which versions work, where Shepherdr's own copy goes, how it's fetched. Install, update and
 # doctor only ask it (--install, --status), as the installed copy, with the root's home.
 def browser_helper(root):
-    p = os.path.join(root, SHARE, "bin", "herdr-browser")
+    p = os.path.join(root, SHARE, "bin", "shepherdr-browser")
     return p if os.path.isfile(p) else None
 
 
@@ -1358,7 +1378,7 @@ def ensure_agent_browser(r, home):
     if not hb or browser_off(r.root):
         return
     if r.dry:
-        say("  agent-browser: would make sure it's here (herdr-browser --install)")
+        say("  agent-browser: would make sure it's here (shepherdr-browser --install)")
         return
     try:   # what can't be decoded is replaced: a helper's odd byte never stops the install (#1429)
         p = subprocess.run(["sh", hb, "--install"], capture_output=True, text=True, errors="replace",
@@ -1367,8 +1387,8 @@ def ensure_agent_browser(r, home):
         line = out[-1] if out else ""
         ok = p.returncode == 0
     except (OSError, subprocess.SubprocessError) as e:
-        line, ok = f"herdr-browser --install didn't finish ({e})", False
-    line = line.replace("herdr-browser: ", "", 1)
+        line, ok = f"shepherdr-browser --install didn't finish ({e})", False
+    line = line.replace("shepherdr-browser: ", "", 1)
     if ok:
         say(f"  {line}")
     else:
@@ -1376,13 +1396,13 @@ def ensure_agent_browser(r, home):
 
 
 # ---- agent-desktop (the agents' desktop, SHEP-346) ----------------------------------------------
-# herdr-desktop owns it, as herdr-browser owns agent-browser: the pin, Shepherdr's own copy, how it's fetched. Install,
+# shepherdr-desktop owns it, as shepherdr-browser owns agent-browser: the pin, Shepherdr's own copy, how it's fetched. Install,
 # update and doctor only ask it (--install, --status), as the installed copy, with the root's home.
 SCREEN_SHARING_SECRET = "SCREEN_SHARING_PASSWORD"   # a Mac's Screen Sharing password, kept as a secret by that name
 
 
 def desktop_helper(root):
-    p = os.path.join(root, SHARE, "bin", "herdr-desktop")
+    p = os.path.join(root, SHARE, "bin", "shepherdr-desktop")
     return p if os.path.isfile(p) else None
 
 
@@ -1396,27 +1416,27 @@ def ensure_agent_desktop(r, home):
     if not hd or browser_off(r.root):
         return
     if r.dry:
-        say("  agent-desktop: would make sure it's here (herdr-desktop --install)")
+        say("  agent-desktop: would make sure it's here (shepherdr-desktop --install)")
         return
     try:   # what can't be decoded is replaced: a helper's odd byte never stops the install (#1429)
         p = subprocess.run(["sh", hd, "--install"], capture_output=True, text=True, errors="replace",
                            env=browser_env(r.root), stdin=subprocess.DEVNULL, timeout=900)
         ok = p.returncode == 0
-        out = [x.replace("herdr-desktop: ", "", 1) for x in (p.stdout + "\n" + p.stderr).splitlines()
-               if x.strip() and not x.startswith(("herdr-desktop: installing", "herdr-desktop: downloading"))]
+        out = [x.replace("shepherdr-desktop: ", "", 1) for x in (p.stdout + "\n" + p.stderr).splitlines()
+               if x.strip() and not x.startswith(("shepherdr-desktop: installing", "shepherdr-desktop: downloading"))]
     except (OSError, subprocess.SubprocessError) as e:
-        out, ok = [f"herdr-desktop --install didn't finish ({e})"], False
+        out, ok = [f"shepherdr-desktop --install didn't finish ({e})"], False
     if ok:
         say(f"  {out[0]}" if out else "  agent-desktop is ready")
         # still missing here (a display server, a Mac's permissions): only the person can do those, doctor says them too
         r.notes.extend(f"the agents' desktop: {x}" for x in out[1:])
     else:
-        r.notes.append(f"the agents' desktop: {out[-1] if out else 'herdr-desktop --install failed'}")
+        r.notes.append(f"the agents' desktop: {out[-1] if out else 'shepherdr-desktop --install failed'}")
 
 
 def secret_names(root):
-    """The secrets' names this machine can use (herdr-secret names), or None when it can't say."""
-    hs = os.path.join(root, ".local", "bin", "herdr-secret")
+    """The secrets' names this machine can use (shepherdr-secret names), or None when it can't say."""
+    hs = os.path.join(root, ".local", "bin", "shepherdr-secret")
     if not os.path.isfile(hs):
         return None
     try:
@@ -1430,7 +1450,7 @@ def secret_names(root):
 def agent_desktop_state(root, root_is_home):
     """doctor's lines on the agents' desktop: agent-desktop, and on a Mac what only the person can switch on there
     (Accessibility, Screen Recording, Screen Sharing with its VNC password, that password kept as a secret). [] when
-    there's no herdr-desktop here or the browser add-on is off."""
+    there's no shepherdr-desktop here or the browser add-on is off."""
     hd = desktop_helper(root)
     if not hd or browser_off(root):
         return []
@@ -1439,41 +1459,41 @@ def agent_desktop_state(root, root_is_home):
                            env=browser_env(root), stdin=subprocess.DEVNULL, timeout=60)
         st = json.loads(p.stdout)
     except (OSError, ValueError, subprocess.SubprocessError):
-        return ["the agents' desktop: herdr-desktop --status didn't answer"]
+        return ["the agents' desktop: shepherdr-desktop --status didn't answer"]
     lines = []
     if st.get("ok"):
         where = "Shepherdr's own copy" if st.get("from") == "shepherdr" else st.get("bin")
         lines.append(f"agent-desktop {st.get('version') or ''} for the agents' desktop ({where})".replace("  ", " "))
     else:
-        lines.append("the agents' desktop: " + (st.get("problem") or "agent-desktop isn't usable").replace("herdr-desktop: ", "", 1))
+        lines.append("the agents' desktop: " + (st.get("problem") or "agent-desktop isn't usable").replace("shepherdr-desktop: ", "", 1))
     problem = st.get("problem") or ""
     lines += [f"the agents' desktop: {x}" for x in st.get("needs") or [] if x not in problem]
     if st.get("driver") == "shared" and root_is_home:
         names = secret_names(root)
         if names is not None and SCREEN_SHARING_SECRET not in names:
             lines.append(f"the agents' desktop: Shepherdr has no Screen Sharing password for this Mac: give it as the secret "
-                         f"{SCREEN_SHARING_SECRET} (herdr-secret set {SCREEN_SHARING_SECRET}), the one set under \"VNC viewers "
+                         f"{SCREEN_SHARING_SECRET} (shepherdr-secret set {SCREEN_SHARING_SECRET}), the one set under \"VNC viewers "
                          "may control screen with password\"")
     return lines
 
 
 def codex_sandbox_state(root_is_home):
     """doctor's line when Codex's sandbox (bwrap) can't start on this machine (SHEP-227, #998), else None.
-    herdr-task's own check, asked once and kept: `herdr-task sandbox` gives the fix."""
+    shepherdr-task's own check, asked once and kept: `shepherdr-task sandbox` gives the fix."""
     if not root_is_home or not shutil.which("codex"):
         return None
     try:
         layout_mod()
-        from herdr_task import sandbox
+        from shepherdr_task import sandbox
         broken = sandbox.check()
     except Exception:
         return None
     return (f"Codex's sandbox can't start here ({broken.get('error') or 'bwrap refused'}): Codex workers and "
-            "reviewers can't run commands. `herdr-task sandbox` says the fix") if broken else None
+            "reviewers can't run commands. `shepherdr-task sandbox` says the fix") if broken else None
 
 
 def agent_browser_state(root):
-    """doctor's line on agent-browser, or None (no herdr-browser here, or the browser add-on is off)."""
+    """doctor's line on agent-browser, or None (no shepherdr-browser here, or the browser add-on is off)."""
     hb = browser_helper(root)
     if not hb or browser_off(root):
         return None
@@ -1482,11 +1502,11 @@ def agent_browser_state(root):
                            env=browser_env(root), stdin=subprocess.DEVNULL, timeout=30)
         st = json.loads(p.stdout)
     except (OSError, ValueError, subprocess.SubprocessError):
-        return "the task browser: herdr-browser --status didn't answer"
+        return "the task browser: shepherdr-browser --status didn't answer"
     if st.get("ok"):
         where = "Shepherdr's own copy" if st.get("from") == "shepherdr" else st.get("bin")
         return f"agent-browser {st.get('version')} for the task browser ({where})"
-    return "the task browser: " + (st.get("problem") or "agent-browser isn't usable").replace("herdr-browser: ", "", 1)
+    return "the task browser: " + (st.get("problem") or "agent-browser isn't usable").replace("shepherdr-browser: ", "", 1)
 
 
 def check_tools(root_is_home):
@@ -1617,7 +1637,7 @@ def carry_old(rec, old):
 
 
 def leave_window(r, old, notices=None):
-    """Takes out what a 3.1 install put in the Herdr app: its mods (and the art-<id> mods the old herdr-artifact
+    """Takes out what a 3.1 install put in the Herdr app: its mods (and the art-<id> mods the old shepherdr-artifact
     wrote), its layout, lib/, core/, bin/, the keys it merged into keys.json (the person's from before put back) and
     the --guard link. A file the person changed, or put into one of those mods, is backed up first. The Herdr app
     is left working with its own layouts and mods. The old hooks go in set_hooks, the old links in link_helpers."""
@@ -1657,7 +1677,7 @@ def leave_window(r, old, notices=None):
                 shutil.rmtree(r.p(top))
         except OSError as e:
             raise Stop(f"can't remove {top} (Shepherdr 3.2 has no window mods): {e.strerror}. Fix that and run this again.")
-    for d in arts:   # generated from the artifacts, which stay where they are (herdr-artifact convert makes them pages)
+    for d in arts:   # generated from the artifacts, which stay where they are (shepherdr-artifact convert makes them pages)
         r.backup(f"{APP}/mods/{d}", move=True)
     for rel in rest:
         if fsha(rel, read(r.p(rel))) != files[rel]:
@@ -1780,7 +1800,7 @@ def forget_old_record(r):
 
 
 def carry_env():
-    """herdr-task carry-over's environment: no session of the caller's (it picks each one itself), but the caller's own
+    """shepherdr-task carry-over's environment: no session of the caller's (it picks each one itself), but the caller's own
     terminal when that is in the default session (an agent there running the update), which it never ends."""
     env = {k: v for k, v in os.environ.items() if k not in ("HC_SESSION", "HC_SOCKET", "HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_CORE_ID")}
     if os.environ.get("HC_TERMINAL_ID") and os.environ.get("HC_SESSION") in (None, "", "default"):
@@ -1790,9 +1810,9 @@ def carry_env():
 
 def agents_left_behind(root, run=subprocess.run):
     """doctor's lines for Shepherdr's agents (an Assistant, a task's agent) still in herdr-core's default session, where
-    Shepherdr doesn't see them: the installed herdr-task's `carry-over --agents --dry-run`, read-only. [] when there
-    are none, or it can't be asked (no hc, an older herdr-task)."""
-    helper = os.path.join(root, SHARE, "mods", "tasks", "bin", "herdr-task")
+    Shepherdr doesn't see them: the installed shepherdr-task's `carry-over --agents --dry-run`, read-only. [] when there
+    are none, or it can't be asked (no hc, an older shepherdr-task)."""
+    helper = os.path.join(root, SHARE, "mods", "tasks", "bin", "shepherdr-task")
     if not os.path.isfile(helper) or not shutil.which("hc"):
         return []
     try:
@@ -1803,7 +1823,7 @@ def agents_left_behind(root, run=subprocess.run):
         return []
     rows = out.get("agents") if isinstance(out, dict) else None
     return [f"{x.get('name', 'an agent')} ({x.get('address')}) still runs in herdr-core's default session, outside Shepherdr: "
-            + ("`herdr-task carry-over` moves it into Shepherdr's session" if x.get("state") == "would-move" else x.get("why") or "it stays there")
+            + ("`shepherdr-task carry-over` moves it into Shepherdr's session" if x.get("state") == "would-move" else x.get("why") or "it stays there")
             for x in rows or [] if isinstance(x, dict)]
 
 
@@ -1815,7 +1835,7 @@ STALE_RECORDS = {"shepherdr.secrets": ("Shepherdr's record of which machine keep
 
 
 def link_words(x):
-    """SHEP-310: a link in Shepherdr's session that another herdr-core answers on (herdr-task carry-over's "links" row),
+    """SHEP-310: a link in Shepherdr's session that another herdr-core answers on (shepherdr-task carry-over's "links" row),
     in plain words with what to run."""
     fix = " && ".join(f"`{c}`" for c in x.get("fix") or [])
     head = (f"the link to {x['name']} is broken: a different herdr-core answers there now (it was set up again since it was linked), "
@@ -1823,15 +1843,15 @@ def link_words(x):
     if x.get("state") == "relinked":
         return f"the link to {x['name']} was broken (a different herdr-core answered there): linked again"
     if x.get("state") == "would-relink":
-        return f"{head}: `herdr-task carry-over` links it again" + (f" (by hand: {fix})" if fix else "")
+        return f"{head}: `shepherdr-task carry-over` links it again" + (f" (by hand: {fix})" if fix else "")
     return f"{head}; it wasn't linked again ({x.get('why') or 'it failed'})" + (f": run {fix}" if fix else "")
 
 
 def records_naming_nobody(root, run=subprocess.run):
     """doctor's lines for a link another herdr-core answers on (SHEP-310), and for a record (who keeps the secrets, Serve from) in Shepherdr's session that names a machine by an
-    id no machine has: the installed herdr-task's `carry-over --records --dry-run`, read-only. [] when none does, or it
-    can't be asked (no hc, an older herdr-task)."""
-    helper = os.path.join(root, SHARE, "mods", "tasks", "bin", "herdr-task")
+    id no machine has: the installed shepherdr-task's `carry-over --records --dry-run`, read-only. [] when none does, or it
+    can't be asked (no hc, an older shepherdr-task)."""
+    helper = os.path.join(root, SHARE, "mods", "tasks", "bin", "shepherdr-task")
     if not os.path.isfile(helper) or not shutil.which("hc"):
         return []
     try:
@@ -1847,17 +1867,17 @@ def records_naming_nobody(root, run=subprocess.run):
         what, harm, fix = STALE_RECORDS[x["name"]]
         on = f" on {x['machine']}" if x.get("machine") else ""
         if x["state"] == "would-repair":
-            lines.append(f"{what}{on} still names a machine by its id from before 3.2, so {harm}: `herdr-task carry-over` changes it to that machine's id now")
+            lines.append(f"{what}{on} still names a machine by its id from before 3.2, so {harm}: `shepherdr-task carry-over` changes it to that machine's id now")
         else:
             lines.append(f"{what}{on} names a machine none here knows (id {str(x.get('id'))[:12]}), so {harm}: "
-                         f"`herdr-task carry-over` repairs it when the old id is still known; if it stays, {fix}")
+                         f"`shepherdr-task carry-over` repairs it when the old id is still known; if it stays, {fix}")
     return lines
 
 
 def carry_over_session(r, rec, home, run=subprocess.run, links_only=False):
     """At the switch, once the files are in place and before the service starts: what 3.1 kept in herdr-core's
     default session (the shared document with the spaces, who keeps the secrets, Serve from, the window's spaces,
-    the machines) goes into Shepherdr's own session, and 3.1's scheduler there is removed: the new herdr-task's own
+    the machines) goes into Shepherdr's own session, and 3.1's scheduler there is removed: the new shepherdr-task's own
     `carry-over`, which replaces nothing and is safe to run again. Only on the real home: a scratch root has no
     herdr-core of its own. Never stops the install: what didn't go is a note, and the record says so (rec
     "carry_over": "done" | "waiting"), so the next update tries again. links_only (SHEP-310, every other update): only
@@ -1865,10 +1885,10 @@ def carry_over_session(r, rec, home, run=subprocess.run, links_only=False):
     if not home:
         return
     if r.dry:
-        say("  session: would " + ("link again any machine another herdr-core answers on (herdr-task carry-over --links)" if links_only else
-                                   "carry Shepherdr's documents and machines over from herdr-core's default session (herdr-task carry-over)"))
+        say("  session: would " + ("link again any machine another herdr-core answers on (shepherdr-task carry-over --links)" if links_only else
+                                   "carry Shepherdr's documents and machines over from herdr-core's default session (shepherdr-task carry-over)"))
         return
-    helper = r.p(f"{SHARE}/mods/tasks/bin/herdr-task")
+    helper = r.p(f"{SHARE}/mods/tasks/bin/shepherdr-task")
     env = carry_env()
     out, err = None, ""
     if links_only:
@@ -1876,7 +1896,7 @@ def carry_over_session(r, rec, home, run=subprocess.run, links_only=False):
             p = run([sys.executable, helper, "carry-over", "--links", "--json"], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=300)
             out = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else None
         except (OSError, subprocess.SubprocessError, ValueError, IndexError):
-            out = None   # an older herdr-task has no --links: nothing to say
+            out = None   # an older shepherdr-task has no --links: nothing to say
         say_links(r, out if isinstance(out, dict) else {})
         return
     try:
@@ -1887,8 +1907,8 @@ def carry_over_session(r, rec, home, run=subprocess.run, links_only=False):
         err = err or str(e)
     if not isinstance(out, dict):
         rec["carry_over"] = "waiting"
-        r.notes.append(f"Shepherdr's data in herdr-core's default session wasn't carried over ({(err.splitlines() or ['herdr-task carry-over failed'])[-1]}): "
-                       "`herdr-task carry-over` tries again")
+        r.notes.append(f"Shepherdr's data in herdr-core's default session wasn't carried over ({(err.splitlines() or ['shepherdr-task carry-over failed'])[-1]}): "
+                       "`shepherdr-task carry-over` tries again")
         return
     say_links(r, out)
     rows = (out.get("machines") or []) + (out.get("documents") or [])
@@ -1921,9 +1941,9 @@ def carry_over_session(r, rec, home, run=subprocess.run, links_only=False):
              for x in records if x.get("state") in ("waiting", "failed")]
     if left or out.get("scheduler") == "failed":
         r.notes.append("not carried over into Shepherdr's own herdr-core session yet: " + "; ".join(left or ["3.1's scheduler in the default session"])
-                       + ". The next update, or `herdr-task carry-over`, tries again")
+                       + ". The next update, or `shepherdr-task carry-over`, tries again")
     rec["carry_over"] = "waiting" if left or not out.get("ok", True) else "done"
-    # an older herdr-task says no records: it doesn't look at them, and the next update asks again
+    # an older shepherdr-task says no records: it doesn't look at them, and the next update asks again
     rec["carry_over_records"] = "done" if "records" in out and not any(x.get("state") in ("waiting", "failed") for x in records) else "waiting"
 
 
@@ -1945,12 +1965,12 @@ def say_links(r, out):
 
 def convert_artifacts(r):
     """Once, at the switch: the artifacts 3.1 kept (recipes, window panels) become plain pages, by the new
-    herdr-artifact's own `convert --all` when it has one. Never stops the install: a failure is a note."""
-    helper = r.p(f"{SHARE}/mods/artifacts/bin/herdr-artifact")
+    shepherdr-artifact's own `convert --all` when it has one. Never stops the install: a failure is a note."""
+    helper = r.p(f"{SHARE}/mods/artifacts/bin/shepherdr-artifact")
     if b'"convert"' not in (read(helper) or b""):
         return
     if r.dry:
-        say("  artifacts: would turn the old ones into pages (herdr-artifact convert --all)")
+        say("  artifacts: would turn the old ones into pages (shepherdr-artifact convert --all)")
         return
     try:
         p = subprocess.run([sys.executable, helper, "convert", "--all"], capture_output=True, text=True,
@@ -1962,8 +1982,8 @@ def convert_artifacts(r):
     if ok:
         say(f"  artifacts: {line}" if line else "  artifacts: converted")
     else:
-        r.notes.append(f"the old artifacts weren't turned into pages ({line or 'herdr-artifact convert failed'}): "
-                       "`herdr-artifact convert --all` tries again")
+        r.notes.append(f"the old artifacts weren't turned into pages ({line or 'shepherdr-artifact convert failed'}): "
+                       "`shepherdr-artifact convert --all` tries again")
 
 
 def cmd_install(a, update=False):
@@ -2102,6 +2122,7 @@ def finish_install(a, r, rec, old, src, home, root, actions, old_files, gone, bu
         carry_over_session(r, rec, home)   # and its documents and machines in Shepherdr's own herdr-core session
     else:
         carry_over_session(r, rec, home, links_only=True)   # SHEP-310: a link another herdr-core answers on, linked again
+    rename_names(r, a, home)   # 3.2.27: the old herdr- names, after the links went in and before the service starts
     set_port(a, rec)
     set_https_port(a, root)
     started = time.time()
@@ -2120,7 +2141,7 @@ def finish_install(a, r, rec, old, src, home, root, actions, old_files, gone, bu
         if old:
             forget_old_record(r)
         whole_bad = install_checks(r, rec)[0]
-        # #1419: a whole install lets the sync go itself (doctor needn't run first); "whole" says so to herdr-task too,
+        # #1419: a whole install lets the sync go itself (doctor needn't run first); "whole" says so to shepherdr-task too,
         # whose sync_held clears a hold this install left (base.sync_held)
         rec["whole"] = not whole_bad
         save_record(root, rec)
@@ -2247,8 +2268,8 @@ def update_hint(rec):
 def github_checks_check(root):
     """SHEP-179: doctor's warnings for repos with tasks whose pull requests' checks this machine's GitHub token can't
     read (a fine-grained token without Checks or Commit statuses read): their tasks would never see them pass.
-    Asks GitHub once per repo; GitHub not answering (no network) leaves what herdr-task last saw there."""
-    gh = os.environ.get("HERDR_TASK_GH") or shutil.which("gh")
+    Asks GitHub once per repo; GitHub not answering (no network) leaves what shepherdr-task last saw there."""
+    gh = os.environ.get("SHEPHERDR_TASK_GH") or shutil.which("gh")
     try:
         folder = where_for(root).path("tasks")
         names = sorted(f for f in os.listdir(folder) if f.endswith(".json"))
@@ -2289,7 +2310,7 @@ def github_checks_check(root):
 
 def install_checks(r, rec):
     """What makes an install whole, as doctor and the end of an install check it: each recorded file is there, the links
-    lead to it, the one-file helpers carry layout.py's paths (sync-shared --check), herdr-task compiles, the hooks are
+    lead to it, the one-file helpers carry layout.py's paths (sync-shared --check), shepherdr-task compiles, the hooks are
     in. -> (bad, warn): bad fails the install; warn is said and goes on."""
     bad, warn = [], []
     for rel, sha in sorted(rec.get("files", {}).items()):
@@ -2308,17 +2329,32 @@ def install_checks(r, rec):
         p = subprocess.run([sys.executable, sync, "--check"], capture_output=True, text=True)
         if p.returncode != 0:
             bad.append("the helpers' paths differ: " + (p.stderr.strip() or p.stdout.strip()).replace("\n", "; "))
-    pkg = r.p(f"{SHARE}/mods/tasks/bin/herdr_task")
+    pkg = r.p(f"{SHARE}/mods/tasks/bin/shepherdr_task")
     for f in sorted(os.listdir(pkg)) if os.path.isdir(pkg) else []:
         if f.endswith(".py"):
             try:
                 compile(read(os.path.join(pkg, f)), os.path.join(pkg, f), "exec")
             except SyntaxError as e:
-                bad.append(f"herdr-task doesn't compile: {e}")
+                bad.append(f"shepherdr-task doesn't compile: {e}")
     for f, event, cmd in rec.get("hooks", []):
         if cmd not in (read(r.p(f)) or b"").decode(errors="replace").replace("\\'", "'"):
             warn.append(f"hook missing in {f} ({event}): questions from that CLI won't reach the chat")
     return bad, warn
+
+
+def old_names_left(root, home):
+    """3.2.27's self-check: any old herdr- name of ours still here (shepherdr_task/rename.py leftovers). An agent started
+    before the update, and the stand-in it still uses, are only a warning: they go once it restarts. -> (bad, warn)."""
+    layout_mod()
+    from shepherdr_task import rename
+    try:
+        left = rename.leftovers(home=root, hc=home, cli=home)
+    except Exception as e:
+        return [], [f"couldn't check for old herdr- names: {e}"]
+    waits = [x for x in left if "stand-in" in x or "restarted once idle" in x]
+    bad = [f"an old herdr- name is left: {x} (`shepherdr-task rename` moves it; `shepherdr-task rename --check` lists them)"
+           for x in left if x not in waits]
+    return bad, [f"old herdr- names, for now: {x}" for x in waits]
 
 
 def cmd_doctor(a):
@@ -2353,6 +2389,9 @@ def cmd_doctor(a):
         agents_bad = agents_left_behind(root)
         bad += agents_bad
         bad += records_naming_nobody(root)
+    r_bad, r_warn = old_names_left(root, home)
+    bad += r_bad
+    warn += r_warn
     t_notes = d_notes + t_notes
     n_line = notices_line(root, rec)
     if n_line:
@@ -2434,7 +2473,7 @@ def cmd_uninstall(a):
     if not rec and not old:
         raise Stop(f"Shepherdr isn't installed under {root}")
     r = Run(root, a.dry_run)
-    # #1430: layout.py lives in the herdr_task this removes, and the hold's, the share's and the data folders' paths
+    # #1430: layout.py lives in the shepherdr_task this removes, and the hold's, the share's and the data folders' paths
     # come from it after: imported now, while it's still here
     layout_mod()
     rec = rec or {}
@@ -2680,7 +2719,7 @@ def cmd_where(a):
 
 def restart_service(root):
     """The service reads its folders when it starts: after a move or a rollback by hand, it starts again (when it
-    runs here). herdr-task's scheduler follows by itself within a minute."""
+    runs here). shepherdr-task's scheduler follows by itself within a minute."""
     if os.path.realpath(root) != os.path.realpath(real_home()) or not has_unit(root):
         return
     if sys.platform == "darwin":
@@ -2706,7 +2745,7 @@ def cmd_migrate(a):
         if not a.yes:
             raise Stop("this removes the links at the old paths (~/.herdr/...): an older Shepherdr on this machine, and other "
                        "machines on an older Shepherdr that read this one, would no longer find the data. Update every "
-                       "machine first (`herdr-task machines` lists them), then run it again with --yes")
+                       "machine first (`shepherdr-task machines` lists them), then run it again with --yes")
         gone = L.cleanup_legacy(home=root, env=env)
         say("Removed:" if gone else "Nothing to remove.")
         for g in gone:

@@ -9,13 +9,13 @@ import { analyticsAction, howOf, noteVersion, record } from "./analytics.ts";
 let dir = "", old: Record<string, string | undefined> = {};
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "analytics-"));
-  old = { a: process.env.HERDR_ANALYTICS_DIR, s: process.env.HERDR_TASK_SETTINGS, h: process.env.SHEPHERDR_HOME };
-  process.env.HERDR_ANALYTICS_DIR = join(dir, "a");
+  old = { a: process.env.SHEPHERDR_ANALYTICS_DIR, s: process.env.SHEPHERDR_TASK_SETTINGS, h: process.env.SHEPHERDR_HOME };
+  process.env.SHEPHERDR_ANALYTICS_DIR = join(dir, "a");
   process.env.SHEPHERDR_HOME = dir;
-  process.env.HERDR_TASK_SETTINGS = join(dir, "settings.json");
+  process.env.SHEPHERDR_TASK_SETTINGS = join(dir, "settings.json");
 });
 afterEach(() => {
-  for (const [k, v] of [["HERDR_ANALYTICS_DIR", old.a], ["SHEPHERDR_HOME", old.h], ["HERDR_TASK_SETTINGS", old.s]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  for (const [k, v] of [["SHEPHERDR_ANALYTICS_DIR", old.a], ["SHEPHERDR_HOME", old.h], ["SHEPHERDR_TASK_SETTINGS", old.s]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   rmSync(dir, { recursive: true, force: true });
 });
 const lines = () => readdirSync(join(dir, "a")).filter((f) => f.endsWith(".jsonl")).flatMap((f) => readFileSync(join(dir, "a", f), "utf8").trim().split("\n").map((l) => JSON.parse(l)));

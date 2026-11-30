@@ -1,5 +1,5 @@
-// A task as the person sees it: its status (one of seven, as herdr-task shows them), why it needs them, its
-// second line, its order in a group, and the words for times. The same rules as herdr-task's task_status(),
+// A task as the person sees it: its status (one of seven, as shepherdr-task shows them), why it needs them, its
+// second line, its order in a group, and the words for times. The same rules as shepherdr-task's task_status(),
 // for the Tasks panel (mods/tasks) and the web app alike: what Herdr knows live (a task's agents and their
 // status) comes in as arguments, so nothing here reads Herdr.
 // Shared core: the source is core/tasks.js; bin/sync-shared copies it into the mods in lib/COPIES.
@@ -10,7 +10,7 @@ export const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 export const STATUS = { needs: "Needs you", working: "Working", merging: "Merging", ready: "Ready", queued: "Queued", scheduled: "Scheduled", todo: "To do", done: "Done" };
 export const RANK_OF = Object.fromEntries(["needs", "ready", "merging", "working", "queued", "scheduled", "todo", "done"].map((id, i) => [id, i]));
 // The list's order: its groups, and the filter row's chips.
-// Scheduled (SHEP-38, herdr-task --at/--in): a task that starts by itself at a time, after Queued (it waits longer).
+// Scheduled (SHEP-38, shepherdr-task --at/--in): a task that starts by itself at a time, after Queued (it waits longer).
 export const ORDER = ["needs", "ready", "merging", "working", "queued", "scheduled", "todo", "done", "automations"];
 // How the list can be grouped (the ⋯ menu's Group by; Shepherdr's GROUP_WORDS). "folder" was Space's old key.
 export const GROUP_BY = ["you", "space", "status"];
@@ -30,7 +30,7 @@ export const machineOf = (address) => (address?.includes("/") ? address.split("/
 // A machine as people read it (the Spaces sidebar's words): its name, or This computer.
 export const machineName = (m) => m ?? "This computer";
 
-// An automation set off by another folder's task events (herdr-task auto --from), as its row's second line says it:
+// An automation set off by another folder's task events (shepherdr-task auto --from), as its row's second line says it:
 // the events, then where they happen ("On merges in vm-b · shepherdr").
 const FROM_EVENTS = { added: "new tasks", ready: "ready tasks", failed: "failures", "needs-you": "tasks that need you", merged: "merges", stalled: "stalls" };
 export function fromLine(events, where) {
@@ -43,7 +43,7 @@ export function fromLine(events, where) {
 export const autoWhere = (machine, space, multi) => [multi ? machine : null, space].filter(Boolean).join(" · ") || null;
 // This space (SHEP-72, the filter row's toggle): a task, automation or Needs-you item is a space's when it is on the
 // space's machine and either its list's folder is the space's folder, or it was started for that space (the space id
-// herdr-task keeps on it: "sp3", or "vm/sp3" once read from another machine). space: { id, machine, folder };
+// shepherdr-task keeps on it: "sp3", or "vm/sp3" once read from another machine). space: { id, machine, folder };
 // thing: { machine, folder, space }.
 const bareId = (id) => (id == null ? null : String(id).slice(String(id).lastIndexOf("/") + 1));
 export function inSpace(space, thing) {
@@ -55,7 +55,7 @@ export const refOf = (list, task) => `${list.prefix}-${task.id}`;
 // A task's pin key (shared "tasks.pinned"): "<machine, empty here>:<folder>#<id>".
 export const taskKey = (list, task) => `${list.machine ?? ""}:${list.folder}#${task.id}`;
 
-// herdr-task's auto_prefix: the initials of the folder name's words (herdr-app-ttt -> HAT, up to
+// shepherdr-task's auto_prefix: the initials of the folder name's words (herdr-app-ttt -> HAT, up to
 // 5), or a single word's first 4 letters (shepherdr -> SHEP); at least 2 letters.
 export function autoPrefix(folder) {
   const name = String(folder ?? "").split("/").filter(Boolean).pop() ?? "";
@@ -65,7 +65,7 @@ export function autoPrefix(folder) {
   return p.toUpperCase();
 }
 
-// An agent was started for the task under STARTING_MS ago and hasn't ended (as herdr-task's).
+// An agent was started for the task under STARTING_MS ago and hasn't ended (as shepherdr-task's).
 export const STARTING_MS = 90000;
 export function starting(task, now = Date.now()) {
   const last = task.agents?.[task.agents.length - 1];
@@ -75,13 +75,13 @@ export function starting(task, now = Date.now()) {
 }
 
 // A Ready task whose agent took up work again since it said ready (a message in its chat from anyone,
-// herdr-task fix or resume) is Working again until its next ready, as herdr-task's busy_again(). Herdr counts an
+// shepherdr-task fix or resume) is Working again until its next ready, as shepherdr-task's busy_again(). Herdr counts an
 // agent's finished turns (its terminal's turn): ready keeps, per agent, the turn it is on once the one it said
 // ready in has ended (task.ready_turns); working on that turn or a later one is new work. Not while it merges as
 // asked, nor a reviewer's turn; a ready said before turns were kept: any work once STARTING_MS have passed.
 export const WORKING_AGAIN = "Working again";
 export function busyAgain(task, live, now = Date.now()) {
-  // #1082: its agent on a turn nobody asked for (a compaction, a toast; herdr-task keeps task.unasked_turn): still Ready.
+  // #1082: its agent on a turn nobody asked for (a compaction, a toast; shepherdr-task keeps task.unasked_turn): still Ready.
   if (task.state !== "ready" || task.merge_requested || task.unasked_turn) return false;
   const seen = task.ready_turns;
   if (!seen && now - (task.ready_at ?? 0) < STARTING_MS) return false;
@@ -89,9 +89,9 @@ export function busyAgain(task, live, now = Date.now()) {
 }
 
 // A task's attention (failing checks, a conflict, a failed merge) needs the person only while nobody is on it
-// (SHEP-8), as herdr-task's on_it(): one of its agents is at work (working, or asking: its question shows), it was
-// just handed the problem (herdr-task fix, GitHub news: handed_at) and is starting, or its agent said what it's doing
-// (herdr-task status) since the problem came up and that is still fresh (ON_IT_MS, or its own time left if longer):
+// (SHEP-8), as shepherdr-task's on_it(): one of its agents is at work (working, or asking: its question shows), it was
+// just handed the problem (shepherdr-task fix, GitHub news: handed_at) and is starting, or its agent said what it's doing
+// (shepherdr-task status) since the problem came up and that is still fresh (ON_IT_MS, or its own time left if longer):
 // an agent waiting on CI in the background is idle to Herdr. Herdr's own words (progress.by) don't count.
 export const ON_IT_MS = 30 * 60000;
 export function onIt(task, live, now = Date.now()) {
@@ -102,7 +102,7 @@ export function onIt(task, live, now = Date.now()) {
   return now - said < Math.max(ON_IT_MS, typeof p.left === "number" ? p.left : 0);
 }
 
-// A short grace before Needs you (SHEP-133), as herdr-task's GRACE_MS: a task often flips to Needs you for a few
+// A short grace before Needs you (SHEP-133), as shepherdr-task's GRACE_MS: a task often flips to Needs you for a few
 // seconds and moves on by itself (its agent ends a turn a moment before it says ready, a background job's notice wakes
 // it, a problem is found just before its agent is handed it). So a quiet agent (reply) and a problem Herdr found
 // (attention) need the person only once they've lasted GRACE_MS: the agent's own status change (a.since: hc's
@@ -111,14 +111,14 @@ export function onIt(task, live, now = Date.now()) {
 export const GRACE_MS = 20000;
 export const quietSince = (live) => Math.max(0, ...live.map((a) => (typeof a.since === "number" ? a.since : 0)));
 
-// A provider retry's line (herdr-task's retry_line): "Provider overloaded · Retry in 2m".
+// A provider retry's line (shepherdr-task's retry_line): "Provider overloaded · Retry in 2m".
 export function retryLine(r, now = Date.now()) {
   return r.due ? `${r.reason} · Retry in ${Math.max(1, Math.ceil((r.due - now) / 60000))}m` : `${r.reason} · Retrying`;
 }
 
-// Ready only when the person must act (SHEP-175), as herdr-task's ready_wait(): a task said ready is Ready (and its
+// Ready only when the person must act (SHEP-175), as shepherdr-task's ready_wait(): a task said ready is Ready (and its
 // news and alerts) only once the person's Accept is what's left. Not while its pull request's checks still run or
-// GitHub works out whether it can merge (task.pr.wait, kept by herdr-task's tick), nor while it merges by itself:
+// GitHub works out whether it can merge (task.pr.wait, kept by shepherdr-task's tick), nor while it merges by itself:
 // then it is Working, with what it waits for in a few words. Null when it's the person's.
 export function readyWait(task, live = []) {
   if (task.merge_requested && live.length) return "Merging";
@@ -131,7 +131,7 @@ export function readyWait(task, live = []) {
 
 // A task's status (its section), why it needs the person, and its live agents. live: its agents now
 // ([{ address, status, ... }], only while it runs or is ready); loaded: false while its machine's agents
-// aren't known yet; each { address, status, turn, role, since (hc's status_ms: GRACE_MS) }. The same rules as herdr-task's task_status(): its record,
+// aren't known yet; each { address, status, turn, role, since (hc's status_ms: GRACE_MS) }. The same rules as shepherdr-task's task_status(): its record,
 // then its agents' own status.
 // helpers: its worker's own helper agents (SHEP-54: a reviewer it started as its hc child), never among live: one at
 // work or asking keeps the task Working (its worker waits on it; the worker answers what it asks), else they count not.
@@ -149,7 +149,7 @@ export function place(list, task, { live = [], helpers = [], loaded = true, now 
   let section = ["todo", "queued", "scheduled", "done"].includes(st) ? st : null, needs = null, why = null, settles = 0;
   const need = (kind, text) => { section = "needs"; needs = kind; why = text; };
   if (section) return { list, task, live, status, section, needs, why };
-  // Cut off by its model's provider (herdr-task tick): Working while Herdr waits to tell it to
+  // Cut off by its model's provider (shepherdr-task tick): Working while Herdr waits to tell it to
   // carry on ("Provider overloaded · Retry in 2m"); Needs you once the tries are used up.
   const retry = st === "running" && task.retry && live.some((a) => a.address === task.retry.address) && !states.includes("blocked") ? task.retry : null;
   // Something Herdr found that only the person can sort out: failing checks, a conflict; while its agent is on it
@@ -158,16 +158,16 @@ export function place(list, task, { live = [], helpers = [], loaded = true, now 
   if (task.attention && !fixing) need("attention", task.attention);
   else if (retry?.over) need("provider", retry.reason);
   else if (retry) { section = "working"; why = retryLine(retry, now); }
-  // Why it waits: herdr-task's words (its agent's own status line, its question or last words),
+  // Why it waits: shepherdr-task's words (its agent's own status line, its question or last words),
   // kept on the task by its scheduler (task.waits), else the standard reason.
   else if (states.includes("blocked")) need("asks", task.waits ?? REASONS.question);
-  // Startup prompts such as folder trust: the agent reports no status while they show; herdr-task's scheduler read
+  // Startup prompts such as folder trust: the agent reports no status while they show; shepherdr-task's scheduler read
   // it off the screen (task.trust_ask: that agent's address).
   else if (task.trust_ask && live.some((a) => a.address === task.trust_ask && !a.status)) need("asks", task.waits ?? REASONS.trust);
   // #995: its question or permission waits on the chat's card while its agent reads working (Codex, until its hook
-  // returns): herdr-task's scheduler saw the card's request (task.held_ask: that agent's address).
+  // returns): shepherdr-task's scheduler saw the card's request (task.held_ask: that agent's address).
   else if (task.held_ask && live.some((a) => a.address === task.held_ask)) need("asks", task.waits ?? REASONS.question);
-  // Out of review rounds (herdr-task's review_out: ready refused): quiet, it waits on its Assistant's review-more, at
+  // Out of review rounds (shepherdr-task's review_out: ready refused): quiet, it waits on its Assistant's review-more, at
   // once, never Working on a problem it had been on (#1040: a conflict it fixed by merging the base).
   else if (st === "running" && task.review_out && live.length && !live.some((a) => a.status === "working" && a.role !== "reviewer")) need("reply", task.waits ?? "Out of review rounds");
   // Back at work after it said ready: no Accept until it says ready again.
@@ -178,23 +178,23 @@ export function place(list, task, { live = [], helpers = [], loaded = true, now 
     const wait = readyWait(task, live);
     section = wait ? "working" : "ready";
     if (wait) why = wait;
-    // Said ready but not at rest yet (SHEP-148, herdr-task's not_at_rest()): still at work in the turn it said ready
+    // Said ready but not at rest yet (SHEP-148, shepherdr-task's not_at_rest()): still at work in the turn it said ready
     // in, or its own work still running (a background job, a Monitor, a helper: task.own_work, kept by its scheduler).
     // Working until it is, and only then Ready.
     if (section === "ready" && live.length && (busy || task.own_work || (!task.unasked_turn && live.some((a) => a.status === "working" && a.role !== "reviewer")))) section = "working";
   }
   // Its agents' terminals aren't known yet (the machine is loading): no verdict yet.
   else if (states.some((x) => x !== "idle" && x !== "done") || (!live.length && !loaded)) section = "working";
-  // Just started (herdr-task's starting()): its terminal still runs the shell that starts the
+  // Just started (shepherdr-task's starting()): its terminal still runs the shell that starts the
   // agent, or the agent is idle before its first message lands.
   else if (starting(task, now)) section = "working";
-  // Quiet, but on its own background work (SHEP-53, herdr-task's own_work()): a background shell or
+  // Quiet, but on its own background work (SHEP-53, shepherdr-task's own_work()): a background shell or
   // Monitor still running, or its fresh status line says it waits on CI or a review. Kept on the task
   // by its scheduler (task.own_work); Working, with its own status line.
   else if (live.length && task.own_work && st === "running") section = "working";
   // Just gone quiet: still Working for GRACE_MS (settles: when it would need the person).
   else if (live.length && quietSince(live) && now - quietSince(live) < GRACE_MS) { section = "working"; settles = quietSince(live) + GRACE_MS; }
-  // Quiet without saying ready (herdr-task ready): alive, it ended its turn (on what: task.waits);
+  // Quiet without saying ready (shepherdr-task ready): alive, it ended its turn (on what: task.waits);
   // its process gone, the agent stopped.
   else if (live.length) need("reply", task.waits ?? REASONS.reply);
   else need("stopped", REASONS.stopped);
@@ -202,7 +202,7 @@ export function place(list, task, { live = [], helpers = [], loaded = true, now 
 }
 
 // Needs-you items about a task (check, stopped, waiting) that the task's own status has moved past. The
-// inbox is read from herdr-task every 20 s, the lists as they change: when a task reads otherwise now (Done,
+// inbox is read from shepherdr-task every 20 s, the lists as they change: when a task reads otherwise now (Done,
 // Working, Queued, ...), its item is stale and its row shows the task's real status. truth: Map of
 // "<machine>:<folder>:<ref>" (the key an item has) -> its place() result, every task, archived ones too.
 // An item with no list read for its task (another machine not loaded) is kept.
@@ -220,13 +220,13 @@ export function holdingItems(items, truth) {
 export function queueReason(list, task) {
   const byId = new Map(list.tasks.map((x) => [x.id, x]));
   const wait = (task.after ?? []).filter((i) => byId.has(i) && byId.get(i).state !== "done");
-  // Another folder's or machine's task (herdr-task --after WEB-2, vm-b:HAT-12): its state as
-  // herdr-task last read it ("gone": removed, it holds nothing up).
+  // Another folder's or machine's task (shepherdr-task --after WEB-2, vm-b:HAT-12): its state as
+  // shepherdr-task last read it ("gone": removed, it holds nothing up).
   // SHEP-322: by title, never by key.
   const ext = (task.after_ext ?? []).filter((x) => !["done", "gone"].includes(x.state))
     .map((x) => (x.title ? `"${x.title}"` : x.machine ? `a task on ${x.machine}` : "a task in another folder"));
   if (wait.length || ext.length) return `after ${[...wait.map((i) => `"${byId.get(i).title ?? ""}"`), ...ext].join(", ")}`;
-  // In plain words, as herdr-task's queue_reason: its machine too busy (herdr-task tick's "held": "vm-a's memory is
+  // In plain words, as shepherdr-task's queue_reason: its machine too busy (shepherdr-task tick's "held": "vm-a's memory is
   // 92% full", HERD-40).
   return task.held ? `Waits: ${task.held}` : "Starts soon";
 }
@@ -235,13 +235,13 @@ export function queueReason(list, task) {
 // SHEP-13). Herdr never shows more than the agent said.
 export const estimated = (p) => typeof p?.left === "number";
 
-// What a task's agent last said (herdr-task status), as shown: { text, done, left (minutes), paused };
+// What a task's agent last said (shepherdr-task status), as shown: { text, done, left (minutes), paused };
 // none once it's ready or waits for a go or other tasks. Its minutes count down while it works and
-// stop while it waits on the person (herdr-task notes when: progress.paused_at). own: the progress an
+// stop while it waits on the person (shepherdr-task notes when: progress.paused_at). own: the progress an
 // agent reports itself (OSC 7501: { pct, msg }), which gives the % done, and its message is the line
-// until it says one through herdr-task status.
+// until it says one through shepherdr-task status.
 // Both sources stay in step (SHEP-321): the newer of the two gives the % done (own.at, its terminal's status_ms,
-// against the herdr-task report's at); either alone gives it.
+// against the shepherdr-task report's at); either alone gives it.
 export function reportOf(task, section, own = null, now = Date.now()) {
   const p = task.progress;
   if (task.state !== "running" || !["working", "needs"].includes(section)) return null;
@@ -316,7 +316,7 @@ export function secondLine(p, w, queued = null, now = Date.now()) {
     : section === "done" ? acceptLine(p.task) : null;
 }
 
-// A Done task whose space's "When a task is accepted" command failed (herdr-task's after_accept.py): said on its row.
+// A Done task whose space's "When a task is accepted" command failed (shepherdr-task's after_accept.py): said on its row.
 // The task stays Done; its Assistant is told too.
 export function acceptLine(task) {
   const aa = task.after_accept;
@@ -331,7 +331,7 @@ export const leftOf = (p, w, now = Date.now()) => (p.section === "scheduled" ? u
   : p.section === "working" && !p.why && w?.left != null ? short(w.left) : null);
 
 // ---- Scheduled (SHEP-38) ----------------------------------------------------------------------------------------
-// herdr-task's when.py words: "Today 18:00", "Tomorrow 9:00", "Fri 9:00" this week, else "Nov 20 9:00".
+// shepherdr-task's when.py words: "Today 18:00", "Tomorrow 9:00", "Fri 9:00" this week, else "Nov 20 9:00".
 export function startsAt(ms, now = Date.now()) {
   const d = new Date(ms), n = new Date(now);
   const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;

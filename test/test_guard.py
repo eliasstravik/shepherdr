@@ -1,4 +1,4 @@
-"""A task's agent can't take down the session it runs in (SHEP-323, herdr_task/guard.py).
+"""A task's agent can't take down the session it runs in (SHEP-323, shepherdr_task/guard.py).
 
 SHEP-321's agent ran `export HC_SESSION=shep321try` in one shell call and a bare `hc server stop` in the next; the
 export was gone, the terminal's own HC_SESSION=shepherdr was back, and the live core went down with every agent.
@@ -18,7 +18,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "mods", "tasks", "bin"))
 
-from herdr_task import guard  # noqa: E402
+from shepherdr_task import guard  # noqa: E402
 
 FAKE = """#!/bin/sh
 echo "$(basename "$0") HC_SESSION=${HC_SESSION:-} $*" >> "$FAKE_LOG"
@@ -118,11 +118,11 @@ class Refuses(Stand):
 
 class Launch(unittest.TestCase):
     def test_every_task_agent_starts_guarded(self):
-        with open(os.path.join(ROOT, "mods", "tasks", "bin", "herdr_task", "launch.py")) as f:
+        with open(os.path.join(ROOT, "mods", "tasks", "bin", "shepherdr_task", "launch.py")) as f:
             self.assertIn("in_shell(guard_argv(cmd))", f.read())
 
     def test_the_rule_in_plain_words(self):
-        from herdr_task import templates
+        from shepherdr_task import templates
         with open(os.path.join(ROOT, "templates", "worker.md")) as f:
             worker = f.read()
         for words in (templates.WORKER_MD, worker):

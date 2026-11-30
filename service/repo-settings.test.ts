@@ -12,14 +12,14 @@ const codex = { agent: "codex", model: "gpt-5", effort: null, fast: false, perm:
 
 function withFile(d: any, fn: (path: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), "shep-335-"));
-  const was = process.env.HERDR_TASK_SETTINGS;
+  const was = process.env.SHEPHERDR_TASK_SETTINGS;
   const path = join(dir, "settings.json");
-  process.env.HERDR_TASK_SETTINGS = path;
+  process.env.SHEPHERDR_TASK_SETTINGS = path;
   try {
     writeFileSync(path, JSON.stringify(d));
     fn(path);
   } finally {
-    process.env.HERDR_TASK_SETTINGS = was;
+    process.env.SHEPHERDR_TASK_SETTINGS = was;
     rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -96,7 +96,7 @@ test("both Claude Code and Codex review: on Everywhere or for a repo, kept when 
     setConfig("all", "reviewBoth", true);
     expect(read().everywhere.reviewer).toEqual({ agents: ["claude", "codex"] });
     expect(conf().all.reviewBoth).toBe(true);
-    // picking the Reviewer's model keeps the list (herdr-task gives that pick to the reviewer on its CLI)
+    // picking the Reviewer's model keeps the list (shepherdr-task gives that pick to the reviewer on its CLI)
     setConfig("all", "agents.Reviews", codex);
     expect(read().everywhere.reviewer).toEqual({ ...codex, agents: ["claude", "codex"] });
     setConfig("all", "agents.Reviews", null);

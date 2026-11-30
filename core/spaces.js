@@ -1,18 +1,18 @@
 // Spaces as the person knows them: each machine's spaces (Herdr's own layout document, "herdr-app", per
 // machine), each with its tabs, its Assistant (the live coordinator terminal labelled for it) and whether that
-// Assistant has something new (unread: the core label herdr.chat.read, the same on every device). The window
+// Assistant has something new (unread: the core label shepherdr.chat.read, the same on every device). The window
 // gets spaces from Herdr (spaces()); the service and the web app build them here from the same documents.
 // Shared core: the source is core/spaces.js; bin/sync-shared copies it into the mods in lib/COPIES.
 
-export const READ = "herdr.chat.read";
+export const READ = "shepherdr.chat.read";
 export const machineOf = (address) => (String(address).includes("/") ? String(address).split("/")[0] : null);
 
-// The chat pane an agent is parked behind: its core label herdr.chat. Like every label, it holds the id its own
+// The chat pane an agent is parked behind: its core label shepherdr.chat. Like every label, it holds the id its own
 // machine gives the pane (no "<machine>/" in front), so every window and the service read the same pane whatever
 // they call that machine. A window that wrote its own "<machine>/<pane>" made another window miss the pane and
 // end the agent as one whose chat had closed (#761).
-export const CHAT = "herdr.chat";
-// What goes in herdr.chat for a chat pane (an app id: "<machine>/<pane>" for another machine's).
+export const CHAT = "shepherdr.chat";
+// What goes in shepherdr.chat for a chat pane (an app id: "<machine>/<pane>" for another machine's).
 export const chatLabel = (pane) => (pane ? String(pane).split("/").pop() : "");
 // The chat pane a terminal is parked behind, as this window's app id (null: none). A label an earlier version
 // wrote with a machine in front reads the same.
@@ -38,8 +38,8 @@ export function lastAssistantOf(space, ts) {
 
 function assistantsOf(space, ts) {
   const id = String(space.id).split("/").pop();
-  return ts.filter((k) => k.labels?.["herdr.role"] === "coordinator"
-    && k.labels?.["herdr.coordinator.space"] === id && machineOf(k.address) === (space.machine ?? null));
+  return ts.filter((k) => k.labels?.["shepherdr.role"] === "coordinator"
+    && k.labels?.["shepherdr.coordinator.space"] === id && machineOf(k.address) === (space.machine ?? null));
 }
 
 // The turn last read. Before any mark: the turn the window last saw it done at (its "chat.seen").
@@ -50,7 +50,7 @@ export function readTurn(k, seen = {}) {
 
 // Unread, as Slack has it: only an Assistant counts; task chats never make a row bold.
 export function isUnread(k, seen = {}, asked = 0) {
-  if (!k || k.labels?.["herdr.role"] !== "coordinator") return false;
+  if (!k || k.labels?.["shepherdr.role"] !== "coordinator") return false;
   return (k.turn ?? 0) > Math.max(readTurn(k, seen), asked);
 }
 

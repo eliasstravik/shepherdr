@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { expand, expandTasks, hasMention, match, matchTasks, parseTask, pickInto, pickTaskInto, plain, reachable, split, taskToken, token, typing, typingTask } from "./mentions.js";
 import { mentionedIn } from "./send.js";
 
-// A reach map as herdr-task draws it: here (mini) links to vm-demo over herdr-core, and through it to vm-x; laptop is a
+// A reach map as shepherdr-task draws it: here (mini) links to vm-demo over herdr-core, and through it to vm-x; laptop is a
 // Tailscale peer it can't log into (no next); vm-demo's document also mirrors mini's space (machine set: not its own).
 const graph = {
   core: { id: "c-mini", name: "mini" }, host: "mini",

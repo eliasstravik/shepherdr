@@ -1,5 +1,5 @@
 {
- "about": "A task Herdr found a problem with (attention: failing checks, a conflict) while its agent is or isn't on it (SHEP-8): core/tasks.js place() and herdr-task's task_status() both pass these (core/tasks.test.js, test/test_herdr_task.py). now is fixed; each agent is { address, status, turn, role }; why QUESTION is the standard asking reason.",
+ "about": "A task Herdr found a problem with (attention: failing checks, a conflict) while its agent is or isn't on it (SHEP-8): core/tasks.js place() and shepherdr-task's task_status() both pass these (core/tasks.test.js, test/test_shepherdr_task.py). now is fixed; each agent is { address, status, turn, role }; why QUESTION is the standard asking reason.",
  "now": 1800000000000,
  "cases": [
   {
@@ -191,7 +191,7 @@
      "text": "Fixing: Checks failing: check.",
      "set": 1799999700000,
      "at": 1799999700000,
-     "by": "herdr"
+     "by": "shepherdr"
     }
    },
    "live": [
@@ -299,7 +299,7 @@
    }
   },
   {
-   "name": "just handed the failure (herdr-task fix, GitHub news), starting: Working",
+   "name": "just handed the failure (shepherdr-task fix, GitHub news), starting: Working",
    "task": {
     "state": "ready",
     "ready_at": 1799996400000,

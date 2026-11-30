@@ -372,7 +372,7 @@ const agentsOn = (snap: Snapshot, m: Mach) =>
   snap.tasks.filter((t) => (t.on || snap.host) === m.machine && (t.status === 'work' || t.status === 'need')).length +
   snap.places.filter((p) => p.machine === m.machine && (p.status === 'work' || p.status === 'need')).length
 
-/* ---------- #1547: a machine's start limits (herdr-task holds new tasks while it is busier) ---------- */
+/* ---------- #1547: a machine's start limits (shepherdr-task holds new tasks while it is busier) ---------- */
 
 const LIMITS: [string, string][] = [['start_load', 'Processor'], ['start_memory', 'Memory'], ['start_disk', 'Disk']]
 /** its three limit rows as the service keeps them (machine.<field>@<machine>, "local" for the one serving the app) */

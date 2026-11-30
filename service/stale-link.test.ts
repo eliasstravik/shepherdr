@@ -29,7 +29,7 @@ test("the Machines data carries the reason and what to do, only for that link", 
   expect(demo.status).toBe("off");
   expect(demo.linkWhy).toBe(STALE_LINK);
   expect(STALE_LINK).toContain("A different herdr-core answers there now");
-  expect(STALE_LINK).toContain("herdr-task carry-over");
+  expect(STALE_LINK).toContain("shepherdr-task carry-over");
   expect(off.linkWhy).toBeUndefined();
   expect(downWords(demo)).toBe("Can't reach vm-demo · its link is broken");
   expect(downWords(off)).toBe("Can't reach vm-off");
@@ -38,5 +38,5 @@ test("the Machines data carries the reason and what to do, only for that link", 
 test("the warnings line says the link is broken and how to fix it", () => {
   const [demo] = machinesOf([{ name: "vm-demo", here: false, state: "unreachable", why: 'a different core answers there ("e5a90f")' }]);
   const [w] = warningsOf({ machines: [demo] } as any, []);
-  expect(w.text).toBe("Can't reach vm-demo · its link is broken: run herdr-task carry-over to link it again");
+  expect(w.text).toBe("Can't reach vm-demo · its link is broken: run shepherdr-task carry-over to link it again");
 });

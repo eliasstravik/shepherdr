@@ -24,14 +24,14 @@ Codex's Approve for me starts it with `--approve-for-me`. It works in the folder
 (the network, a file outside the folder), Codex's own automatic review answers instead of you: a safe step runs, a
 risky one is refused and the agent tells you why and asks. No permission card waits on you first. It is the nearest to
 Claude Code's Auto, and a switch between the two CLIs carries it that way. It needs a Codex that has `--approve-for-me`
-(0.163 has it). For one task: `herdr-task add|edit|start <task> --permission approve`.
+(0.163 has it). For one task: `shepherdr-task add|edit|start <task> --permission approve`.
 
 ## Task settings follow the repo
 
 The settings that shape a task (Tasks and Reviews run on, Review, Merge, Proof, base branch, branch names, worktrees,
 notes, extra flags) are the repo's (or plain folder's) the task works in, on its machine, whichever space started it.
-A task gets Everywhere's, then its repo's, then its own (`herdr-task add --set`). `herdr-task show` and
-`herdr-task config` say where each value comes from.
+A task gets Everywhere's, then its repo's, then its own (`shepherdr-task add --set`). `shepherdr-task show` and
+`shepherdr-task config` say where each value comes from.
 
 Settings › Tasks has "Applies to" at the top: Everything, or a repo picked from a searchable list (the repos and
 folders that have tasks or a space, by machine). On a repo, each row says "Same as Everything", or "Set here" with
@@ -83,7 +83,7 @@ Standard is always available. Faster tiers can cost more.
 (another machine's as `repos["<machine>:<folder>"]`), and `spaces[<space id>]` for what is a space's own. The update to
 this version moved each space's task settings to its repo, or, for a space whose tasks all work elsewhere (root, on
 `/`), to each repo they work in; what went elsewhere is said once and listed in `settings-moved.md` beside the file.
-`herdr-task` reads it each time, and turns Review, Merge and Proof into lines of each task's brief. When the app is
+`shepherdr-task` reads it each time, and turns Review, Merge and Proof into lines of each task's brief. When the app is
 served from another machine, its service keeps the file in step with that machine (`service/sync.ts`).
 
 Secrets live in one vault, `~/.local/share/shepherdr/secrets/vault.json`, on the machine that keeps them.

@@ -10,16 +10,16 @@ import { excerpt } from "./chat-log.js";
 
 // SHEP-324: what is in front of an agent's terminal, checked right before anything is typed into it. herdr-core keeps a
 // terminal whose program it lost (a core restart, a crash) as a plain shell, and one whose agent exited stays live too:
-// a message pasted there runs as a shell command. Only "agent" may be typed into. The same rule is herdr-task's
+// a message pasted there runs as a shell command. Only "agent" may be typed into. The same rule is shepherdr-task's
 // agents.front().
 export const SHELL = /^(ba|z|fi|da|k|tc|c)?sh$|^nu$|^pwsh$|^powershell$|^xonsh$|^elvish$/;
 const RUNTIMES = new Set(["node", "bun", "deno"]); // a CLI run as a script shows its runtime's name
 
 /** A foreground program's own name: its path's last part, and Nix's makeWrapper's ".claude-wrapped" as "claude"
- *  (#1410). The same as herdr-task's agents.prog_name() and core/agents.js liveTaskAgent's. */
+ *  (#1410). The same as shepherdr-task's agents.prog_name() and core/agents.js liveTaskAgent's. */
 export const progName = (name) => String(name ?? "").split("/").pop().replace(/^\.(.+)-wrapped$/, "$1");
 
-/** A shell's argv that runs a command (-c, -ic, -lic, --command), not a plain shell (herdr-task's runs_command()). */
+/** A shell's argv that runs a command (-c, -ic, -lic, --command), not a plain shell (shepherdr-task's runs_command()). */
 export function runsCommand(argv) {
   if (!Array.isArray(argv)) return true; // unknown: as before, its status decides
   for (const a of argv.slice(1).map(String)) {
@@ -38,14 +38,14 @@ export function inFront(k) {
   const name = progName(fg?.name);
   if (!name) return null;
   if (SHELL.test(name)) return runsCommand(fg?.argv) ? "agent" : "shell";
-  const kind = k.labels?.["herdr.agent"];
+  const kind = k.labels?.["shepherdr.agent"];
   if ((kind === "claude" || kind === "codex") && !name.startsWith(kind) && !RUNTIMES.has(name) && !/^\d/.test(name)) return "other";
   return "agent";
 }
 
 // Claude Code keeps reporting "working" after its turn ended while background work of its own still runs, its message
 // only that work ("1 shell still running", "2 shells still running"). That is no turn: nobody is writing, a message goes
-// straight in, its task and chat are at rest. The same rule is herdr-task's agents.BG_ONLY.
+// straight in, its task and chat are at rest. The same rule is shepherdr-task's agents.BG_ONLY.
 export const BG_ONLY = /^\d+ [a-z][a-z-]*(?:(?:, | and )\d+ [a-z][a-z-]*)* still running\.?$/i;
 
 /** An hc status as it really is: "working" that is only background work becomes "done", what still runs kept as `bg`

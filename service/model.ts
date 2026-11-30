@@ -1,5 +1,5 @@
 // What the web app shows, built with the shared core: the spaces (the service's own list, the shared document's
-// "spaces"), their Assistants and unread marks, and every task list (herdr-task's files, through READ_CHANGES) with each
+// "spaces"), their Assistants and unread marks, and every task list (shepherdr-task's files, through READ_CHANGES) with each
 // task's status from its live agents. Kept fresh from herdr-core's events, the local task folder's changes, and a slow
 // poll for other machines.
 import { watch, existsSync } from "node:fs";
@@ -170,9 +170,9 @@ export class Model {
       for (const t of terminals) {
         const labels = t.labels ?? {}, address = String(t.address ?? "");
         const on = address.includes("/") ? address.split("/")[0] : null;
-        if (on !== machine || labels["herdr.role"] !== "coordinator" || !labels["herdr.coordinator.space"]) continue;
+        if (on !== machine || labels["shepherdr.role"] !== "coordinator" || !labels["shepherdr.coordinator.space"]) continue;
         let resume: any = {};
-        try { resume = JSON.parse(labels["herdr.resume"] || "{}"); } catch {}
+        try { resume = JSON.parse(labels["shepherdr.resume"] || "{}"); } catch {}
         let path = resume.log, kind = resume.kind;
         if (!path && t.state === "live") {
           const detail: any = await client.call("terminal.get", { terminal: address }, 8000);
@@ -184,7 +184,7 @@ export class Model {
           }
         }
         if (typeof path === "string" && path.startsWith("/") && (kind === "claude" || kind === "codex")) {
-          const space = String(labels["herdr.coordinator.space"]);
+          const space = String(labels["shepherdr.coordinator.space"]);
           found[machine ? `${machine}/${space}` : space] = { path, kind };
         }
       }
@@ -305,7 +305,7 @@ export class Model {
     const key = `${list.slug}#${task.id}`;
     const out: { address: string; status: string | null; role: string; turn: number; since: number }[] = [];
     for (const k of this.hub.terminals.values()) {
-      if (k.state !== "live" || k.labels?.["herdr.task"] !== key || machineOf(k.address) !== (list.machine ?? null)) continue;
+      if (k.state !== "live" || k.labels?.["shepherdr.task"] !== key || machineOf(k.address) !== (list.machine ?? null)) continue;
       const st = typeof k.status === "object" ? k.status?.state ?? null : null;
       // a plain shell in front: its agent is gone, whatever status hc kept (#1022: one that died mid-turn keeps
       // "working" for good); a shell that runs a command (fish -ic "claude ...", #780) still holds its agent
@@ -315,7 +315,7 @@ export class Model {
       if (isHelper(k)) continue;
       // turn: its finished turns, for a Ready task back at work (core busyAgain()); since: when its status last
       // changed (hc's status_ms), for the grace before a quiet agent needs the person (core GRACE_MS, SHEP-133)
-      out.push({ address: k.address, status: st, role: k.labels?.["herdr.role"] ?? "worker", turn: Number((k as any).turn) || 0, since: Number((k as any).status_ms) || 0 });
+      out.push({ address: k.address, status: st, role: k.labels?.["shepherdr.role"] ?? "worker", turn: Number((k as any).turn) || 0, since: Number((k as any).status_ms) || 0 });
     }
     return out;
   }
@@ -324,7 +324,7 @@ export class Model {
   private helpersOf(list: List, task: any, live: { address: string }[]) {
     const key = `${list.slug}#${task.id}`, mine = new Set(live.map((a) => a.address.split("/").pop()));
     // on the folder's machine, a child of one of its agents
-    return [...this.hub.terminals.values()].filter((k: any) => k.state === "live" && k.labels?.["herdr.task"] === key && isHelper(k)
+    return [...this.hub.terminals.values()].filter((k: any) => k.state === "live" && k.labels?.["shepherdr.task"] === key && isHelper(k)
       && machineOf(k.address) === (list.machine ?? null) && mine.has(String(k.parent).split("/").pop()))
       .map((k: any) => ({ address: k.address, status: typeof k.status === "object" ? k.status?.state ?? null : null }));
   }
@@ -342,7 +342,7 @@ export class Model {
       const live = this.agentsOf(list, task);
       const p = place(list, task, { live, helpers: this.helpersOf(list, task, live) });
       if (p.settles) settles = Math.min(settles, p.settles);
-      // the % its agent's terminal reports itself (OSC 7501's progress, core ownReport), beside herdr-task status --done
+      // the % its agent's terminal reports itself (OSC 7501's progress, core ownReport), beside shepherdr-task status --done
       const own = live.map((a) => ownReport(this.hub.terminals.get(a.address))).find(Boolean) ?? null;
       const w = reportOf(task, p.section, own);
       const mine = live.filter((a) => a.role !== "reviewer" && a.role !== "helper");
@@ -355,10 +355,10 @@ export class Model {
         // needs the person
         said: w?.text ? { text: w.text, done: w.done ?? null, left: w.left ?? null, paused: !!w.paused } : null,
         machine: list.machine, folder: list.folder, slug: list.slug, id: task.id, list: list.name, kind: list.kind ?? null,
-        // the space whose Assistant started it (herdr-task keeps it): it is counted and listed there
+        // the space whose Assistant started it (shepherdr-task keeps it): it is counted and listed there
         space: task.space ? (list.machine ? `${list.machine}/${task.space}` : task.space) : null,
         worker, archived: !!task.archived, pinned: pins.has(taskKey(list, task)),
-        // 3.2: the facts the app works a status out from (service/next.ts enrich), as herdr-task keeps them
+        // 3.2: the facts the app works a status out from (service/next.ts enrich), as shepherdr-task keeps them
         x: { mode: task.mode ?? null, merged: !!task.merged, quiet: task.quiet ?? null, told: task.told ?? null, automation: task.automation ?? null, stopped_by: task.stopped_by ?? null, stopped_why: task.stopped_why ?? null,
           merge_failed: task.merge_failed ?? null, attention_at: task.attention_at ?? null, after: task.after ?? null, closed_unmerged: !!task.closed_unmerged,
           pick: { agent: task.agent, model: task.model, effort: task.effort, speed: task.speed, perm: task.perm } },
@@ -372,7 +372,7 @@ export class Model {
         // what finds its artifacts (core/task-artifacts.js): its proof, its agents' terminals while they ran, their logs
         proof: task.proof?.id ?? null,
         reviewerNotice: task.brief_reviewer_fallback?.notice ?? null,
-        // its last recorded review round (herdr-task reviews: report and pass passed, changes asked for changes), for the
+        // its last recorded review round (shepherdr-task reviews: report and pass passed, changes asked for changes), for the
         // glance feed's Ready items (SHEP-447)
         review: ((r) => (r === "changes" ? "changes" : r === "pass" || r === "report" ? "passed" : null))((Array.isArray(task.reviews) ? task.reviews : []).filter((x: any) => ["report", "pass", "changes"].includes(x?.result)).pop()?.result),
         agents: (Array.isArray(task.agents) ? task.agents : []).map((a: any) => ({ address: a.address ?? null, at: a.at ?? 0, ended: a.ended ?? null })),
@@ -408,7 +408,7 @@ export class Model {
     });
     this.spaces = spaces;
     void this.readGit(spaces);
-    // each list's schedules (herdr-task auto), with the folder and machine they belong to
+    // each list's schedules (shepherdr-task auto), with the folder and machine they belong to
     const automations = lists.flatMap((l: any) => (Array.isArray(l.automations) ? l.automations : []).map((a: any) => ({ ...a, folder: l.folder, machine: l.machine ?? null, list: l.name })));
     this.onBuild?.({ spaces, sections: bar.sections, rows, machines: this.machines, known: this.known, automations });
   }

@@ -6,7 +6,7 @@ import { join } from "node:path";
 // a throwaway settings file, never ~/.herdr/shepherdr.json
 const file = join(mkdtempSync(join(tmpdir(), "shep-settings-")), "shepherdr.json");
 writeFileSync(file, JSON.stringify({ everywhere: { machine: { start_load: 2 } }, spaces: { sp1: { folder: "/x" } } }));
-process.env.HERDR_TASK_SETTINGS = file;
+process.env.SHEPHERDR_TASK_SETTINGS = file;
 const { Settings } = await import("./settings.ts");
 const CORE: any = await import("../core/settings.js");
 
@@ -291,7 +291,7 @@ test("Feedback offers and its repo", () => {
   expect(JSON.parse(readFileSync(file, "utf8")).everywhere?.agents).toBeUndefined();
 });
 
-test("Extra flags (#1222): a box per CLI, Everywhere's or a space's own, kept as herdr-task's list", () => {
+test("Extra flags (#1222): a box per CLI, Everywhere's or a space's own, kept as shepherdr-task's list", () => {
   const s = new Settings();
   s.start();
   const scope = { id: "sp7", name: "api", machine: null, folder: "/api", repo: "/api" };
@@ -314,13 +314,13 @@ test("SHEP-275: When a task is accepted is a command box under the notes, Everyw
   const s = new Settings();
   s.start();
   const scope = { id: "sp3", name: "api", machine: null, folder: "/api", repo: "/api" };
-  s.set("tasks.accept_command", 'dropdb --if-exists "test_$HERDR_TASK_ID"', "sp3", scope);
+  s.set("tasks.accept_command", 'dropdb --if-exists "test_$SHEPHERDR_TASK_ID"', "sp3", scope);
   const f = JSON.parse(readFileSync(file, "utf8"));
-  expect(f.repos["/api"].tasks).toEqual({ accept_command: 'dropdb --if-exists "test_$HERDR_TASK_ID"' });
+  expect(f.repos["/api"].tasks).toEqual({ accept_command: 'dropdb --if-exists "test_$SHEPHERDR_TASK_ID"' });
   const tasks = s.sections(null, [scope]).find((x) => x.name === "Tasks" && x.level === "sp3")!;
   const keys = tasks.rows.map((r) => r.key);
   expect(keys.slice(-3)).toEqual(["tasks.start_notes", "tasks.finish_notes", "tasks.accept_command"]);
-  expect(tasks.rows.at(-1)).toMatchObject({ label: "When a task is accepted", multiline: true, mono: true, value: 'dropdb --if-exists "test_$HERDR_TASK_ID"' });
+  expect(tasks.rows.at(-1)).toMatchObject({ label: "When a task is accepted", multiline: true, mono: true, value: 'dropdb --if-exists "test_$SHEPHERDR_TASK_ID"' });
   s.set("tasks.accept_command", null, "sp3", scope);
   expect(JSON.parse(readFileSync(file, "utf8")).repos["/api"].tasks?.accept_command).toBeUndefined();
 });

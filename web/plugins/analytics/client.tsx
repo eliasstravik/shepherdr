@@ -1,6 +1,6 @@
 // Personal analytics (SHEP-453): Settings › Personal analytics, the quiet note the first time, and the page's own
 // events (opened, on which kind of device; a lost link; a message that didn't go through). The record stays on the
-// person's machines: the service appends to its own data folder and herdr-task reads it back (docs/analytics.md).
+// person's machines: the service appends to its own data folder and shepherdr-task reads it back (docs/analytics.md).
 // Nothing here talks to anything but the person's own Shepherdr service.
 import { useEffect, useState } from 'react'
 import { PROMISE } from '../../../core/analytics.js'

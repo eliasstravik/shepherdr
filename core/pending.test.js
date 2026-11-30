@@ -26,8 +26,8 @@ test("it gives up after its rounds with the last words, and a throw is an error"
   const r = await settle(async () => { n++; return pending("cd34"); }, pending("cd34"), 3);
   expect(n).toBe(3);
   expect(r.code).toBe(PENDING);
-  const t = await settle(async () => { throw new Error("herdr.exec stopped"); }, pending("ef56"));
-  expect(t).toEqual({ code: 1, stdout: "", stderr: "herdr.exec stopped" });
+  const t = await settle(async () => { throw new Error("shepherdr.exec stopped"); }, pending("ef56"));
+  expect(t).toEqual({ code: 1, stdout: "", stderr: "shepherdr.exec stopped" });
 });
 
 test("an action here run as its own job is followed here (#1211)", async () => {

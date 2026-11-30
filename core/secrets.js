@@ -1,10 +1,10 @@
-// Secrets an agent asks for by name (herdr-secret ask): the label on its terminal, and the words it hears when the
+// Secrets an agent asks for by name (shepherdr-secret ask): the label on its terminal, and the words it hears when the
 // person keeps or declines one (never the value). The window's masked card (lib/secrets.js) and the web app's say the
 // same. Shared core: the source is core/secrets.js; bin/sync-shared copies it into the mods in lib/COPIES.
 
 import { PY } from "./paths.js";
 export const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
-export const ASK = "herdr.secret.ask.";
+export const ASK = "shepherdr.secret.ask.";
 
 // What a terminal's labels ask for: [{ name, why }].
 export function asksIn(labels) {
@@ -14,7 +14,7 @@ export function asksIn(labels) {
 }
 
 // The agent hears it's kept, by name: never the value.
-export const keptLine = (name, at, vault = "") => `<hc from="person" secret="${name}">Kept: ${name} (for ${at}).${vault ? ` Vault: ${vault.replace(/[\r\n]/g, " ").replace(/</g, "&lt;")}.` : ""} Use it by name: herdr-secret run ${name} -- <command>, or herdr-secret env ${name} --file .env in a git-ignored file. Never print it or put it in a chat, brief, artifact or commit.</hc>`;
+export const keptLine = (name, at, vault = "") => `<hc from="person" secret="${name}">Kept: ${name} (for ${at}).${vault ? ` Vault: ${vault.replace(/[\r\n]/g, " ").replace(/</g, "&lt;")}.` : ""} Use it by name: shepherdr-secret run ${name} -- <command>, or shepherdr-secret env ${name} --file .env in a git-ignored file. Never print it or put it in a chat, brief, artifact or commit.</hc>`;
 
 export const declinedLine = (name) => `<hc from="person" secret="${name}">Declined: ${name}. The person won't give it now: go on without it, or say plainly what you can't do without it. Don't ask for its value in the chat.</hc>`;
 
@@ -27,7 +27,7 @@ export const declinedLine = (name) => `<hc from="person" secret="${name}">Declin
 // way (followTo: `shepherdr secrets move-to`, with its backup and rollback); a later Serve from change carries them along
 // the same way. The person picking another machine in Kept on overrides it (a record without auto); picking the Serve
 // from machine follows it again. No record anywhere yet: the machine without ~/.local/share/shepherdr/secrets/remote keeps them
-// (bin/herdr-secret remote()). `shepherdr secrets move-to <machine>` moves them (service/secrets-move.ts).
+// (bin/shepherdr-secret remote()). `shepherdr secrets move-to <machine>` moves them (service/secrets-move.ts).
 export const SECRETS_DOC = "shepherdr.secrets";
 
 /** A record as it may be believed: { id, at, by?, auto? } with a sane time, else null. */

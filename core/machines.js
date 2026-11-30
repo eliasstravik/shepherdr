@@ -1,11 +1,11 @@
 // Machine health as the person reads it (CPU, memory, disk, each ok, busy or over), a machine's start limits, and a
 // failed read keeping the last good numbers: the rules the window's sidebar (lib/machines.js) and the web app share.
-// The numbers come from mods/tasks/bin/herdr_task/machine.py, run on each machine.
+// The numbers come from mods/tasks/bin/shepherdr_task/machine.py, run on each machine.
 // Shared core: the source is core/machines.js; bin/sync-shared copies it into the mods in lib/COPIES.
 
 export const HOLD = { start_load: 1, start_memory: 80, start_disk: 90 };
 export const ALERT = { load: 1.5, memory: 90, disk: 90 };
-// A machine's start limits: Everywhere's, then its own (as herdr-task's machine_limits). Settings
+// A machine's start limits: Everywhere's, then its own (as shepherdr-task's machine_limits). Settings
 // keys machines by name, "local" for this computer.
 export const settingsKey = (machine) => machine ?? "local";
 export function holdOf(cfg, machine) {

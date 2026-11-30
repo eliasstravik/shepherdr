@@ -69,9 +69,9 @@ export const unreachable = (m: Machine | undefined) => !!m && m.status === 'off'
 
 /** SHEP-310: herdr-core's why for a link whose far side answers with another core than the one it holds */
 export const staleLink = (why: string | undefined) => !!why && /a different core answers there/.test(why)
-/** what the Machines page says of such a link (herdr-task's words: machines.STALE_WORDS) */
+/** what the Machines page says of such a link (shepherdr-task's words: machines.STALE_WORDS) */
 export const STALE_LINK = 'A different herdr-core answers there now (it was set up again since it was linked), so nothing gets through. ' +
-  'Run herdr-task carry-over on the computer that serves this app to link it again.'
+  'Run shepherdr-task carry-over on the computer that serves this app to link it again.'
 
 /** the machine a space is on can't be reached */
 export function placeDown(snap: Snapshot, id: string): Machine | undefined {
@@ -240,7 +240,7 @@ export function dayTime(ms: number): string {
   return today ? `today ${time}` : `${d.toLocaleDateString('en', { weekday: 'short' })} ${time}`
 }
 
-/** A task's time left as its agent reports it (herdr-task status --left, counted down by the service), in minutes:
+/** A task's time left as its agent reports it (shepherdr-task status --left, counted down by the service), in minutes:
  *  only while it works (frozen and not shown while it waits on you); none when it gave none. 0: under a minute. */
 export function etaOf(t: Task): number | null {
   const eta = t.report?.eta

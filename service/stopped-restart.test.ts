@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { Agents } from "./agents.ts";
 
 test("a stopped assistant can restart from its recorded session", async () => {
-  const record = { address: "t1", state: "finished", argv: ["codex"], cwd: "/tmp", labels: { "herdr.role": "coordinator" } };
+  const record = { address: "t1", state: "finished", argv: ["codex"], cwd: "/tmp", labels: { "shepherdr.role": "coordinator" } };
   const hub: any = { terminals: new Map([["t1", record]]) };
   const spawn = spyOn(Bun, "spawn").mockImplementation(((argv: any) => {
     expect(argv[0]).toBe("bash");

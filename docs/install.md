@@ -29,9 +29,9 @@ than its sources. A build that fails stops the install before anything is writte
 
 | What | Where |
 |---|---|
-| Everything Shepherdr runs: the service, the built app, `herdr-task`, `herdr-artifact`, the helpers, the hooks, the installer | `~/.local/share/shepherdr/` |
+| Everything Shepherdr runs: the service, the built app, `shepherdr-task`, `shepherdr-artifact`, the helpers, the hooks, the installer | `~/.local/share/shepherdr/` |
 | What it installed, a sha256 per file | `~/.local/share/shepherdr/installed.json` |
-| Helpers on the PATH | links in `~/.local/bin`: `herdr-task`, `herdr-artifact`, `herdr-secret`, `herdr-browser`, `shepherdr` |
+| Helpers on the PATH | links in `~/.local/bin`: `shepherdr-task`, `shepherdr-artifact`, `shepherdr-secret`, `shepherdr-browser`, `shepherdr` |
 | The agents' instructions | `~/.config/herdr-core/templates/{assistant,worker,reviewer}.md` |
 | The service | Linux: `~/.config/systemd/user/shepherdr.service`. macOS: `~/Library/LaunchAgents/dev.shepherdr.service.plist` |
 | Question and permission cards | hooks in `~/.claude/settings.json` and `~/.codex/hooks.json`; `--no-hooks` leaves them out. Codex asks once to trust a new hook |
@@ -68,7 +68,7 @@ shepherdr where       every folder Shepherdr keeps data in
 
 ## Doctor
 
-`shepherdr doctor` checks every file it installed, the links, that `herdr-task` runs, the hooks, the programs it
+`shepherdr doctor` checks every file it installed, the links, that `shepherdr-task` runs, the hooks, the programs it
 needs, where your data is, that the service answers, and where the app is served. It prints `✓ whole` or each `✗`
 with the fix. It also says how this install updates.
 
@@ -78,7 +78,7 @@ with the fix. It also says how this install updates.
 
 ## Other machines
 
-Nothing to install by hand. `herdr-task` copies itself, `herdr-artifact`, `herdr-secret`, `herdr-browser` and the
+Nothing to install by hand. `shepherdr-task` copies itself, `shepherdr-artifact`, `shepherdr-secret`, `shepherdr-browser` and the
 agents' instructions to every linked machine. While an install or update replaces one of those, a sync hold
 (`sync-hold` in `~/.local/state/shepherdr`) stops every copy until `shepherdr doctor` finds the install whole. So a
 half-done copy never reaches every machine.
@@ -89,31 +89,31 @@ there ([The app](web.md)).
 ## agent-browser
 
 Screens use [agent-browser](https://github.com/vercel-labs/agent-browser). Shepherdr pins 0.41.1 and works with any
-newer 0.41.x. When there is none, install, update and an agent's first `herdr-browser` command install Shepherdr's
+newer 0.41.x. When there is none, install, update and an agent's first `shepherdr-browser` command install Shepherdr's
 own copy: the release binary for this machine, checked against the pinned checksum. No npm, no sudo, nothing global.
 `shepherdr uninstall` removes it.
 
 ```bash
-herdr-browser --install    # install or repair agent-browser and Chrome now
-herdr-browser --status     # what is here, as JSON (doctor's line comes from it)
+shepherdr-browser --install    # install or repair agent-browser and Chrome now
+shepherdr-browser --status     # what is here, as JSON (doctor's line comes from it)
 ```
 
 A failed try waits 10 minutes before the next automatic one. A scratch `--root` install downloads nothing.
 
 ## agent-desktop
 
-The agents' desktop (`herdr-desktop`) uses [agent-desktop](https://github.com/vercel-labs/agent-desktop). Shepherdr
-pins 1.3.1 and works with any newer 1.3.x. As with agent-browser, install, update, `herdr-task machines sync` (on the
-machines it reaches) and an agent's first `herdr-desktop` command install Shepherdr's own copy: the release archive
+The agents' desktop (`shepherdr-desktop`) uses [agent-desktop](https://github.com/vercel-labs/agent-desktop). Shepherdr
+pins 1.3.1 and works with any newer 1.3.x. As with agent-browser, install, update, `shepherdr-task machines sync` (on the
+machines it reaches) and an agent's first `shepherdr-desktop` command install Shepherdr's own copy: the release archive
 for this machine, checked against the pinned checksum. No npm, no sudo. `shepherdr uninstall` removes it.
 
 ```bash
-herdr-desktop --install    # install or repair agent-desktop now
-herdr-desktop --status     # what is here and what is missing, as JSON (doctor's lines come from it)
+shepherdr-desktop --install    # install or repair agent-desktop now
+shepherdr-desktop --status     # what is here and what is missing, as JSON (doctor's lines come from it)
 ```
 
 On a Mac, only you can switch on what it needs there, and `shepherdr doctor` says which is still off: Accessibility
-and Screen Recording for agent-desktop (System Settings › Privacy & Security; `herdr-desktop permissions --guide`
+and Screen Recording for agent-desktop (System Settings › Privacy & Security; `shepherdr-desktop permissions --guide`
 opens the page), Screen Sharing with "VNC viewers may control screen with password" (System Settings › General ›
 Sharing, the i button beside Screen Sharing), and that password given to Shepherdr as the secret
 `SCREEN_SHARING_PASSWORD`.
@@ -128,7 +128,7 @@ Only what you set up yourself:
 - **Your devices' push services**, when an alert goes to a device you turned alerts on for.
 - **This machine's own Tailscale**, to share the app on your tailnet. Never Funnel.
 
-It never tries ssh to hosts in your `~/.ssh/config` or to your Tailscale peers on its own. `herdr-task machines find`
+It never tries ssh to hosts in your `~/.ssh/config` or to your Tailscale peers on its own. `shepherdr-task machines find`
 lists the hosts it could try, and tries each once only with `--go`.
 
 ## Where your data lives

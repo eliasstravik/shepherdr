@@ -20,12 +20,12 @@ test("a write to the real ~/.herdr/shepherdr.json is refused, and the file stays
   // checked first: a broken guard stops here, before anything below could write
   expect(() => writableSettings(real)).toThrow("A test may not write");
   expect(writableSettings(join("/tmp", "elsewhere", "shepherdr.json"))).toContain("elsewhere");
-  const was = process.env.HERDR_TASK_SETTINGS;
-  process.env.HERDR_TASK_SETTINGS = real;
+  const was = process.env.SHEPHERDR_TASK_SETTINGS;
+  process.env.SHEPHERDR_TASK_SETTINGS = real;
   try {
     expect(() => writeSettings({ everywhere: { fake: true } })).toThrow("A test may not write");
   } finally {
-    process.env.HERDR_TASK_SETTINGS = was;
+    process.env.SHEPHERDR_TASK_SETTINGS = was;
   }
   expect(stamp()).toBe(before);
 });

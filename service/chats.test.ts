@@ -71,7 +71,7 @@ test("a followed task chat moves to its worker's new terminal by itself", async 
   live.message(ws, JSON.stringify({ type: "watch", chats: ["DEMO-1/worker"], visible: true }));
   for (let i = 0; i < 30 && !got.length; i++) await Bun.sleep(100);
   expect(got.at(-1)?.state).toBe("none");
-  // herdr-task restarts the worker as a new terminal running the agent; the next snapshot maps the key there
+  // shepherdr-task restarts the worker as a new terminal running the agent; the next snapshot maps the key there
   feed(h, "lost", "t1y", { state: "ended" });
   feed(h, "restarted", "t1z", { address: "t1z", state: "live", argv: ["claude"], cwd: "/work/demo", labels: {}, foreground: { name: "claude", pid: 4242, argv: ["claude"], cwd: "/work/demo" } });
   map.set("DEMO-1/worker", "t1z");
@@ -105,7 +105,7 @@ test("a local agent's chat is found when the live list lacks its foreground", as
 
 test("opening a stopped chat reads the agent's last recorded log", async () => {
   const h = hub();
-  feed(h, "restarted", "t8", { address: "t8", state: "finished", labels: { "herdr.resume": JSON.stringify({ kind: "claude", log }) } });
+  feed(h, "restarted", "t8", { address: "t8", state: "finished", labels: { "shepherdr.resume": JSON.stringify({ kind: "claude", log }) } });
   const chats = new Chats(h);
   chats.watch("t8", () => {});
   for (let i = 0; i < 30 && chats.reader("t8")!.state !== "ready"; i++) await Bun.sleep(100);

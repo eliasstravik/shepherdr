@@ -14,7 +14,7 @@ import { forgetAll } from "./send-once.ts";
 REVIVE_WAIT.ms = 3000;
 REVIVE_WAIT.every = 10;
 
-const SPACE = { "herdr.role": "coordinator", "herdr.coordinator.space": "sp1", "herdr.space": "sp1" };
+const SPACE = { "shepherdr.role": "coordinator", "shepherdr.coordinator.space": "sp1", "shepherdr.space": "sp1" };
 const ended = () => ({ address: "t1", state: "finished", argv: ["claude", "--model", "haiku"], status: null, labels: { ...SPACE } });
 
 /** a hub whose old Assistant t1 finished; what went to each agent (hub.send) is kept */
@@ -113,16 +113,16 @@ test("one that can't start again (its record gone) gives way to a fresh Assistan
   expect(b).toEqual(a);
   const runs = readFileSync(ran, "utf8").split("\n").filter((l) => l.startsWith("run "));
   expect(runs.length).toBe(1);
-  expect(runs[0]).toContain("herdr.coordinator.space=sp1");
+  expect(runs[0]).toContain("shepherdr.coordinator.space=sp1");
   expect(runs[0]).toMatch(/start over$/);
   expect(sent).toEqual([]);
 });
 
 test("Agents.revive restarts a finished Assistant from its record: its CLI, flags and conversation", async () => {
-  // what herdr-task's tick recorded while it ran (revive.py record_of); the terminal itself has no foreground left
+  // what shepherdr-task's tick recorded while it ran (revive.py record_of); the terminal itself has no foreground left
   const rec = { kind: "codex", session: "019a0000-0000-7000-8000-000000000001", log: "/home/me/.codex/sessions/rollout-019a0000-0000-7000-8000-000000000001.jsonl",
     argv: ["codex", "--no-daemon", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="high"'] };
-  const t = { ...ended(), argv: ["sh", "-c", "exec codex --no-daemon -m gpt-6.2-sol"], labels: { ...SPACE, "herdr.resume": JSON.stringify(rec) } };
+  const t = { ...ended(), argv: ["sh", "-c", "exec codex --no-daemon -m gpt-6.2-sol"], labels: { ...SPACE, "shepherdr.resume": JSON.stringify(rec) } };
   const hub: any = { terminals: new Map([["t1", t]]), call: async () => { throw new Error("offline"); } };
   const agents = new Agents(hub);
   const restart = spyOn(agents, "restart").mockImplementation((async () => "t2") as any);
@@ -137,7 +137,7 @@ test("Agents.revive restarts a finished Assistant from its record: its CLI, flag
 // was typed into that shell as a command. Now it counts as ended: it starts again and the message goes to the new one.
 test("an Assistant whose terminal is left a plain shell starts again; nothing is typed into the shell", async () => {
   const { hub, compat, sent, revives } = world();
-  const shell = { address: "t1", state: "live", status: { state: "idle", app: "claude-code" }, labels: { ...SPACE, "herdr.agent": "claude" },
+  const shell = { address: "t1", state: "live", status: { state: "idle", app: "claude-code" }, labels: { ...SPACE, "shepherdr.agent": "claude" },
     foreground: { name: "bash", argv: ["/bin/bash"], pid: 7 } };
   hub.terminals.set("t1", shell);
   hub.front = async (a: string) => (a === "t1" ? "shell" : "agent");

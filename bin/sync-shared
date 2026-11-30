@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Keeps the one-file helpers' copy of Shepherdr's paths equal to its one source.
 
-The helpers that go to other machines as one file each (herdr-secret, herdr-artifact) carry a block of
+The helpers that go to other machines as one file each (shepherdr-secret, shepherdr-artifact) carry a block of
 Shepherdr's paths between "# ---- SHEP:" and "# ---- end SHEP ----": the source is
-mods/tasks/bin/herdr_task/layout.py's PY, written in here. Edit layout.py, never a block, then run this.
+mods/tasks/bin/shepherdr_task/layout.py's PY, written in here. Edit layout.py, never a block, then run this.
 
   bin/sync-shared            write the block into each helper
   bin/sync-shared --check    change nothing; exit 1 if a block differs from layout.py's PY (or is missing)
@@ -13,8 +13,8 @@ mods/tasks/bin/herdr_task/layout.py's PY, written in here. Edit layout.py, never
 import os, sys
 
 HOME = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-LAYOUT = os.path.join("mods", "tasks", "bin", "herdr_task", "layout.py")
-SHEP_BLOCKS = ["bin/herdr-secret", "mods/artifacts/bin/herdr-artifact"]
+LAYOUT = os.path.join("mods", "tasks", "bin", "shepherdr_task", "layout.py")
+SHEP_BLOCKS = ["bin/shepherdr-secret", "mods/artifacts/bin/shepherdr-artifact"]
 
 
 def read(path):

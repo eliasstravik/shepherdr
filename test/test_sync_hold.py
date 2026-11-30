@@ -1,6 +1,6 @@
 """The installer's hold (~/.herdr/sync-hold) stops every way a helper reaches another machine: the
-scheduler's sync, `herdr-task machines sync`, herdr-task's and herdr-artifact's self-copy when they
-run a command there, and `herdr-secret install --on`. Every hc call is swapped for a recorder, so
+scheduler's sync, `shepherdr-task machines sync`, shepherdr-task's and shepherdr-artifact's self-copy when they
+run a command there, and `shepherdr-secret install --on`. Every hc call is swapped for a recorder, so
 nothing reaches a machine and nothing runs with another HOME."""
 import home_guard  # noqa: F401  (first: every test on a throwaway home, never the real one)
 import importlib.machinery
@@ -17,7 +17,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(ROOT, "mods", "tasks", "bin"))
-from herdr_task import base, cli, machines  # noqa: E402
+from shepherdr_task import base, cli, machines  # noqa: E402
 
 
 def load(name, path):
@@ -28,8 +28,8 @@ def load(name, path):
     return module
 
 
-artifact = load("herdr_artifact_under_test", os.path.join(ROOT, "mods", "artifacts", "bin", "herdr-artifact"))
-secret = load("herdr_secret_under_test", os.path.join(ROOT, "bin", "herdr-secret"))
+artifact = load("shepherdr_artifact_under_test", os.path.join(ROOT, "mods", "artifacts", "bin", "shepherdr-artifact"))
+secret = load("shepherdr_secret_under_test", os.path.join(ROOT, "bin", "shepherdr-secret"))
 
 
 class Calls:
@@ -39,8 +39,8 @@ class Calls:
 
     def __call__(self, args, *a, **k):
         self.calls.append(list(args))
-        # herdr-task's look for its source there (cli.remote_run): the other machine holds none
-        if list(args[-3:-1]) == ["sh", "-c"] and "mods/tasks/bin/herdr_task" in args[-1]:
+        # shepherdr-task's look for its source there (cli.remote_run): the other machine holds none
+        if list(args[-3:-1]) == ["sh", "-c"] and "mods/tasks/bin/shepherdr_task" in args[-1]:
             return types.SimpleNamespace(returncode=1, stdout="", stderr="")
         return types.SimpleNamespace(returncode=self.code, stdout="", stderr="")
 
@@ -71,19 +71,19 @@ class Hold(unittest.TestCase):
         elif os.path.exists(self.hold):
             os.remove(self.hold)
 
-    def test_herdr_task_self_copy(self):
+    def test_shepherdr_task_self_copy(self):
         for on in (True, False):
             self.held(on)
             shutil.rmtree(self.store, ignore_errors=True)
             calls = Calls()
             with mock.patch.object(cli.subprocess, "run", calls), mock.patch.object(cli, "run", calls), \
-                    mock.patch.object(cli, "guard", lambda a: None), mock.patch.object(cli, "bundle", lambda: b"new herdr-task"), \
-                    mock.patch.object(cli.shutil, "which", lambda n: os.path.join(ROOT, "bin", "herdr-secret")), mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+                    mock.patch.object(cli, "guard", lambda a: None), mock.patch.object(cli, "bundle", lambda: b"new shepherdr-task"), \
+                    mock.patch.object(cli.shutil, "which", lambda n: os.path.join(ROOT, "bin", "shepherdr-secret")), mock.patch("sys.stdout"), mock.patch("sys.stderr"):
                 cli.remote("m1", ["list"])
             secrets = [c for c in calls.calls if c[1:3] == ["install", "--on"]]
             if on:
-                self.assertEqual(calls.writes(), [], "held: herdr-task copied itself anyway")
-                self.assertEqual(secrets, [], "held: herdr-secret went along anyway")
+                self.assertEqual(calls.writes(), [], "held: shepherdr-task copied itself anyway")
+                self.assertEqual(secrets, [], "held: shepherdr-secret went along anyway")
                 self.assertTrue(any("exec" in c for c in calls.calls), "held: the copy already there still runs")
             else:
                 self.assertEqual(len(calls.writes()), 1)
@@ -91,7 +91,7 @@ class Hold(unittest.TestCase):
 
     def test_a_hold_whose_install_finished_goes(self):
         """#1419: an install that got to its end whole left its hold (older installers wanted `shepherdr doctor`):
-        herdr-task takes it away; one whose install isn't done, or isn't whole, stays."""
+        shepherdr-task takes it away; one whose install isn't done, or isn't whole, stays."""
         share = os.path.join(self.dir, "share")
         os.makedirs(share)
 
@@ -112,7 +112,7 @@ class Hold(unittest.TestCase):
             self.held()
             self.assertTrue(base.sync_held(), "no record: still held")
 
-    def test_herdr_task_missing_there_while_held(self):
+    def test_shepherdr_task_missing_there_while_held(self):
         self.held()
         calls = Calls(code=127)
         with mock.patch.object(cli.subprocess, "run", calls), mock.patch.object(cli, "run", calls), \
@@ -122,7 +122,7 @@ class Hold(unittest.TestCase):
                 cli.remote("m1", ["list"])
         self.assertEqual(calls.writes(), [])
 
-    def test_herdr_artifact_self_copy(self):
+    def test_shepherdr_artifact_self_copy(self):
         for on in (True, False):
             self.held(on)
             shutil.rmtree(self.store, ignore_errors=True)
@@ -139,7 +139,7 @@ class Hold(unittest.TestCase):
                 artifact.remote("m1", ["list"])
         self.assertEqual(calls.writes(), [])
 
-    def test_herdr_secret_install_on(self):
+    def test_shepherdr_secret_install_on(self):
         self.held()
         calls = Calls()
         with mock.patch.object(secret.subprocess, "run", calls):

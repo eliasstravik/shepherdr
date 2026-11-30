@@ -31,7 +31,7 @@ An artifact's page runs in a frame that cannot reach the app.
 - One always-on service per machine, `~/.local/share/shepherdr/service/main.ts` on Bun, kept running by
   `systemctl --user` (`shepherdr.service`) or launchd (`dev.shepherdr.service`). It listens on `127.0.0.1:7788` only
   (`./install.sh --port <n>` for another).
-- It reads and acts through herdr-core (`hc`) and `herdr-task`. It serves the built app from `web/dist` and sends
+- It reads and acts through herdr-core (`hc`) and `shepherdr-task`. It serves the built app from `web/dist` and sends
   the page one snapshot over a socket, again whenever something changes.
 - Shepherdr's chats, tasks and terminals run in a herdr-core session of their own, named `shepherdr`. They don't show
   in the Herdr app, and the Herdr app's terminals don't show in Shepherdr.
@@ -43,7 +43,7 @@ An artifact's page runs in a frame that cannot reach the app.
   takes the key in a masked box (kept with your secrets, never shown again), tests it, and removes it. Talk or the mic
   without a key opens that page.
 - The key is the secret `ELEVENLABS_API_KEY` (Everywhere), so adding it in Settings › Secrets or with
-  `herdr-secret set ELEVENLABS_API_KEY` is the same key: whichever was saved last is the one used. An old
+  `shepherdr-secret set ELEVENLABS_API_KEY` is the same key: whichever was saved last is the one used. An old
   `~/.config/herdr-app/secrets/elevenlabs.env` with `ELEVENLABS_API_KEY=` still wins over it while it is there;
   Settings › Voice says when the key comes from that file.
 - Test asks ElevenLabs for one voice agent with the key (free). A key needs access to ElevenLabs Agents (Talk) and

@@ -7,7 +7,7 @@ import { Compat } from "./compat.ts";
 
 const FABLE = ["claude", "--model", "claude-fable-5-2", "--effort", "low", "--settings", "{\"fastMode\":false}"];
 const SH = ["sh", "-c", "…; exec claude --model claude-fable-5-2 --effort low --settings '{\"fastMode\":false}'"];
-const label = (space: string) => ({ "herdr.role": "coordinator", "herdr.coordinator.space": space });
+const label = (space: string) => ({ "shepherdr.role": "coordinator", "shepherdr.coordinator.space": space });
 
 function world(terms: Record<string, any>, picks: Record<string, any> = {}) {
   const c = new Compat() as any;
@@ -42,7 +42,7 @@ test("a task row has the worker's model, effort and speed before anyone opens it
 });
 
 test("an Assistant that ended still names what it ran, from its resume label", () => {
-  const ended = { address: "t1", state: "finished", argv: SH, labels: { ...label("sp1"), "herdr.resume": JSON.stringify({ kind: "claude", argv: FABLE }) }, created_ms: 1 };
+  const ended = { address: "t1", state: "finished", argv: SH, labels: { ...label("sp1"), "shepherdr.resume": JSON.stringify({ kind: "claude", argv: FABLE }) }, created_ms: 1 };
   const p = snap(world({ t1: ended }), [{ id: "sp1", name: "demo", folder: "/srv/demo", machine: null, assistant: "t1" }]).places[0];
   expect(p.agent).toMatchObject({ kind: "claude", model: "claude-fable-5-2", modelLabel: "Fable 5.2" });
 });

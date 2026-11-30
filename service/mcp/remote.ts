@@ -1,8 +1,8 @@
-// MCP Apps views from agents on another machine: the herdr-mcp gateway there keeps its calls there, in that machine's
+// MCP Apps views from agents on another machine: the shepherdr-mcp gateway there keeps its calls there, in that machine's
 // own folder. This service reads them over herdr-core's machine link (machine.exec, the same link other machines'
-// artifacts and tasks come over: the tailnet, private), by running herdr-mcp there (gateway.ts cli()):
-//   herdr-mcp --list <since>   the calls started since then: the chats of that machine's agents match their MCP steps
-//   herdr-mcp --get <id>       a call, --html <id> its view, --call <id> <b64> a view's own request to that gateway
+// artifacts and tasks come over: the tailnet, private), by running shepherdr-mcp there (gateway.ts cli()):
+//   shepherdr-mcp --list <since>   the calls started since then: the chats of that machine's agents match their MCP steps
+//   shepherdr-mcp --get <id>       a call, --html <id> its view, --call <id> <b64> a view's own request to that gateway
 // A view's tool calls still ask the person here first (mcp-apps.ts): only a yes goes to that machine.
 import type { Hub } from "../hub.ts";
 
@@ -10,8 +10,8 @@ export type CallIndexRow = { id: string; server: string; tool: string; args: Rec
 
 export const MACHINE = /^[\w.-]{1,64}$/;
 const KEEP_MS = 30 * 86400_000;
-// hc exec has a bare PATH there: herdr-mcp in ~/.local/bin, Bun in ~/.bun/bin
-const SH = 'PATH="$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; exec herdr-mcp "$@"';
+// hc exec has a bare PATH there: shepherdr-mcp in ~/.local/bin, Bun in ~/.bun/bin
+const SH = 'PATH="$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; exec shepherdr-mcp "$@"';
 
 export type Exec = (machine: string, argv: string[], timeout: number) => Promise<{ code: number; out: Buffer; err: string }>;
 
@@ -30,15 +30,15 @@ export class RemoteCalls {
   private there = new Map<string, CallIndexRow[]>();
   private reading = new Set<string>();
   private listeners = new Set<() => void>();
-  /** machines whose herdr-mcp isn't there (or fails): not asked again for a while */
+  /** machines whose shepherdr-mcp isn't there (or fails): not asked again for a while */
   private off = new Map<string, number>();
   machines: () => string[] = () => [];
   watched: () => boolean = () => true;
-  /** every linked machine, and whether MCP Apps is on (Settings › Plugins): the switch each machine's herdr-mcp --wrap
-   *  obeys, so agents started there put their MCP servers behind herdr-mcp only while it is on */
+  /** every linked machine, and whether MCP Apps is on (Settings › Plugins): the switch each machine's shepherdr-mcp --wrap
+   *  obeys, so agents started there put their MCP servers behind shepherdr-mcp only while it is on */
   allMachines: () => string[] = () => [];
   appsOn: () => boolean = () => true;
-  /** what each machine was last told (herdr-mcp --switch), so only a change goes again */
+  /** what each machine was last told (shepherdr-mcp --switch), so only a change goes again */
   private told = new Map<string, "on" | "off">();
 
   constructor(private exec: Exec, private now = Date.now) {}

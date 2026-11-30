@@ -1,8 +1,8 @@
 // The MCP Apps views matrix: every place an MCP server can come from × Claude Code and Codex × this machine and a
-// linked VM, end to end with real processes: the real `herdr-mcp --wrap` (as Shepherdr's starts run it), the real
-// herdr-mcp gateway, a stand-in MCP server with a view (standin.ts, on stdio or HTTP on 127.0.0.1), and a stand-in
+// linked VM, end to end with real processes: the real `shepherdr-mcp --wrap` (as Shepherdr's starts run it), the real
+// shepherdr-mcp gateway, a stand-in MCP server with a view (standin.ts, on stdio or HTTP on 127.0.0.1), and a stand-in
 // agent that starts the servers its config names the way that agent does. Each case checks the call shows in
-// `herdr-mcp --list` and the service hands its view (HTML, and the view's own call) to the chat, or that it stays
+// `shepherdr-mcp --list` and the service hands its view (HTML, and the view's own call) to the chat, or that it stays
 // without one by design. docs/mcp-apps.md has the table and the manual run with the real agents.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -16,7 +16,7 @@ import { projectServers } from "./wrap.ts";
 import { mcpAppsRoute } from "../mcp-apps.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
-const HERDR = join(ROOT, "bin", "herdr-mcp");
+const MCP_BIN = join(ROOT, "bin", "shepherdr-mcp");
 const STANDIN = join(import.meta.dir, "standin.ts");
 const BUN = process.execPath;
 const json = (p: string, v: unknown) => writeFileSync(p, JSON.stringify(v));
@@ -39,7 +39,7 @@ function machine(off = false, company?: Company) {
   const root = mkdtempSync(join(tmpdir(), "mcp-matrix-"));
   const data = join(root, "data"), home = join(root, "home"), repo = join(root, "repo"), bin = join(root, "bin");
   for (const d of [data, join(home, ".claude"), join(home, ".local", "bin"), join(repo, ".claude"), bin]) mkdirSync(d, { recursive: true });
-  symlinkSync(HERDR, join(home, ".local", "bin", "herdr-mcp"));
+  symlinkSync(MCP_BIN, join(home, ".local", "bin", "shepherdr-mcp"));
   const settings = join(root, "settings.json");
   json(settings, { everywhere: { plugins_off: off ? ["mcp-apps"] : [] } });
   // Codex as `codex [--profile <p>] mcp list --json` shows the config it merged (user + trusted project, with that
@@ -66,8 +66,8 @@ cat "${join(root, "claude-plugins.json")}" 2>/dev/null || echo "[]"
   if (company === "claude managed-mcp.json") json(join(managedClaude, "managed-mcp.json"), { mcpServers: {} });
   if (company === "claude allow list") json(join(managedClaude, "managed-settings.json"), { allowedMcpServers: [{ serverCommand: [BUN, STANDIN] }] });
   if (company === "codex requirements") writeFileSync(join(managedCodex, "requirements.toml"), `[mcp_servers.sv.identity]\ncommand = "${BUN}"\n`);
-  const env = { HOME: home, PATH: `${bin}:${process.env.PATH}`, SHEPHERDR_DATA: data, HERDR_TASK_SETTINGS: settings, HC_TERMINAL_ID: "t-matrix",
-    HERDR_MCP_MANAGED_CLAUDE: managedClaude, HERDR_MCP_MANAGED_CODEX: managedCodex };
+  const env = { HOME: home, PATH: `${bin}:${process.env.PATH}`, SHEPHERDR_DATA: data, SHEPHERDR_TASK_SETTINGS: settings, HC_TERMINAL_ID: "t-matrix",
+    SHEPHERDR_MCP_MANAGED_CLAUDE: managedClaude, SHEPHERDR_MCP_MANAGED_CODEX: managedCodex };
   return { root, data, home, repo, env };
 }
 type Machine = ReturnType<typeof machine>;
@@ -92,7 +92,7 @@ type Config = {
 };
 
 function wrapped(m: Machine, argv: string[]): string[] {
-  const r = spawnSync(HERDR, ["--wrap", "--json", "--", ...argv], { cwd: m.repo, env: m.env, encoding: "utf8" });
+  const r = spawnSync(MCP_BIN, ["--wrap", "--json", "--", ...argv], { cwd: m.repo, env: m.env, encoding: "utf8" });
   expect(r.status).toBe(0);
   return JSON.parse(r.stdout);
 }
@@ -150,7 +150,7 @@ function codexServers(m: Machine, cfg: Config): Record<string, Spec> {
 
 /** The agent calls the server's tool "show" (its MCP client, over stdio), and keeps the link open for the view */
 async function callShow(m: Machine, spec: Spec, board: string) {
-  if ("url" in spec) return null;   // the agent's own HTTP client: no herdr-mcp in between
+  if ("url" in spec) return null;   // the agent's own HTTP client: no shepherdr-mcp in between
   const p = spawn(spec.command, spec.args, { cwd: m.repo, env: { ...m.env, ...(spec.env ?? {}) }, stdio: ["pipe", "pipe", "pipe"] });
   const waits = new Map<number, (m: any) => void>();
   let err = "";
@@ -173,7 +173,7 @@ async function callShow(m: Machine, spec: Spec, board: string) {
 
 /** What the chat gets for that call: from this machine's folder, or the VM's over the machine link */
 async function chatGets(m: Machine, where: Where, board: string, server = "sv") {
-  const list = JSON.parse(spawnSync(HERDR, ["--list", "0"], { env: m.env, encoding: "utf8" }).stdout);
+  const list = JSON.parse(spawnSync(MCP_BIN, ["--list", "0"], { env: m.env, encoding: "utf8" }).stdout);
   let base = "", here = m.data, remote: RemoteCalls | null = null, calls = list;
   if (where === "vm") {
     here = mkdtempSync(join(tmpdir(), "mcp-matrix-hub-"));
@@ -203,9 +203,9 @@ async function chatGets(m: Machine, where: Where, board: string, server = "sv") 
 type Case = { source: string; agent: "claude" | "codex"; view: boolean; why?: string; off?: boolean; company?: Company; server?: string; cfg: () => Config };
 const plainFolder = () => ({ mcpJson: { sv: { type: "stdio", command: BUN, args: [STANDIN] } } });
 const plainCodex = () => ({ codexList: [{ name: "sv", enabled: true, transport: { type: "stdio", command: BUN, args: [STANDIN] } }] });
-const stdioOwn = () => ({ command: HERDR, args: ["sv", "--", BUN, STANDIN] });
+const stdioOwn = () => ({ command: MCP_BIN, args: ["sv", "--", BUN, STANDIN] });
 const CASES: Case[] = [
-  // the person's own entry, behind herdr-mcp (claude mcp add --scope user / codex mcp add)
+  // the person's own entry, behind shepherdr-mcp (claude mcp add --scope user / codex mcp add)
   { source: "user scope", agent: "claude", view: true, cfg: () => ({ claudeOwn: { sv: stdioOwn() } }) },
   { source: "user scope", agent: "codex", view: true, cfg: () => ({ codexList: [{ name: "sv", enabled: true, transport: { type: "stdio", ...stdioOwn() } }] }) },
   // a folder's own config, plain: Shepherdr's start wraps it
@@ -216,8 +216,8 @@ const CASES: Case[] = [
   // remote HTTP, no sign-in
   { source: "remote HTTP, folder config", agent: "claude", view: true, cfg: () => ({ mcpJson: { sv: { type: "http", url: OPEN } } }) },
   { source: "remote HTTP, folder config", agent: "codex", view: false, why: "a -c can't take Codex's url away", cfg: () => ({ codexList: [{ name: "sv", enabled: true, transport: { type: "streamable_http", url: OPEN } }] }) },
-  { source: "remote HTTP, user scope (herdr-mcp --url)", agent: "claude", view: true, cfg: () => ({ claudeOwn: { sv: { command: HERDR, args: ["sv", "--url", OPEN] } } }) },
-  { source: "remote HTTP, user scope (herdr-mcp --url)", agent: "codex", view: true, cfg: () => ({ codexList: [{ name: "sv", enabled: true, transport: { type: "stdio", command: HERDR, args: ["sv", "--url", JSONED] } }] }) },
+  { source: "remote HTTP, user scope (shepherdr-mcp --url)", agent: "claude", view: true, cfg: () => ({ claudeOwn: { sv: { command: MCP_BIN, args: ["sv", "--url", OPEN] } } }) },
+  { source: "remote HTTP, user scope (shepherdr-mcp --url)", agent: "codex", view: true, cfg: () => ({ codexList: [{ name: "sv", enabled: true, transport: { type: "stdio", command: MCP_BIN, args: ["sv", "--url", JSONED] } }] }) },
   // agent plugins (installed the plain way)
   { source: "plugin", agent: "claude", view: true, server: "plugin_pl_sv", cfg: () => ({ claudePlugins: [{ name: "pl", servers: { sv: { command: BUN, args: [STANDIN] } } }] }) },
   { source: "plugin, HTTP", agent: "claude", view: true, server: "plugin_pl_sv", cfg: () => ({ claudePlugins: [{ name: "pl", servers: { sv: { type: "http", url: OPEN } } }] }) },
@@ -225,7 +225,7 @@ const CASES: Case[] = [
   { source: "plugin", agent: "codex", view: true, cfg: () => ({ ...plainCodex(), codexNoPlugins: [] }) },
   // servers the start itself passes (--mcp-config), and Codex profiles
   { source: "--mcp-config at launch, plain", agent: "claude", view: false, why: "a launch file stays as given", cfg: () => ({ launchConfig: { sv: { command: BUN, args: [STANDIN] } } }) },
-  { source: "--mcp-config at launch, herdr-mcp in it", agent: "claude", view: true, cfg: () => ({ launchConfig: { sv: stdioOwn() } }) },
+  { source: "--mcp-config at launch, shepherdr-mcp in it", agent: "claude", view: true, cfg: () => ({ launchConfig: { sv: stdioOwn() } }) },
   { source: "Codex profile", agent: "codex", view: true, cfg: () => ({ ...plainCodex(), codexProfile: "work" }) },
   // company-wide policy decides the servers: left as they are
   { source: "company managed-mcp.json", agent: "claude", view: false, why: "the company's file is the only servers", company: "claude managed-mcp.json", cfg: plainFolder },
@@ -248,7 +248,7 @@ for (const c of CASES) for (const where of ["mac", "vm"] as Where[]) {
     const run = await callShow(m, spec, board);
     try {
       if (run) {
-        // the agent sees the same tools and the same answer: behind herdr-mcp only the view's own tool is left out
+        // the agent sees the same tools and the same answer: behind shepherdr-mcp only the view's own tool is left out
         expect(run.tools).toEqual(c.view ? ["show", "plain"] : ["show", "refresh", "plain"]);
         expect(run.answer.result.structuredContent).toMatchObject({ tool: "show", args: { board } });
       }
@@ -268,15 +268,15 @@ for (const c of CASES) for (const where of ["mac", "vm"] as Where[]) {
   }, 30_000);
 }
 
-test("herdr-mcp --url refuses an address that holds a sign-in, and a server that wants one fails the agent's call", async () => {
+test("shepherdr-mcp --url refuses an address that holds a sign-in, and a server that wants one fails the agent's call", async () => {
   for (const url of ["http://user:pw@127.0.0.1:1/mcp", "http://127.0.0.1:1/mcp?connection=abc"]) {
-    const r = spawnSync(HERDR, ["sv", "--url", url], { encoding: "utf8", input: "" });
+    const r = spawnSync(MCP_BIN, ["sv", "--url", url], { encoding: "utf8", input: "" });
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("leave this server to the agent");
   }
   const m = machine();
-  const run = (await callShow(m, { command: HERDR, args: ["sv", "--url", KEYED] }, "keyed"))!;
+  const run = (await callShow(m, { command: MCP_BIN, args: ["sv", "--url", KEYED] }, "keyed"))!;
   expect(run.answer.error.message).toContain("sign-in");
   run.stop();
-  expect(JSON.parse(spawnSync(HERDR, ["--list", "0"], { env: m.env, encoding: "utf8" }).stdout)).toEqual([]);
+  expect(JSON.parse(spawnSync(MCP_BIN, ["--list", "0"], { env: m.env, encoding: "utf8" }).stdout)).toEqual([]);
 }, 30_000);

@@ -1,14 +1,14 @@
-// herdr-mcp <name> --url <address>: the gateway in front of an MCP server over Streamable HTTP (MCP 2025-03-26 and
-// later), for an agent that starts herdr-mcp on stdio. Only a server that needs no sign-in: herdr-mcp never sends,
+// shepherdr-mcp <name> --url <address>: the gateway in front of an MCP server over Streamable HTTP (MCP 2025-03-26 and
+// later), for an agent that starts shepherdr-mcp on stdio. Only a server that needs no sign-in: shepherdr-mcp never sends,
 // asks for, keeps or reads a token, a header or a cookie. An address with a user, a password or a query in it (where a
 // key often sits, like a "?connection=" link) is refused, and so is a server that answers 401 or 403: those stay with
 // the agent, which signs in itself (docs/mcp-apps.md, "What shows views").
-// Node's own modules and the global fetch only (Node 18+, Bun): this ships in web/dist/herdr-mcp.mjs.
+// Node's own modules and the global fetch only (Node 18+, Bun): this ships in web/dist/shepherdr-mcp.mjs.
 import type { Upstream } from "./gateway.ts";
 
 type Msg = { jsonrpc: "2.0"; id?: string | number | null; method?: string; params?: any; result?: any; error?: any };
 
-/** Why herdr-mcp won't take an address, or null when it may: http(s), no user or password, no query or fragment */
+/** Why shepherdr-mcp won't take an address, or null when it may: http(s), no user or password, no query or fragment */
 export function urlRefused(url: string): string | null {
   let u: URL;
   try { u = new URL(url); } catch { return "That isn't a web address."; }
@@ -91,7 +91,7 @@ export function httpUpstream(url: string, fetcher: typeof fetch = fetch): Upstre
         .then(async (res) => {
           const sid = res.headers.get("mcp-session-id");
           if (sid && m.method === "initialize") session = sid;
-          if (res.status === 401 || res.status === 403) return failed(m, "This MCP server wants a sign-in now: leave it to the agent (without herdr-mcp).");
+          if (res.status === 401 || res.status === 403) return failed(m, "This MCP server wants a sign-in now: leave it to the agent (without shepherdr-mcp).");
           if (res.status === 404 && session) return failed(m, "The MCP server ended this session: restart the agent.");
           if (!res.ok) return failed(m, `The MCP server answered ${res.status}.`);
           if (m.method === "notifications/initialized") listen();
@@ -112,7 +112,7 @@ export function httpUpstream(url: string, fetcher: typeof fetch = fetch): Upstre
 }
 
 /** Whether a server at this address answers an initialize with no sign-in at all (the wrap's check before it puts a
- *  folder's HTTP server behind herdr-mcp): the same first request the agent makes, with nothing of the agent's in it.
+ *  folder's HTTP server behind shepherdr-mcp): the same first request the agent makes, with nothing of the agent's in it.
  *  Its session is ended at once. */
 export async function answersWithoutSignIn(url: string, timeout = 3000, fetcher: typeof fetch = fetch): Promise<boolean> {
   if (urlRefused(url)) return false;
@@ -122,7 +122,7 @@ export async function answersWithoutSignIn(url: string, timeout = 3000, fetcher:
     const res = await fetcher(url, {
       method: "POST", signal: stop.signal,
       headers: { accept: "application/json, text/event-stream", "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "herdr-mcp", version: "1" } } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "shepherdr-mcp", version: "1" } } }),
     });
     const sid = res.headers.get("mcp-session-id");
     let ok = false;

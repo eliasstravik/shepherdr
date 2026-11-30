@@ -65,7 +65,7 @@ export function stepWords(raw: string): string {
 }
 
 /** The working sign at the chat's end: null when it doesn't show; else the step it is on, one line of plain words
- *  ('' when nothing is known: the sign alone). Its agent's own status line (`said`, a task's herdr-task status) comes
+ *  ('' when nothing is known: the sign alone). Its agent's own status line (`said`, a task's shepherdr-task status) comes
  *  first, then what its log says it does now. It goes with the turn: once herdr says it stopped working, it ended or
  *  crashed, or a card of its waits on you. Words that arrive mid-turn land above it; it stays below them while the next
  *  step runs. */

@@ -8,13 +8,13 @@ import { allowed } from "./records.ts";
 import { RemoteCalls, type Exec } from "./remote.ts";
 import { mcpAppsRoute } from "../mcp-apps.ts";
 
-// The far machine: a gateway with its calls in its own folder, and the real herdr-mcp (bin/herdr-mcp) answering
+// The far machine: a gateway with its calls in its own folder, and the real shepherdr-mcp (bin/shepherdr-mcp) answering
 // machine.exec there. This machine's service has a folder of its own, which never sees those calls.
 function farMachine() {
   const far = mkdtempSync(join(tmpdir(), "shep-mcp-far-"));
   const home = mkdtempSync(join(tmpdir(), "shep-mcp-home-"));
   mkdirSync(join(home, ".local", "bin"), { recursive: true });
-  symlinkSync(join(import.meta.dir, "..", "..", "bin", "herdr-mcp"), join(home, ".local", "bin", "herdr-mcp"));
+  symlinkSync(join(import.meta.dir, "..", "..", "bin", "shepherdr-mcp"), join(home, ".local", "bin", "shepherdr-mcp"));
   const asked: string[][] = [];
   const exec: Exec = async (machine, argv) => {
     asked.push([machine, ...argv]);
@@ -45,7 +45,7 @@ function upstream() {
   };
   return up;
 }
-// bigger than a pipe takes at once (Flowbound's view is ~900 KB): herdr-mcp must not exit before it is all written
+// bigger than a pipe takes at once (Flowbound's view is ~900 KB): shepherdr-mcp must not exit before it is all written
 const BIG = `<html><head></head><body>far board${"x".repeat(300_000)}</body></html>`;
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 
@@ -72,7 +72,7 @@ test("a view from an agent on another machine: listed, read and called there, th
   await remote.read();
   expect(told).toBe(1);
   expect(asked.filter((a) => a[0] === "vm-far").at(-1)).toContain(String(c.at));
-  // a machine without herdr-mcp isn't asked again at once
+  // a machine without shepherdr-mcp isn't asked again at once
   const gone = asked.filter((a) => a[0] === "vm-gone").length;
   await remote.read();
   expect(asked.filter((a) => a[0] === "vm-gone").length).toBe(gone);

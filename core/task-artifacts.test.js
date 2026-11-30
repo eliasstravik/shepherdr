@@ -40,7 +40,7 @@ test("publish's words in a chat log, plain and inside JSON", () => {
     JSON.stringify({ type: "tool_result", content: "Published coverage-by-pack-1a2b v1: SHOP-4: Coverage\nThe person sees it" }),
     JSON.stringify({ content: JSON.stringify({ id: "x", mod: "art-proof-9f9f", installed: true }) }),
     "Published coverage-by-pack-1a2b v2: again",
-    "herdr-artifact list shows nope-zz",
+    "shepherdr-artifact list shows nope-zz",
   ].join("\n");
   expect(publishedIds(log)).toEqual(["coverage-by-pack-1a2b", "proof-9f9f"]);
   expect(publishedIds("")).toEqual([]);

@@ -318,7 +318,7 @@ export interface Task {
   /** short name, as people say it: GTM-15 */
   id: string
   name: string
-  /** the folder whose tasks it is (herdr-task's --folder), on its machine: an @-mention names it (core/mentions.js) */
+  /** the folder whose tasks it is (shepherdr-task's --folder), on its machine: an @-mention names it (core/mentions.js) */
   taskFolder?: string
   status: TaskStatus
   /** project place id */
@@ -328,7 +328,7 @@ export interface Task {
   /** Working: the minutes left under its row's dot, in the window's words ("6m", "<1m", "2h"), once its agent gave them;
    *  Scheduled: the time until it starts ("6h", "2d") */
   left?: string
-  /** Scheduled (SHEP-38, herdr-task --at/--in): when it starts by itself (ms) */
+  /** Scheduled (SHEP-38, shepherdr-task --at/--in): when it starts by itself (ms) */
   startsAt?: number
   /** Ready, its accept under way from the window's Accept card: its row and header say "Accepting…" */
   accepting?: boolean
@@ -337,7 +337,7 @@ export interface Task {
   age: string
   /** when its first agent started (ms): a task that ran never says it hasn't started */
   started?: number
-  /** what its agent said when it was ready (herdr-task ready --summary, --details) */
+  /** what its agent said when it was ready (shepherdr-task ready --summary, --details) */
   summary?: string
   details?: string
   /** when a Done task finished (ms): the Done group shows newest first */
@@ -355,7 +355,7 @@ export interface Task {
   plannedAgent?: AgentPick
   /** the ids of the artifacts its agent and its helpers made or updated (SHEP-60): its proof first, then newest first */
   artifacts?: string[]
-  /** its proof artifact's id (herdr-task ready --proof) */
+  /** its proof artifact's id (shepherdr-task ready --proof) */
   proof?: string
   /** its last recorded review round: passed (or the agent's own round on its final commit), or changes asked; none: no
    *  round (Review off) */
@@ -1354,7 +1354,7 @@ export interface Snapshot {
   /** how far you have read each chat (ms), the same on every device; '*': since when read marks are kept, so anything
    *  older counts as read */
   read?: Record<string, number>
-  /** the agents' own alerts (herdr-task alert), one per agent, as the window's toasts say them (service/push.ts
+  /** the agents' own alerts (shepherdr-task alert), one per agent, as the window's toasts say them (service/push.ts
    *  agentAlerts): "HERD-4 · <title>" over its body, its chat, and whether it reaches the person (its space's Notify) */
   alerts?: { id: string; at: number; title: string; /** its own words, without who sent it (#1561) */ what?: string; body: string; chat?: string; /** the task it is about (SHEP-255): its row shows it; none: no task's, not in Tasks */ task?: string; place?: string; notify: boolean; ended?: true; machine?: string | null; memory?: true; /** #1545: Restart all (the restart-all action) */ restart?: true }[]
   /** the sidebar's sections, as Slack's, each with its spaces in the human's order: the top ones first (Pinned, id
@@ -1422,9 +1422,9 @@ export type Action =
   | { type: 'restart'; chat: string; kind?: string; model?: string; effort?: string; speed?: string; save?: boolean }
   /** mark a task done with nothing merged (shepherdr task close); refused (held) while it holds unmerged work, unless force */
   | { type: 'close'; chat: string; force?: boolean }
-  /** undo done or ready (herdr-task reopen): a voice call's act reopen */
+  /** undo done or ready (shepherdr-task reopen): a voice call's act reopen */
   | { type: 'reopen'; chat: string }
-  /** SHEP-38: start a task that hasn't started by itself later (herdr-task edit --at / --in, the words as typed), take that
+  /** SHEP-38: start a task that hasn't started by itself later (shepherdr-task edit --at / --in, the words as typed), take that
    *  back (off: back to To do) or start a scheduled one now */
   | { type: 'schedule'; chat: string; at?: string; in?: string; off?: boolean; now?: boolean }
   /** delete a task: its agent, herdr space, worktree, branch, chat and record; refused while it holds work, unless force */
@@ -1475,7 +1475,7 @@ export type ServerEvent =
   | { type: 'update'; update: UpdateStatus | null }
   /** the answer to a screen's ping: its link still works */
   | { type: 'pong' }
-  /** an agent shows the person an artifact (herdr-artifact open): this screen, the one they used last, opens it */
+  /** an agent shows the person an artifact (shepherdr-artifact open): this screen, the one they used last, opens it */
   | { type: 'show'; artifact: string }
   /** a wake word was heard on this screen's device (SHEP-240): it starts a voice call, or shows the one on */
   | { type: 'voice' }

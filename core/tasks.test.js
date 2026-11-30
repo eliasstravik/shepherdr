@@ -7,7 +7,7 @@ const NOW = 1_800_000_000_000;
 const list = (tasks, more = {}) => ({ slug: "dev-x", prefix: "X", folder: "/f", machine: null, tasks, ...more });
 const at = (task, live = [], loaded = true) => place(list([task]), task, { live, loaded, now: NOW });
 
-describe("a task's status (as herdr-task's task_status)", () => {
+describe("a task's status (as shepherdr-task's task_status)", () => {
   test("#1040: out of review rounds needs you at once, also after a conflict its agent was on", () => {
     const task = { id: 1, state: "running", started: NOW - 3600000, attention: "Conflicts with main", attention_at: NOW - 600000,
       progress: { text: "Merging main in", set: NOW - 300000 } };
@@ -20,7 +20,7 @@ describe("a task's status (as herdr-task's task_status)", () => {
   test("todo, queued and done come from the record", () => {
     for (const s of ["todo", "queued", "done"]) expect(at({ id: 1, state: s }).section).toBe(s);
   });
-  test("an agent asking makes it need you, with herdr-task's words when it has them", () => {
+  test("an agent asking makes it need you, with shepherdr-task's words when it has them", () => {
     expect(at({ id: 1, state: "running" }, [{ address: "t1", status: "blocked" }])).toMatchObject({ section: "needs", needs: "asks", why: REASONS.question });
     expect(at({ id: 1, state: "running", waits: "Pick a colour" }, [{ address: "t1", status: "blocked" }]).why).toBe("Pick a colour");
   });
@@ -114,12 +114,12 @@ test("order, words and keys", () => {
   expect(fit("one two three four five six seven eight nine ten eleven")).toBe("one two three four five six seven eight…");
 });
 
-// The same cases herdr-task's busy_again() passes (test/test_herdr_task.py).
+// The same cases shepherdr-task's busy_again() passes (test/test_shepherdr_task.py).
 const back = JSON.parse(readFileSync(new URL("./back-to-work.cases.json", import.meta.url), "utf8"));
 
-describe("a Ready task back at work (as herdr-task's busy_again)", () => {
+describe("a Ready task back at work (as shepherdr-task's busy_again)", () => {
   for (const c of back.cases) test(c.name, () => expect(busyAgain(c.task, c.live, back.now)).toBe(c.expect));
-  test("#1082: a turn nobody asked for (herdr-task's unasked_turn) keeps it Ready", () => {
+  test("#1082: a turn nobody asked for (shepherdr-task's unasked_turn) keeps it Ready", () => {
     const task = { state: "ready", ready_at: back.now - 60000, ready_turns: { t1: 5 }, unasked_turn: true };
     const live = [{ address: "t1", status: "working", turn: 5, role: "worker" }];
     expect(busyAgain(task, live, back.now)).toBe(false);
@@ -144,11 +144,11 @@ describe("a Ready task back at work (as herdr-task's busy_again)", () => {
 });
 
 // A task with a problem (failing checks) its agent is on: Working; nobody on it: Needs you (SHEP-8). The same
-// cases herdr-task's task_status() passes (test/test_herdr_task.py).
+// cases shepherdr-task's task_status() passes (test/test_shepherdr_task.py).
 const onIt = JSON.parse(readFileSync(new URL("./on-it.cases.json", import.meta.url), "utf8"));
 const grace = JSON.parse(readFileSync(new URL("./grace.cases.json", import.meta.url), "utf8"));
 
-describe("a problem someone is on (as herdr-task's on_it)", () => {
+describe("a problem someone is on (as shepherdr-task's on_it)", () => {
   for (const c of onIt.cases) test(c.name, () => {
     const task = { id: 7, ...c.task };
     const p = place(list([task]), task, { live: c.live, now: onIt.now });
@@ -157,8 +157,8 @@ describe("a problem someone is on (as herdr-task's on_it)", () => {
   });
 });
 
-// SHEP-133: a short grace before Needs you (core/grace.cases.json, which herdr-task's tests read too).
-describe("a short grace before Needs you (as herdr-task's GRACE_MS)", () => {
+// SHEP-133: a short grace before Needs you (core/grace.cases.json, which shepherdr-task's tests read too).
+describe("a short grace before Needs you (as shepherdr-task's GRACE_MS)", () => {
   for (const c of grace.cases) test(c.name, () => {
     const task = { id: 7, ...c.task };
     const p = place(list([task]), task, { live: c.live, now: grace.now });
@@ -168,11 +168,11 @@ describe("a short grace before Needs you (as herdr-task's GRACE_MS)", () => {
   });
   test("the grace is the same on both sides", () => {
     expect(GRACE_MS).toBe(20000);
-    expect(readFileSync(new URL("../mods/tasks/bin/herdr_task/agents.py", import.meta.url), "utf8")).toContain("GRACE_MS = 20_000");
+    expect(readFileSync(new URL("../mods/tasks/bin/shepherdr_task/agents.py", import.meta.url), "utf8")).toContain("GRACE_MS = 20_000");
   });
 });
 
-// SHEP-38: a task that starts by itself at a time (herdr-task --at / --in) is Scheduled: its row says when ("Starts
+// SHEP-38: a task that starts by itself at a time (shepherdr-task --at / --in) is Scheduled: its row says when ("Starts
 // Today 18:00"), its time until then under its mark ("6h"), the next to start first.
 test("a scheduled task says when it starts", () => {
   const now = new Date(2026, 10, 5, 12, 0).getTime(); // a Thursday, noon

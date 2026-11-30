@@ -4,7 +4,7 @@ import { trustOf } from "../core/screens.js";
 
 test("a lost session is reported without starting a replacement", async () => {
   const calls: string[][] = [];
-  const terminal = { address: "t1", state: "live", argv: ["claude", "--resume", "old"], labels: { "herdr.role": "coordinator" } };
+  const terminal = { address: "t1", state: "live", argv: ["claude", "--resume", "old"], labels: { "shepherdr.role": "coordinator" } };
   const hub: any = { terminals: new Map([["t1", terminal]]), send: () => { throw new Error("must not send to the shell"); } };
   const hc = async (args: string[]) => {
     calls.push(args);

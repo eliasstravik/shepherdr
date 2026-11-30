@@ -5,7 +5,7 @@
 # One lean job (GitHub bills by the minute): the helpers' shared paths, the shared core's and the Herdr button's
 # JavaScript parsed, the service and web app typechecked, tested and built, the shell scripts parsed, the repo's own
 # rules (test_repo), the installer against throwaway roots (test_install: install, again, update, the switch from a
-# 3.1 window install, uninstall, dry run) and herdr-task's commands.
+# 3.1 window install, uninstall, dry run) and shepherdr-task's commands.
 # herdr-app check needs Herdr's window runtime, which a runner doesn't have: the one Herdr mod (herdr/open-shepherdr)
 # is only parsed here.
 name: Check
@@ -71,11 +71,11 @@ jobs:
         # every script under plain bash (macOS's bash 3.2 is what people run; #908), and one whose first line says sh
         # also under sh (dash here). test_repo's test_each_parses checks every shipped script the same way.
         run: |
-          for f in install.sh bin/herdr-browser bin/herdr-desktop hooks/*.sh $(ls service/restart.sh 2>/dev/null); do
+          for f in install.sh bin/shepherdr-browser bin/shepherdr-desktop hooks/*.sh $(ls service/restart.sh 2>/dev/null); do
             bash -n "$f" || { echo "::error file=$f::doesn't parse under bash"; exit 1; }
             case "$(head -1 "$f")" in *bash*) ;; *) sh -n "$f" || { echo "::error file=$f::doesn't parse under sh"; exit 1; } ;; esac
           done
-      - name: tests (repo rules, installer, herdr-task)
+      - name: tests (repo rules, installer, shepherdr-task)
         run: python3 -m unittest discover -s test -v
       - name: installer into a brand-new throwaway home (dry run, install, doctor, uninstall)
         run: |

@@ -1,6 +1,6 @@
 // The Accept card's words and its summary and details as read: what the person approves before a Ready task merges.
 // mods/accept-card draws it in the window, web/src/screens/Accept.tsx in the web app; both read the same words and
-// the same reading of `herdr-task show --evidence` from here.
+// the same reading of `shepherdr-task show --evidence` from here.
 // Shared core: the source is core/accept.js; bin/sync-shared copies it into the mods in lib/COPIES. Edit it here,
 // never a copy.
 
@@ -33,7 +33,7 @@ export const ACCEPT = {
   noTask: "No task to accept.",
 };
 
-// The Accept button's words (SHEP-225, #1046): what pressing it will do. herdr-task's evidence says `merges` when its
+// The Accept button's words (SHEP-225, #1046): what pressing it will do. shepherdr-task's evidence says `merges` when its
 // branch has work to merge (whatever the Merge setting, Accept merges that first); plain Accept when it only marks the
 // task done (it worked in the folder itself, or nothing is left to merge), and while the card is still being read.
 export const acceptLabel = (e) => (e?.merges ? ACCEPT.acceptMerge : ACCEPT.accept);
@@ -58,7 +58,7 @@ export function whereNow(x) {
   return `Not ready right now: it's in ${x.status_text ?? x.state}.`;
 }
 
-// herdr-task ready's SUMMARY_MAX (as Shepherdr's): an older, longer summary shows its first sentence and folds the
+// shepherdr-task ready's SUMMARY_MAX (as Shepherdr's): an older, longer summary shows its first sentence and folds the
 // rest under Details.
 export const SUMMARY_MAX = 160;
 

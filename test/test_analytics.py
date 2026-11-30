@@ -1,4 +1,4 @@
-"""Personal analytics (herdr_task/analytics.py, core/analytics.js, service/analytics.ts): a record kept only on the
+"""Personal analytics (shepherdr_task/analytics.py, core/analytics.js, service/analytics.ts): a record kept only on the
 person's own machines. What it records (events and timings, never content), its off switch, its retention, Delete
 all, and the promise itself: nothing in its code path opens a network connection or feeds what goes out (feedback
 reports, GitHub issues)."""
@@ -20,7 +20,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "mods", "tasks", "bin"))
-from herdr_task import analytics as A  # noqa: E402
+from shepherdr_task import analytics as A  # noqa: E402
 
 DAY = 86400_000
 
@@ -30,7 +30,7 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.dir = os.path.join(self.tmp, "analytics")
         self.settings = os.path.join(self.tmp, "settings.json")
-        self.env = mock.patch.dict(os.environ, {"HERDR_ANALYTICS_DIR": self.dir, "HERDR_TASK_SETTINGS": self.settings})
+        self.env = mock.patch.dict(os.environ, {"SHEPHERDR_ANALYTICS_DIR": self.dir, "SHEPHERDR_TASK_SETTINGS": self.settings})
         self.env.start()
 
     def tearDown(self):
@@ -212,7 +212,7 @@ class Reading(Base):
 class NoNetwork(Base):
     """The promise, by construction: nothing in personal analytics' code reaches for the network."""
 
-    FILES = ["mods/tasks/bin/herdr_task/analytics.py", "core/analytics.js", "service/analytics.ts", "web/plugins/analytics/client.tsx"]
+    FILES = ["mods/tasks/bin/shepherdr_task/analytics.py", "core/analytics.js", "service/analytics.ts", "web/plugins/analytics/client.tsx"]
     NET = re.compile(r"\b(import\s+(socket|urllib|http|requests|ssl|ftplib|smtplib)|from\s+(socket|urllib|http|requests)\b|fetch\s*\(|"
                      r"XMLHttpRequest|WebSocket|sendBeacon|node:(net|http|https|dgram|tls)|[\"'](net|http|https|dgram|tls)[\"']|https?://)")
 
@@ -235,7 +235,7 @@ class NoNetwork(Base):
     def test_never_in_what_goes_out(self):
         # feedback reports and GitHub issues are built in these; none of them reads the record
         for f in ("feedback.py", "github.py", "ghnews.py", "news.py", "systemic.py"):
-            with open(os.path.join(ROOT, "mods", "tasks", "bin", "herdr_task", f)) as fh:
+            with open(os.path.join(ROOT, "mods", "tasks", "bin", "shepherdr_task", f)) as fh:
                 self.assertNotIn("analytics", fh.read(), f)
         for f in os.listdir(os.path.join(ROOT, "service")):
             if f.endswith(".ts") and not f.endswith(".test.ts") and f not in ("analytics.ts", "main.ts", "voice-data.ts", "next.ts"):

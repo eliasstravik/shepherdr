@@ -119,9 +119,9 @@ export async function activity(reader: any, id: string): Promise<ActivityAnswer>
   return { steps: steps.map((s: any, i: number) => ({ id: `${s.id ?? i}`, kind: STEP[s.kind] ?? "other", tool: s.kind, at: 0, end: 1, title: s.line, doing: s.line, target: "", ...(outs.has(s.id) ? { out: outs.get(s.id) } : {}) })) };
 }
 
-/** An artifact (herdr-artifact list) as 2.1's: its versions newest first, which space it belongs to (its folder's,
+/** An artifact (shepherdr-artifact list) as 2.1's: its versions newest first, which space it belongs to (its folder's,
  *  here), and whether the web can draw it (a recipe) or only the window (an older GPUI one). */
-/** herdr-task's automations as each space's (by its folder): the window's row words, its name, Paused or Didn't
+/** shepherdr-task's automations as each space's (by its folder): the window's row words, its name, Paused or Didn't
  *  start, and when it runs next */
 export function automationsBySpace(list: any[], spaces: Space[], spaceName: (s: Space) => string = (s) => s.name) {
   const out: Record<string, any[]> = {};
@@ -152,17 +152,17 @@ export function fromOf(a: any, spaces: Space[], spaceName: (s: Space) => string 
   return { machine, place: s ? spaceName(s) : folder.split("/").filter(Boolean).pop() ?? folder, events: Array.isArray(a.on) ? a.on.map(String) : [] };
 }
 
-/** Where a space's artifacts are kept, as herdr-artifact's locate(): a repo's main folder (a worktree's too), else its
+/** Where a space's artifacts are kept, as shepherdr-artifact's locate(): a repo's main folder (a worktree's too), else its
  *  own folder; named by its last part ("~" at home), as the window's Artifacts header names it. */
 export function artifactStore(s: { folder: string; machine?: string | null; git?: { repo?: string } | null }, home = HOME) {
   const repo = s.git?.repo ?? "";
   const folder = repo.endsWith("/.git") ? repo.slice(0, -5) : s.folder;
-  // another machine's home: /home/<user>, /Users/<user> or /root, as herdr-artifact there names it "~"
+  // another machine's home: /home/<user>, /Users/<user> or /root, as shepherdr-artifact there names it "~"
   const atHome = s.machine ? /^\/(home\/[^/]+|Users\/[^/]+|root)\/?$/.test(folder) : folder === home;
   return { folder, key: `${s.machine ?? ""}|${folder}`, name: !repo && atHome ? "~" : folder.split("/").filter(Boolean).pop() ?? "/" };
 }
 
-/** unread: a space's chat counts as new until its Assistant's turn is read (core label herdr.chat.read). last is that
+/** unread: a space's chat counts as new until its Assistant's turn is read (core label shepherdr.chat.read). last is that
  *  turn, so a page's read mark (web/src/read-marks.ts) knows a newer reply from the one it marked: a fixed "new" (2)
  *  once made a page that had read a space never mark it again, and its row stayed bold (SHEP-19). */
 export function unreadMarks(spaces: Space[], keyOf: (id: string) => string) {
@@ -187,7 +187,7 @@ export function artifactOf(a: any, spaces: Space[], program: (addr: string) => s
   // its row: "v3 · Claude Code · 2h ago": the program of the agent that published it while it runs, else nothing;
   // a note on it goes to that agent ("the agent" when it isn't known)
   const by = (a.publisher && program(m ? `${m}/${a.publisher}` : a.publisher)) || "";
-  // its folder's name as its registry has it (another machine's), else as herdr-artifact names it
+  // its folder's name as its registry has it (another machine's), else as shepherdr-artifact names it
   const name = a.folderName || (!m && a.folder === HOME ? "~" : String(a.folder ?? "").split("/").filter(Boolean).pop() ?? "");
   const versions: any[] = Array.isArray(a.versions) ? a.versions : [];
   // one kind only (3.2): a web page. A task's proof stays on its task until kept; its picture is its newest version's
@@ -236,13 +236,13 @@ export class Compat {
   machineNames = new Map<string, string>();
   /** chat key -> terminal address, from the last build */
   private chats = new Map<string, string>();
-  /** task id -> where herdr-task finds it */
+  /** task id -> where shepherdr-task finds it */
   private tasks = new Map<string, { ref: string; folder: string; machine: string | null; key: string; pin: string; where: Where }>();
 
   taskOf(id: string) { return this.tasks.get(id) ?? null; }
 
   private rows: Row[] = [];
-  /** the artifacts' registries as herdr-artifact lists them (versions with who published them), for a chat's publishes */
+  /** the artifacts' registries as shepherdr-artifact lists them (versions with who published them), for a chat's publishes */
   private rawArts: any[] = [];
   /** the artifact ids each chat log says were published (service/task-logs.ts), set by main */
   taskLogs: { ids(path: string): string[] } | null = null;
@@ -317,7 +317,7 @@ export class Compat {
     try {
       const t: any = (this as any).terminalsOf?.(addr);
       if (!t) return;
-      const kind = kindOfTerm(t) ?? JSON.parse(t.labels?.["herdr.resume"] || "{}").kind;
+      const kind = kindOfTerm(t) ?? JSON.parse(t.labels?.["shepherdr.resume"] || "{}").kind;
       if (kind !== "claude" && kind !== "codex") return;
       const { flags: _, ...agent } = this.agentNow(kind, t, this.reader?.(addr)?.conv?.meta, machine, addr);
       return agent;
@@ -340,7 +340,7 @@ export class Compat {
   /** A secret ask as 2.1's masked card: kept for this space, this machine, or Everywhere. */
   secretAsk(a: { address: string; name: string; why: string }) {
     const t: any = (this as any).terminalsOf?.(a.address);
-    const sp = ["herdr.space", "herdr.task.space", "herdr.coordinator.space"].map((k) => t?.labels?.[k]).find(Boolean);
+    const sp = ["shepherdr.space", "shepherdr.task.space", "shepherdr.coordinator.space"].map((k) => t?.labels?.[k]).find(Boolean);
     const m = a.address.includes("/") ? a.address.split("/")[0] : "";
     return { id: `secret:${a.address}:${a.name}`, name: a.name, ...(a.why ? { why: a.why } : {}),
       levels: [...(sp ? [{ id: `p:${m}:${sp}`, label: "This space" }] : []), { id: `m:${m}`, label: m || "This computer" }, { id: "all", label: "Everywhere" }] };
@@ -425,7 +425,7 @@ export class Compat {
       if (!m.here) this.machineNames.set(m.name, machineLabel(m.name, look.name));
       return { id: `m:${key}`, machine: key, name: machineLabel(m.here ? null : m.name, look.name), ownName: m.here ? "This computer" : m.name, ...(look.icon ? { emoji: look.icon } : {}), status: m.state === "connected" ? "idle" : "off", ...(m.here ? { here: true } : {}), ...(m.state === "connecting" ? { connecting: true } : {}), ...(m.state !== "connected" && staleLink(m.why) ? { linkWhy: STALE_LINK } : {}), ...(this.machineStats?.(m.here ? null : m.name) ?? {}) } as Machine;
     });
-    // a task's space: the one that started it (herdr-task keeps it), else the one in its folder, as the window places it
+    // a task's space: the one that started it (shepherdr-task keeps it), else the one in its folder, as the window places it
     // what its row says it is in, as the window's Tasks: the space working in its list's folder, else the list's name
     // in the home folder here: Everything's, never this computer's own ~ space beside it (3.2.8) unless that one started it
     const tildeId = SPc.tildeOf(spaces, HOME)?.id;
@@ -691,7 +691,7 @@ export class Compat {
     const sender = (from: string, text: string) => senderName(from, text, { find: term, machine, taskOf: (a: string) => workerOf.get(a) ?? null, here, machineName: (m: string) => this.machineNames.get(m) ?? null });
     // agent to agent as a group chat (SHEP-27): who sent a message (another Assistant by its machine and space), and
     // who this chat's own agent is when it sends one ("Assistant → SHEP-4")
-    const taskLabel = String(t?.labels?.["herdr.task"] ?? "");
+    const taskLabel = String(t?.labels?.["shepherdr.task"] ?? "");
     const peers = { machineName: (m: string) => this.machineNames.get(m) ?? null, here: machine ?? here };
     // a reply or a fix the chat's agent sent a task, by its id ("4", "#4", "SHOP-4"): that task's title
     const taskTitle = (id: string) => {
@@ -713,7 +713,7 @@ export class Compat {
     // a task's chat: its brief is its first message (SHEP-330), read once its log has it (a finished task's log too,
     // whose terminal is gone)
     const taskRow = this.taskRowOf(key);
-    const template = t?.template ?? null, task = Boolean(t?.labels?.["herdr.task"]) || !!taskRow;
+    const template = t?.template ?? null, task = Boolean(t?.labels?.["shepherdr.task"]) || !!taskRow;
     let briefShown = false;
     const mentionable = this.tasksFor(key);
     const own = this.chats.get(key);
@@ -729,7 +729,7 @@ export class Compat {
     // an Assistant started from its chat with the person's words: what they asked (data/chat-first, as the window's)
     // the session's first message: the first user item (core/chat-view.js firstUser)
     const fi = firstUser(items);
-    // the calls herdr-mcp kept of tools with a view (MCP Apps), for this chat's MCP steps (main sets mcpCalls)
+    // the calls shepherdr-mcp kept of tools with a view (MCP Apps), for this chat's MCP steps (main sets mcpCalls)
     // (an agent on another machine: the calls its gateway kept there, read over the machine link, mcp/remote.ts)
     const mcpCalls: any[] = (machine ? (this as any).mcpCallsOn?.(machine) : (this as any).mcpCalls?.()) ?? [];
     const takenCalls = new Set<string>();
@@ -821,12 +821,12 @@ export class Compat {
       else if (x.kind === "async-ask") messages.push({ id: queuedQuestionId(x), who: "agent", at: x.at,
         ...(queued.has(x.id) && !x.closed ? { question: queuedQuestion(x, key) } : { text: x.text, asked: x.closed === "answered" ? "answered" : "dismissed" }) });
       else if (x.kind === "news" && x.ref) {
-        // a task's news line in its Assistant's chat (<herdr-news task=… event=…>), as it was said
+        // a task's news line in its Assistant's chat (<shepherdr-news task=… event=…>), as it was said
         const e = inline.get(x.id);
         if (e) messages.push(newsLine(e));
       // (kind "pilot": an older log's Autopilot wake, which no chat shows)
       } else if (x.kind === "app") {
-        // a call to an MCP tool: its view, when herdr-mcp kept the call (service/mcp-apps.ts)
+        // a call to an MCP tool: its view, when shepherdr-mcp kept the call (service/mcp-apps.ts)
         const id = mcpCalls.length ? matchCall(mcpCalls, { server: x.server, tool: x.tool, input: x.input, at: x.at ?? 0 }, machine ? null : ownTerm, takenCalls) : null;
         if (id) {
           takenCalls.add(id);

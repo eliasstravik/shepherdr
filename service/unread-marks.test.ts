@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { placeKey, unreadMarks } from "./compat.ts";
 import { toMark, unread } from "../web/src/read-marks.ts";
 
-// what the snapshot says of one space, its Assistant at turn and read up to readAt (core label herdr.chat.read)
+// what the snapshot says of one space, its Assistant at turn and read up to readAt (core label shepherdr.chat.read)
 const snapOf = (turn: number, readAt: number) => unreadMarks([{ id: "mini/s1", turn, unread: turn > readAt }], placeKey) as any;
 const key = placeKey("mini/s1");
 

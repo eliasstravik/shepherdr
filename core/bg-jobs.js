@@ -63,7 +63,7 @@ true`;
 const EVERY = { claude: 3000, codex: 5000 };
 // A Codex shell that is only its agent's own work right now: sh -c "<command>" of a tool call, not a hook.
 const SHELL = /(?:^|\s|\/)(?:ba|z|da)?sh\s+-l?c\s+(.*)$/;
-const HOOK = /herdr-agent-state|session-note|ask-hook/;
+const HOOK = /shepherdr-agent-state|session-note|ask-hook/;
 
 export class BgJobs {
   constructor() {

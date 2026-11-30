@@ -1,4 +1,4 @@
-// A task's news line in its Assistant's chat (Herdr's <herdr-news> lines, read by core/chat-view.js newsWords), drawn as
+// A task's news line in its Assistant's chat (Herdr's <shepherdr-news> lines, read by core/chat-view.js newsWords), drawn as
 // one quiet row under the task's line, never as a message: Herdr said it, not the Assistant nor the person. A
 // feedback report is "Feedback noted from <task>", opening to its words; other news says what happened and, when
 // short, why on the same row, else opens to it.

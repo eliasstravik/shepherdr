@@ -30,8 +30,8 @@ const LAUNCH = [
   "You work on one Herdr task. Stay within the task's scope and folder.\n- Commit as you go.",
   `Your task, SHOP-3:\n${LONG}`,
   "You work in /work/shop on branch task/3-bigger-card, from main, which it merges into.",
-  "When the work is finished and committed, run `herdr-task ready SHOP-3 --folder /work/shop --summary \"…\"`.",
-  "Settings: (from herdr-task show; where the brief above says otherwise, it wins)\n- Review: off\n- Merge: after checks: Herdr merges it when its checks pass",
+  "When the work is finished and committed, run `shepherdr-task ready SHOP-3 --folder /work/shop --summary \"…\"`.",
+  "Settings: (from shepherdr-task show; where the brief above says otherwise, it wins)\n- Review: off\n- Merge: after checks: Shepherdr merges it when its checks pass",
 ].join("\n\n");
 
 function compat(section = "working", worker: string | null = "t9") {
@@ -40,13 +40,13 @@ function compat(section = "working", worker: string | null = "t9") {
   c.promptOf = (k: string) => (k === "shop#3" ? LONG : null);
   return c;
 }
-const term = { state: "live", labels: { "herdr.task": "shop#3" }, status: { state: "working" } };
+const term = { state: "live", labels: { "shepherdr.task": "shop#3" }, status: { state: "working" } };
 
 test("its agent took the brief in: the first message is the brief, read, with the whole prompt and its Settings", async () => {
   const c = await conv([user("b1", LAUNCH, 0), said("a1", "Starting on the card.", 1)]);
   const chat = compat().chat("SHOP-3/worker", { conv: c, start: 0, machine: null, addr: "t9", kind: "claude" }, term);
   const first = chat.messages[0];
-  expect(first.taskBrief).toEqual({ title: "Bigger card", text: LONG, settings: ["Review: off", "Merge: after checks: Herdr merges it when its checks pass"], from: "Assistant", state: "read" });
+  expect(first.taskBrief).toEqual({ title: "Bigger card", text: LONG, settings: ["Review: off", "Merge: after checks: Shepherdr merges it when its checks pass"], from: "Assistant", state: "read" });
   // no quiet "Task brief" row as well, and the agent's words after it
   expect(chat.messages.filter((m: any) => m.brief)).toEqual([]);
   expect(chat.messages[1]).toMatchObject({ who: "agent", text: "Starting on the card." });

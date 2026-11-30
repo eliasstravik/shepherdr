@@ -11,10 +11,10 @@ chat.
 ## Make one
 
 ```sh
-herdr-artifact new ./report                                   # a starting index.html with the starter style
-herdr-artifact publish ./report --title "Coverage by package" # prints its id
-herdr-artifact preview <id>                                   # its link on this machine: look at it
-herdr-artifact update <id> ./report --note "what changed"     # a new version; the last 20 are kept
+shepherdr-artifact new ./report                                   # a starting index.html with the starter style
+shepherdr-artifact publish ./report --title "Coverage by package" # prints its id
+shepherdr-artifact preview <id>                                   # its link on this machine: look at it
+shepherdr-artifact update <id> ./report --note "what changed"     # a new version; the last 20 are kept
 ```
 
 - Name files from the folder (`<img src="after.png">`, `<script src="app.js">`): no paths from
@@ -24,8 +24,8 @@ herdr-artifact update <id> ./report --note "what changed"     # a new version; t
   left out.
 - The page runs on its own: its scripts work, but it can't reach Shepherdr, your files or its
   own earlier state. Put the data in the page; what the person types is not remembered.
-- Check it before you say it's done: open `herdr-artifact preview <id>`'s link in your task's
-  browser at a phone's width (`herdr-browser set viewport 390 844`) and a desktop's (`1280 800`),
+- Check it before you say it's done: open `shepherdr-artifact preview <id>`'s link in your task's
+  browser at a phone's width (`shepherdr-browser set viewport 390 844`) and a desktop's (`1280 800`),
   and fix what is cut off, tiny or unreadable.
 - The page's title is shown above it: start with the content. No emojis.
 
@@ -57,8 +57,8 @@ button { font: inherit; padding: 8px 14px; border: 1px solid var(--fg); border-r
 ```
 
 Put `<meta name="viewport" content="width=device-width, initial-scale=1">` in the head
-(`herdr-artifact new` does). Pictures: take only what matters (`herdr-browser screenshot
-'<css selector>' /abs/shot.png`), or cut one with `herdr-artifact crop in.png out.png --rect
+(`shepherdr-artifact new` does). Pictures: take only what matters (`shepherdr-browser screenshot
+'<css selector>' /abs/shot.png`), or cut one with `shepherdr-artifact crop in.png out.png --rect
 x,y,w,h`. A short clip (`<video controls src="flow.mp4">`) beats a GIF.
 
 ## Answers and notes
@@ -88,7 +88,7 @@ it. When you have ended, answers and notes go to the space's chat instead.
 A proof is a page like any other, published as its task's proof:
 
 ```sh
-herdr-artifact publish ./proof --task SHOP-4 --proof --title "<the task's full title> · Proof"
+shepherdr-artifact publish ./proof --task SHOP-4 --proof --title "<the task's full title> · Proof"
 ```
 
 It stays on its task (its card and thread), not in Artifacts, until the person keeps it. On the
@@ -116,8 +116,8 @@ For example:
 
 ## Other commands
 
-`herdr-artifact list` (this folder's; `--all` every folder's), `show <id>` (its versions and
+`shepherdr-artifact list` (this folder's; `--all` every folder's), `show <id>` (its versions and
 where its files are), `rename <id> "New title"`, `pin <id>` / `unpin <id>`, `restore <id>
 --version 3` (a copy of v3 becomes the newest), `keep <id>` (a proof kept in Artifacts),
 `rm <id>`, `open <id>` (shows it on the person's screen) and `link <id>`. Another machine's
-folder: `herdr-artifact --on <machine> <command> …`.
+folder: `shepherdr-artifact --on <machine> <command> …`.

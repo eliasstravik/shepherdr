@@ -1,8 +1,8 @@
-// Where Shepherdr keeps its data (core/paths.js; the move: mods/tasks/bin/herdr_task/layout.py): its own folders,
-// ~/.local/state/shepherdr/service for the service's own files, ~/.local/share/shepherdr/tasks for herdr-task's lists,
+// Where Shepherdr keeps its data (core/paths.js; the move: mods/tasks/bin/shepherdr_task/layout.py): its own folders,
+// ~/.local/state/shepherdr/service for the service's own files, ~/.local/share/shepherdr/tasks for shepherdr-task's lists,
 // ~/.config/shepherdr/settings.json, ... once this machine's data moved there, else the old ~/.herdr paths (which
 // then link to the new ones). The installer moves the data before it starts the service, so its paths are read once.
-// SHEPHERDR_DATA moves only the service's files (tests); it never changes HOME, so herdr-core and herdr-task stay the real ones.
+// SHEPHERDR_DATA moves only the service's files (tests); it never changes HOME, so herdr-core and shepherdr-task stay the real ones.
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { mkdirSync, chmodSync, lstatSync, readlinkSync, realpathSync, readFileSync, existsSync } from "node:fs";
@@ -11,7 +11,7 @@ import * as P from "../core/paths.js";
 export const HOME = homedir();
 
 /** This machine's Shepherdr paths now (core/paths.js paths(): the new ones once its data moved). Read again each time
- *  (cheap): the move can happen while the service runs (herdr-task does it on a machine that got a new copy). */
+ *  (cheap): the move can happen while the service runs (shepherdr-task does it on a machine that got a new copy). */
 export function where(home = HOME, env: Record<string, string | undefined> = process.env) {
   const r = P.roots(home, env, process.platform === "darwin");
   let layout = "";
@@ -47,14 +47,14 @@ export const MOUNT = "/shepherdr";                // tailscale serve --set-path;
  *  watch.ts). */
 export const RESTART = join(import.meta.dir, "restart.sh");
 
-// The settings file, ~/.config/shepherdr/settings.json (HERDR_TASK_SETTINGS: a test's own). Read at each use, so a
+// The settings file, ~/.config/shepherdr/settings.json (SHEPHERDR_TASK_SETTINGS: a test's own). Read at each use, so a
 // test's own file holds whichever module loaded first.
 const realSettings = () => where().settings;
-export const settingsFile = () => process.env.HERDR_TASK_SETTINGS || realSettings();
+export const settingsFile = () => process.env.SHEPHERDR_TASK_SETTINGS || realSettings();
 /** Running under bun test (test/preload.ts sets SHEPHERDR_TEST; bun sets NODE_ENV=test). */
 export const underTest = () => !!process.env.SHEPHERDR_TEST || process.env.NODE_ENV === "test";
 /** The settings file to write: a test is refused the real one, so it can never change the person's settings (nor have
- *  the window and herdr-task send them on to their Assistants and other machines). */
+ *  the window and shepherdr-task send them on to their Assistants and other machines). */
 export function writableSettings(path = settingsFile()): string {
   if (underTest() && [realSettings(), join(HOME, ".herdr", "shepherdr.json"), paths_new().settings].some((p) => landing(path) === landing(p)))
     throw new Error("A test may not write the real settings file.");

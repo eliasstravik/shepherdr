@@ -165,25 +165,25 @@ test("a react line with <hc no-reply/> shows only the reaction", async () => {
   }
 });
 
-// A running Assistant told Reactions changed (herdr-task's <herdr-setting>): nothing of it shows, nor its no-reply.
+// A running Assistant told Reactions changed (shepherdr-task's <shepherdr-setting>): nothing of it shows, nor its no-reply.
 test("a Reactions change told to the Assistant shows nothing", async () => {
-  const note = { ...person, uuid: "p3", message: { role: "user", content: '<herdr-setting name="reactions" value="off">Reactions are now off in Settings: don\'t react (no <hc react> lines). Nothing to answer: reply only <hc no-reply/>.</herdr-setting>' } };
+  const note = { ...person, uuid: "p3", message: { role: "user", content: '<shepherdr-setting name="reactions" value="off">Reactions are now off in Settings: don\'t react (no <hc react> lines). Nothing to answer: reply only <hc no-reply/>.</shepherdr-setting>' } };
   const c = await read([person, note, reply("m3", [text("<hc no-reply/>")])]);
   expect(c.items.map((x) => x.kind)).toEqual(["user"]);
   expect(c.items[0].text).toBe("Test bubble for reactions");
 });
 
-// SHEP-49: several settings changed at once, one <herdr-setting> line each in one message: nothing shows.
+// SHEP-49: several settings changed at once, one <shepherdr-setting> line each in one message: nothing shows.
 test("a settings notice of several lines shows nothing", async () => {
-  const content = '<herdr-setting name="review" value="on" scope="everywhere">Review is now on, at most 3 rounds; your setting everywhere. Tasks you add from now on get it; running ones keep their brief.</herdr-setting>\n' +
-    '<herdr-setting name="merge" value="auto" scope="space">Merge is now on its own (Herdr merges a ready task); set for this space. Tasks you add from now on get it; running ones keep their brief. Nothing to answer: reply only <hc no-reply/>.</herdr-setting>';
+  const content = '<shepherdr-setting name="review" value="on" scope="everywhere">Review is now on, at most 3 rounds; your setting everywhere. Tasks you add from now on get it; running ones keep their brief.</shepherdr-setting>\n' +
+    '<shepherdr-setting name="merge" value="auto" scope="space">Merge is now on its own (Shepherdr merges a ready task); set for this space. Tasks you add from now on get it; running ones keep their brief. Nothing to answer: reply only <hc no-reply/>.</shepherdr-setting>';
   const c = await read([person, { ...person, uuid: "p4", message: { role: "user", content } }, reply("m4", [text("<hc no-reply/>")])]);
   expect(c.items.map((x) => x.kind)).toEqual(["user"]);
 });
 
-// SHEP-5: an Autopilot wake as herdr-task sends it (as tor-gameboy's Assistant got it: the CLI wraps it as pasted).
+// SHEP-5: an Autopilot wake as shepherdr-task sends it (as tor-gameboy's Assistant got it: the CLI wraps it as pasted).
 const wake = (reason, uuid = "w1") => ({ parentUuid: null, isSidechain: false, type: "user", message: { role: "user",
-  content: `\n\n<pasted_content id="4f83">\n<herdr-autopilot reason="${reason}" space="sp5">\nAutopilot wake: ${reason}, Thu 06:30.\nYou are on Autopilot…\n</herdr-autopilot>\n</pasted_content>` }, uuid, timestamp: at });
+  content: `\n\n<pasted_content id="4f83">\n<shepherdr-autopilot reason="${reason}" space="sp5">\nAutopilot wake: ${reason}, Thu 06:30.\nYou are on Autopilot…\n</shepherdr-autopilot>\n</pasted_content>` }, uuid, timestamp: at });
 const wakes = (c) => c.items.filter((x) => x.kind === "pilot").length;
 
 test("an older log's Autopilot wake: its words never show (3.2 has no Autopilot; no chat shows its item)", async () => {
@@ -202,19 +202,19 @@ const told = (content, uuid = "h1") => ({ parentUuid: null, isSidechain: false, 
 const bash = (id, command) => ({ type: "tool_use", id, name: "Bash", input: { command }, caller: { type: "direct" } });
 
 test("another Assistant's message (tell-assistant) is a message from it, its machine and space kept", async () => {
-  const c = await read([told('\n\n<pasted_content id="6418">\n<herdr-assistant from="mac/t13" machine="mac" space="Home" can-reply="no">From the Mac mini: a bug &amp; more</herdr-assistant>\n</pasted_content>')]);
+  const c = await read([told('\n\n<pasted_content id="6418">\n<shepherdr-assistant from="mac/t13" machine="mac" space="Home" can-reply="no">From the Mac mini: a bug &amp; more</shepherdr-assistant>\n</pasted_content>')]);
   const u = c.items.find((x) => x.kind === "user");
   expect(u.from).toBe("mac/t13");
   expect(u.assistant).toEqual({ machine: "mac", space: "Home", reply: false });
   expect(u.text).toBe("From the Mac mini: a bug &amp; more");
   // a brief that only quotes the tag among other words stays the person's
-  const q = await read([told('Show <herdr-assistant from="a/t1" machine="a" space="S">x</herdr-assistant> like this')]);
+  const q = await read([told('Show <shepherdr-assistant from="a/t1" machine="a" space="S">x</shepherdr-assistant> like this')]);
   expect(q.items.find((x) => x.kind === "user")?.from).toBeUndefined();
 });
 
 test("what the agent sends other agents (hc send, tell-assistant) is a message of its own after its call", async () => {
   const c = await read([person, reply("m1", [bash("toolu_s1", 'export PATH=~/.local/bin:$PATH; M="Rebase on main"; hc send t10v "$M" >/dev/null; hc send --force t10s "$M" >/dev/null 2>&1 || hc send t10s "$M"; echo ok'),
-    bash("toolu_s2", "herdr-task tell-assistant mac/t13 'Thanks, on it' --json")])]);
+    bash("toolu_s2", "shepherdr-task tell-assistant mac/t13 'Thanks, on it' --json")])]);
   const sent = c.items.filter((x) => x.kind === "sent").map((x) => [x.to, x.text, x.how]);
   // the retry after || shows once
   expect(sent).toEqual([["t10v", "Rebase on main", "hc"], ["t10s", "Rebase on main", "hc"], ["mac/t13", "Thanks, on it", "assistant"]]);
@@ -235,7 +235,7 @@ test("sendsOf reads only what a command really sends", () => {
 test("a task worker's reaction lands on the person's message in its task chat", async () => {
   const brief = { ...person, uuid: "b1", message: { role: "user", content: "You work on one Herdr task.\n\nYour task, SHOP-3:\nMake the card bigger." } };
   const ask = { ...person, uuid: "p4", message: { role: "user", content: "Can you also make it blue?" } };
-  const notice = { ...person, uuid: "p5", message: { role: "user", content: '<herdr-setting name="reactions" value="on">Reactions are now on in Settings. React to some of the person\'s messages. Nothing to answer: carry on with what you were doing; if nothing, reply only <hc no-reply/>.</herdr-setting>' } };
+  const notice = { ...person, uuid: "p5", message: { role: "user", content: '<shepherdr-setting name="reactions" value="on">Reactions are now on in Settings. React to some of the person\'s messages. Nothing to answer: carry on with what you were doing; if nothing, reply only <hc no-reply/>.</shepherdr-setting>' } };
   const c = await read([brief, reply("w1", [text("Starting on the card."), call]), notice, ask,
     reply("w2", [text('<hc react="👀" to="Can you also make it blue?"/>\nOn it: blue as well.')])]);
   expect(said(c)).toEqual(["Starting on the card.", "On it: blue as well."]);
@@ -244,20 +244,20 @@ test("a task worker's reaction lands on the person's message in its task chat", 
   expect(c.reactions.get(you[1].id)).toEqual([{ emoji: "👀", by: "agent" }]);
 });
 
-// SHEP-69 (#589): an Assistant's first message is its role template (with example <herdr-news> lines in a fence)
+// SHEP-69 (#589): an Assistant's first message is its role template (with example <shepherdr-news> lines in a fence)
 // and the person's words: no news comes out of it, and the examples stay in its words.
 test("a template's example news lines are words, real news lines are news (#589)", async () => {
   const tpl = readFileSync(join(import.meta.dir, "..", "templates", "assistant.md"), "utf8").split(/^---[ \t]*$/m).slice(2).join("---").trim();
   const first = { ...person, uuid: "f1", message: { role: "user", content: `${tpl}\n\nDecisions: B1 = <yours>.` } };
-  const news = { ...person, uuid: "n1", message: { role: "user", content: '<herdr-news task="SHOP-2" event="ready">SHOP-2 is ready: Fix login</herdr-news>' } };
-  const github = { ...person, uuid: "g1", message: { role: "user", content: "<herdr-github pr=\"7\">Check failed:\n```\nerror <here>\n```\n</herdr-github>\nAnd look at `<herdr-news>` too" } };
+  const news = { ...person, uuid: "n1", message: { role: "user", content: '<shepherdr-news task="SHOP-2" event="ready">SHOP-2 is ready: Fix login</shepherdr-news>' } };
+  const github = { ...person, uuid: "g1", message: { role: "user", content: "<shepherdr-github pr=\"7\">Check failed:\n```\nerror <here>\n```\n</shepherdr-github>\nAnd look at `<shepherdr-news>` too" } };
   const c = await read([first, reply("m1", [text("On it.")]), news, github]);
   expect(c.items.map((x) => x.kind)).toEqual(["user", "agent", "news", "user"]);
   expect(c.items[0].text.endsWith("Decisions: B1 = <yours>.")).toBe(true);
-  expect(c.items[0].text).toContain('<herdr-news task="HAT-4" event="ready">');
+  expect(c.items[0].text).toContain('<shepherdr-news task="HAT-4" event="ready">');
   expect(c.items[2]).toMatchObject({ ref: "SHOP-2", event: "ready" });
   // a real tag holding code is still Herdr's: hidden whole, the words around it shown
-  expect(c.items[3].text).toBe("And look at `<herdr-news>` too");
+  expect(c.items[3].text).toBe("And look at `<shepherdr-news>` too");
 });
 
 // Suggested replies: <hc suggest="…"/> lines last on a reply rides on that reply's item, never shows, and only the
@@ -275,8 +275,8 @@ test("a reply's suggest line rides on the reply, never shows, and a later reply 
 // The bubbles' bug: a reply with suggestions, then another Assistant's message or a news line answered with a no-reply.
 // The no-reply turn adds no agent words, so the reply stays the agent's newest words with its suggestions.
 test("a no-reply answer to another Assistant's message or a news line adds no words after the suggested reply", async () => {
-  const peer = '<herdr-assistant from="vmk/t2" machine="vmk" space="Ops" can-reply="no">Fixed it there</herdr-assistant>';
-  const news = '<herdr-news task="SHOP-2" event="ready">SHOP-2 is ready: Fix login</herdr-news>';
+  const peer = '<shepherdr-assistant from="vmk/t2" machine="vmk" space="Ops" can-reply="no">Fixed it there</shepherdr-assistant>';
+  const news = '<shepherdr-news task="SHOP-2" event="ready">SHOP-2 is ready: Fix login</shepherdr-news>';
   for (const [incoming, quiet] of [[peer, "<no-reply>"], [news, "<hc no-reply/>"], [peer, "<hc no-reply/>"]]) {
     const c = await read([
       person,
@@ -422,22 +422,22 @@ test("FIND: the same through ps -E, as on macOS (#1120)", async () => {
   rmSync(f.root, { recursive: true });
 });
 
-// A task agent's feedback report reaches its Assistant as a news line with a key= (herdr_task/feedback.py): it is
+// A task agent's feedback report reaches its Assistant as a news line with a key= (shepherdr_task/feedback.py): it is
 // news like every other event, never the person's words. Every event, alone or several in one message, with typed
 // words after them; Herdr's other tags (settings, overview, health, GitHub, the hc tags) never show either.
 test("every news event and Herdr tag, alone or several in one message, is news or nothing, never words", async () => {
   const EVENTS = ["started", "working-again", "needs-you", "failed", "ready", "done", "told", "accept-failed", "stalled", "feedback"];
-  const line = (e, i) => `<herdr-news task="SHOP-${i}" event="${e}"${e === "feedback" ? ` key="fb-${i}"` : ""}>"Fix login" ${e}: Goal: publish a proof. Tried: ran it. Fix: use the task's folder.</herdr-news>`;
+  const line = (e, i) => `<shepherdr-news task="SHOP-${i}" event="${e}"${e === "feedback" ? ` key="fb-${i}"` : ""}>"Fix login" ${e}: Goal: publish a proof. Tried: ran it. Fix: use the task's folder.</shepherdr-news>`;
   const u = (id, content) => ({ ...person, uuid: id, message: { role: "user", content } });
   const alone = EVENTS.map((e, i) => u(`a${i}`, line(e, i)));
   const many = u("m1", EVENTS.map(line).join("\n"));
   const after = u("m2", `${line("feedback", 1)}\nAnd the button is too small.`);
   const tags = [
-    '<herdr-setting key="review" value="on">Review is on</herdr-setting>',
-    '<herdr-overview machine="mac" space="Home" task="SHOP-2" event="feedback">Mac · Home: "Fix login" feedback: x</herdr-overview>',
-    '<herdr-health machine="" event="stuck">2 processes look stuck</herdr-health>',
-    '<herdr-github pr="7">Check failed</herdr-github>',
-    '<herdr-news event="main-red" branch="main">main is red</herdr-news>', '<herdr-news event="systemic" branch="main">3 tasks fail the same check</herdr-news>',
+    '<shepherdr-setting key="review" value="on">Review is on</shepherdr-setting>',
+    '<shepherdr-overview machine="mac" space="Home" task="SHOP-2" event="feedback">Mac · Home: "Fix login" feedback: x</shepherdr-overview>',
+    '<shepherdr-health machine="" event="stuck">2 processes look stuck</shepherdr-health>',
+    '<shepherdr-github pr="7">Check failed</shepherdr-github>',
+    '<shepherdr-news event="main-red" branch="main">main is red</shepherdr-news>', '<shepherdr-news event="systemic" branch="main">3 tasks fail the same check</shepherdr-news>',
     '<hc from="person" reaction="👍" to="Fix it"/>', '<hc from="person" reaction-removed="👍" to="Fix it"/>',
   ].map((t, i) => u(`t${i}`, t));
   // the agent's own tag lines (a reaction, no reply, a suggestion) are never its words either
@@ -450,36 +450,36 @@ test("every news event and Herdr tag, alone or several in one message, is news o
   expect(c.items.filter((x) => x.kind !== "news" && x.text).map((x) => x.text)).toEqual(["And the button is too small."]);
 });
 
-// SHEP-368: every message between agents is its own row: a reply or a fix to a task (herdr-task reply/fix) as well
+// SHEP-368: every message between agents is its own row: a reply or a fix to a task (shepherdr-task reply/fix) as well
 // as hc send and tell-assistant; whether it got there comes from what its command printed; and the call that only
 // sent it is not a command row as well.
 const result = (id, content, is_error = false) => ({ parentUuid: null, isSidechain: false, type: "user",
   message: { role: "user", content: [{ tool_use_id: id, type: "tool_result", content, ...(is_error ? { is_error: true } : {}) }] }, uuid: `r${n++}`, timestamp: at });
 
 test("sendsOf reads a reply or a fix to a task, its words given, piped from a heredoc, or a fix's own", () => {
-  expect(sendsOf('herdr-task reply 4 --folder ~/dev/shop "Keep the total above the fold"')).toEqual([{ to: "4", text: "Keep the total above the fold", how: "reply" }]);
-  expect(sendsOf("/home/me/.local/bin/herdr-task --on vm reply SHOP-4 <<'EOF'\nTwo lines\nof words\nEOF\necho ok")).toEqual([{ to: "SHOP-4", text: "Two lines\nof words", how: "reply" }]);
-  expect(sendsOf('herdr-task fix 4 --reason "the lint check fails"')).toEqual([{ to: "4", text: "the lint check fails", how: "fix" }]);
-  expect(sendsOf("herdr-task fix 4 --folder /w")).toEqual([{ to: "4", text: "Fix what keeps its pull request from merging.", how: "fix" }]);
-  // taking a fix back, a reply with no words, and other herdr-task commands send nothing
-  expect(sendsOf("herdr-task fix 4 --withdraw")).toEqual([]);
-  expect(sendsOf("herdr-task reply 4")).toEqual([]);
-  expect(sendsOf('herdr-task ready 4 --summary "fix the reply box"; herdr-task show 4')).toEqual([]);
-  expect(sendsOf("herdr-task tell-assistant vm/root 'Disk is full' --json")).toEqual([{ to: "vm/root", text: "Disk is full", how: "assistant" }]);
+  expect(sendsOf('shepherdr-task reply 4 --folder ~/dev/shop "Keep the total above the fold"')).toEqual([{ to: "4", text: "Keep the total above the fold", how: "reply" }]);
+  expect(sendsOf("/home/me/.local/bin/shepherdr-task --on vm reply SHOP-4 <<'EOF'\nTwo lines\nof words\nEOF\necho ok")).toEqual([{ to: "SHOP-4", text: "Two lines\nof words", how: "reply" }]);
+  expect(sendsOf('shepherdr-task fix 4 --reason "the lint check fails"')).toEqual([{ to: "4", text: "the lint check fails", how: "fix" }]);
+  expect(sendsOf("shepherdr-task fix 4 --folder /w")).toEqual([{ to: "4", text: "Fix what keeps its pull request from merging.", how: "fix" }]);
+  // taking a fix back, a reply with no words, and other shepherdr-task commands send nothing
+  expect(sendsOf("shepherdr-task fix 4 --withdraw")).toEqual([]);
+  expect(sendsOf("shepherdr-task reply 4")).toEqual([]);
+  expect(sendsOf('shepherdr-task ready 4 --summary "fix the reply box"; shepherdr-task show 4')).toEqual([]);
+  expect(sendsOf("shepherdr-task tell-assistant vm/root 'Disk is full' --json")).toEqual([{ to: "vm/root", text: "Disk is full", how: "assistant" }]);
 });
 
 test("whether each send got there: delivered, waiting (held or kept), not delivered and why; none before its result", async () => {
   const c = await read([person, reply("m1", [
-    bash("c1", "herdr-task tell-assistant vm/root 'Disk is full'"),
-    bash("c2", 'herdr-task tell-assistant mac/t13 "Are you there?"'),
-    bash("c3", "herdr-task tell-assistant studio/site 'Build green?'"),
-    bash("c4", 'herdr-task reply 4 "Keep the total above the fold"'),
+    bash("c1", "shepherdr-task tell-assistant vm/root 'Disk is full'"),
+    bash("c2", 'shepherdr-task tell-assistant mac/t13 "Are you there?"'),
+    bash("c3", "shepherdr-task tell-assistant studio/site 'Build green?'"),
+    bash("c4", 'shepherdr-task reply 4 "Keep the total above the fold"'),
     bash("c5", 'hc send t9 "Rebase on main"'),
-    bash("c6", 'herdr-task fix 5 --reason "lint fails"'),
+    bash("c6", 'shepherdr-task fix 5 --reason "lint fails"'),
   ]),
   result("c1", "Delivered to vm/t3 (root)."),
   result("c2", "Not delivered yet, held for mac/t13: the person is writing to it; it goes once they've sent or cleared that."),
-  result("c3", "herdr-task: Not delivered to studio/site: studio can't be reached.", true),
+  result("c3", "shepherdr-task: Not delivered to studio/site: studio can't be reached.", true),
   result("c4", "Bigger card: sent to t9."),
   result("c5", "Error: no terminal t9", true),
   ]);
@@ -496,7 +496,7 @@ test("whether each send got there: delivered, waiting (held or kept), not delive
 });
 
 test("a call that only sent a message is marked as that message's row; the tools row keeps the other calls", async () => {
-  const c = await read([person, reply("m1", [bash("c1", "ls"), bash("c2", 'herdr-task reply 4 "Go on"')]), result("c1", "a b"), result("c2", "Card: sent to t9.")]);
+  const c = await read([person, reply("m1", [bash("c1", "ls"), bash("c2", 'shepherdr-task reply 4 "Go on"')]), result("c1", "a b"), result("c2", "Card: sent to t9.")]);
   const tools = c.items.find((x) => x.kind === "tools");
   expect(tools.steps.map((s) => [s.id, !!s.relay])).toEqual([["c1", false], ["c2", true]]);
   expect(c.items.filter((x) => x.kind === "sent").map((x) => [x.to, x.call, x.state])).toEqual([["4", "c2", "delivered"]]);
@@ -504,8 +504,8 @@ test("a call that only sent a message is marked as that message's row; the tools
 
 test("a Codex send's output says whether it got there", async () => {
   const lines = [
-    { timestamp: at, type: "response_item", payload: { type: "function_call", name: "shell", arguments: JSON.stringify({ command: ["bash", "-lc", 'herdr-task tell-assistant vm/root "Disk is full"'] }), call_id: "k1" } },
-    { timestamp: at, type: "response_item", payload: { type: "function_call_output", call_id: "k1", output: JSON.stringify({ output: "herdr-task: Not delivered to vm/root: vm can't be reached\n", metadata: { exit_code: 1 } }) } },
+    { timestamp: at, type: "response_item", payload: { type: "function_call", name: "shell", arguments: JSON.stringify({ command: ["bash", "-lc", 'shepherdr-task tell-assistant vm/root "Disk is full"'] }), call_id: "k1" } },
+    { timestamp: at, type: "response_item", payload: { type: "function_call_output", call_id: "k1", output: JSON.stringify({ output: "shepherdr-task: Not delivered to vm/root: vm can't be reached\n", metadata: { exit_code: 1 } }) } },
   ];
   const dir = mkdtempSync(join(tmpdir(), "chat-log-"));
   const f = join(dir, "log.jsonl");
@@ -535,11 +535,11 @@ test("a big call's step ends with its result, and none outlives the turn", async
 // A message row only from a real send: a command that merely holds a send line (a watcher that replies once a device
 // turns up) is an ordinary command, never "Message to … · Delivered".
 test("sendsOf leaves out a send that may never run: in a loop's or an if's body, a function, or put in the background", () => {
-  const watcher = "until hc ls | grep -q watch; do sleep 30; done\nherdr-task reply 7 \"same map as phone\"";
+  const watcher = "until hc ls | grep -q watch; do sleep 30; done\nshepherdr-task reply 7 \"same map as phone\"";
   // after the loop it runs only once the loop ends: still this call's own, as before (the call waits for it)
   expect(sendsOf(watcher)).toEqual([{ to: "7", text: "same map as phone", how: "reply" }]);
-  expect(sendsOf("while true; do\n  if hc ls | grep -q watch; then\n    herdr-task reply 7 \"same map as phone\"\n    break\n  fi\n  sleep 30\ndone")).toEqual([]);
-  expect(sendsOf("if [ -e /tmp/x ]; then herdr-task reply 7 \"go\"; fi")).toEqual([]);
+  expect(sendsOf("while true; do\n  if hc ls | grep -q watch; then\n    shepherdr-task reply 7 \"same map as phone\"\n    break\n  fi\n  sleep 30\ndone")).toEqual([]);
+  expect(sendsOf("if [ -e /tmp/x ]; then shepherdr-task reply 7 \"go\"; fi")).toEqual([]);
   expect(sendsOf("for d in a b; do hc send t1 \"$d\"; done")).toEqual([]);
   expect(sendsOf("notify() {\n  hc send t1 \"found it\"\n}\necho waiting")).toEqual([]);
   expect(sendsOf("case $x in\n  y) hc send t1 \"yes\";;\nesac")).toEqual([]);
@@ -550,14 +550,14 @@ test("sendsOf leaves out a send that may never run: in a loop's or an if's body,
 });
 
 test("a command run in the background is no message, whatever send line it holds; it shows as a command", async () => {
-  const bg = { type: "tool_use", id: "b1", name: "Bash", input: { command: "while ! hc ls | grep -q watch; do sleep 30; done; herdr-task reply 7 \"same map as phone\"", run_in_background: true }, caller: { type: "direct" } };
+  const bg = { type: "tool_use", id: "b1", name: "Bash", input: { command: "while ! hc ls | grep -q watch; do sleep 30; done; shepherdr-task reply 7 \"same map as phone\"", run_in_background: true }, caller: { type: "direct" } };
   const c = await read([person, reply("m1", [bg]), result("b1", "Command running in background with ID: b9. Output is being written to: /tmp/b9.output.")]);
   expect(c.items.filter((x) => x.kind === "sent")).toEqual([]);
   expect(c.items.find((x) => x.kind === "tools").steps.map((s) => [s.id, !!s.relay])).toEqual([["b1", false]]);
 });
 
 test("a send whose command went on in the background before it ended takes its row back: not delivered, not known", async () => {
-  const c = await read([person, reply("m1", [bash("c1", 'sleep 900; herdr-task reply 7 "same map as phone"')]),
+  const c = await read([person, reply("m1", [bash("c1", 'sleep 900; shepherdr-task reply 7 "same map as phone"')]),
     result("c1", "Command did not complete within its 120s timeout and was moved to the background (ID: b5). Output is being written to: /tmp/b5.output.")]);
   expect(c.items.filter((x) => x.kind === "sent")).toEqual([]);
   expect(c.items.find((x) => x.kind === "tools").steps.map((s) => [s.id, !!s.relay])).toEqual([["c1", false]]);

@@ -313,7 +313,7 @@ export class Live {
     return true;
   }
 
-  /** Shows an artifact where the person is (herdr-artifact open, service/show.ts): the page on screen they used
+  /** Shows an artifact where the person is (shepherdr-artifact open, service/show.ts): the page on screen they used
    *  last opens it. False: no page is on screen. */
   show(artifact: string) {
     let best: WS | null = null;

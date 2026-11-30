@@ -1,11 +1,11 @@
-// Every artifact on this machine for the app (herdr-artifact list --all), kept fresh from its folder, and what an
+// Every artifact on this machine for the app (shepherdr-artifact list --all), kept fresh from its folder, and what an
 // artifact is made of: a web page an agent wrote (index.html and the files beside it, of the version asked for) and
 // the picture taken of it when it was published. The page is served sandboxed, so it runs its scripts but is no page
 // of this app (artifactRoute). What the person does with an artifact (rename, pin, restore, keep, delete, a note on
-// the page, an answer from it) runs herdr-artifact where the artifact is kept (artifactAction).
+// the page, an answer from it) runs shepherdr-artifact where the artifact is kept (artifactAction).
 // Another machine's artifacts are read there (every list in its artifacts folder, through herdr-core's machine.exec),
 // each marked with its machine; their files come from there too, and an action on one goes through
-// `herdr-artifact --on <machine>`.
+// `shepherdr-artifact --on <machine>`.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, watch, realpathSync, statSync } from "node:fs";
 import { join, extname, sep } from "node:path";
@@ -39,10 +39,10 @@ export function artsRead(out: string, last: string | null): { stamp: string | nu
 const MACHINE = /^[\w.-]{1,64}$/;
 const ID = /^\w[\w.-]{0,119}$/;
 
-/** herdr-artifact: $SHEPHERDR_HERDR_ARTIFACT (tests), the installed one, else the PATH's */
+/** shepherdr-artifact: $SHEPHERDR_HERDR_ARTIFACT (tests), the installed one, else the PATH's */
 export const tool = () => process.env.SHEPHERDR_HERDR_ARTIFACT
-  || [join(HOME, ".local", "bin", "herdr-artifact"), join(HOME, ".local", "share", "shepherdr", "mods", "artifacts", "bin", "herdr-artifact")].find(existsSync)
-  || "herdr-artifact";
+  || [join(HOME, ".local", "bin", "shepherdr-artifact"), join(HOME, ".local", "share", "shepherdr", "mods", "artifacts", "bin", "shepherdr-artifact")].find(existsSync)
+  || "shepherdr-artifact";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -87,7 +87,7 @@ export function pageParts(path: string): string[] | null {
   return parts;
 }
 
-/** herdr-artifact --json's error as plain words (#1213: the page showed {"error": "{\"error\":{...}}"}): its last line's
+/** shepherdr-artifact --json's error as plain words (#1213: the page showed {"error": "{\"error\":{...}}"}): its last line's
  *  "error", unwrapped from any JSON it came in (hc's {"error": {"message"}} too); "" when there's none. */
 export function plainError(out: string): string {
   let s: unknown = out.trim().split("\n").pop() ?? "";
@@ -235,7 +235,7 @@ export class Artifacts {
     return served(Bun.file(real), type, range, head);
   }
 
-  /** herdr-artifact where the artifact is kept; its --json answer, or an Error in plain words. */
+  /** shepherdr-artifact where the artifact is kept; its --json answer, or an Error in plain words. */
   async tool(args: string[], machine: string | null = null): Promise<Record<string, unknown>> {
     if (machine && !MACHINE.test(machine)) throw new Error("Not a machine.");
     const r = await run([...(machine ? ["--on", machine] : []), ...args]);
@@ -246,7 +246,7 @@ export class Artifacts {
   }
 
   /** The person's words to the agent that keeps it (a note on the page, with its pin "x,y" when there is one); another
-   *  machine's through herdr-artifact --on. */
+   *  machine's through shepherdr-artifact --on. */
   async say(id: string, v: number, text: string, spot?: string, machine: string | null = null) {
     if (!ID.test(id)) throw new Error("Not an artifact.");
     return this.tool(["note", "--json", `--text=${text}`, "--version", String(v), ...(spot ? [`--spot=${spot}`] : []), "--", id], machine ?? this.machineOf(id));
@@ -315,7 +315,7 @@ export async function artifactRoute(req: Request, url: URL): Promise<Response | 
 }
 
 /**
- * What the person does with an artifact, by running herdr-artifact where it is kept:
+ * What the person does with an artifact, by running shepherdr-artifact where it is kept:
  *   artifact-delete { artifact }, artifact-rename { artifact, name }, artifact-pin { artifact, on },
  *   artifact-restore { artifact, v }, artifact-keep { artifact }, artifact-note { artifact, v, note, spot?: { x, y } },
  *   artifact-say { artifact, v, text }   (each may carry place, and machine when the app knows it).

@@ -263,7 +263,7 @@ export const chats: Record<string, Chat> = Object.fromEntries(
       me('', { at: today(9, 11), file: { name: 'supplier-quotes-november.pdf', path: '/demo/supplier-quotes-november.pdf' } }),
       me('Nice. Add a task to make the checkout button bigger on phones.', { at: today(9, 12), reactions: [{ emoji: '👀', by: 'them' }] }),
       a('Added Bigger checkout button on phones to #shop and started it.', { at: today(9, 12), reactions: [{ emoji: '🎉', by: 'me' }] }),
-      did(today(9, 12), [['run', 'herdr-task add', '"Bigger checkout button on phones"'], ['run', 'herdr-task start', '"Bigger checkout button on phones"']]),
+      did(today(9, 12), [['run', 'shepherdr-task add', '"Bigger checkout button on phones"'], ['run', 'shepherdr-task start', '"Bigger checkout button on phones"']]),
       a("I'll tell you here when it's ready.", { at: today(9, 13), reactions: [{ emoji: '👍', by: 'me' }] }),
       // a heads-up its CLI wrote, and a recap when you came back (Recaps)
       { id: `m${++n}`, who: 'agent', at: today(9, 13), recap: 'heads', text: 'Compacted while idle, before the prompt cache expired' },
@@ -291,7 +291,7 @@ export const chats: Record<string, Chat> = Object.fromEntries(
       a('Noted: https://example.com/releases/2026/november/checkout-redesign-final-final-v2-with-the-bigger-button is the one, and Pneumonoultramicroscopicsilicovolcanoconiosis stays.', { reactions: [{ emoji: '👍', by: 'me' }] }),
       // a wide table (#1442): readable columns that scroll sideways in their box on a phone, never one letter wide
       a('The broken links I found:\n\n| # | Page | Old link | New link | Status | Redirect | Last edited | Owner | Next step |\n|---|---|---|---|---|---|---|---|---|\n| 1 | November recipes roundup | `/2025/11/recipes` | `/archive/2025/november-recipes` | Broken (404) | Missing | 3 weeks ago | Sam | Add a permanent redirect and update the sidebar link |\n| 2 | Shop | `/shop/old` | `/shop` | Moved | 301 | today | Alex | None |'),
-      // links to the app itself, as `herdr-artifact link` prints them: they open in the app (SHEP-339)
+      // links to the app itself, as `shepherdr-artifact link` prints them: they open in the app (SHEP-339)
       a('The quotes are compared: [Supplier quotes compared](APP/?artifact=a-quotes). Its task: [Compare supplier quotes](APP/?task=NOTES-4). The [shop space](APP/?place=p:mac-mini:shop). The suppliers\' own site: [example.com](https://example.com/), the sheet: [`quotes/compare.csv`](https://example.com/compare.csv).', { suggests: ['Show me what needs me', 'Start the Adyen paperwork anyway, just in case', 'status?'] }),
     ], sonnet),
     chat(P.shop, [relay('from', 'Everything', LONG_NOTE, today(9, 20) - 2 * min), relay('to', 'Everything', LONG_NOTE, today(9, 20), { how: 'assistant', state: 'delivered' }),

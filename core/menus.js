@@ -45,7 +45,7 @@ export const sectionMenu = () => [
 ];
 
 // A task row's menu (the Tasks panel): its pin; a task not started yet (status: todo, queued or scheduled, SHEP-38) also
-// starts by itself later: a few times to pick (herdr-task edit's --in or --at words), Other time… (typed: the web's), and
+// starts by itself later: a few times to pick (shepherdr-task edit's --in or --at words), Other time… (typed: the web's), and
 // a scheduled one Start now and Unschedule; any task not done, Mark done… (web: the web's only). A heading item has no id.
 export const SCHEDULE_PICKS = [
   { label: "In 1 hour", in: "1h" }, { label: "In 3 hours", in: "3h" },

@@ -24,7 +24,7 @@ export type Item = {
   key: string;
   /** the list's section: needs (an agent waits on you), working, ready (to accept), done (today) */
   kind: "needs" | "working" | "ready" | "done";
-  /** what it is: need (a question, a permission, a stalled agent), alert (herdr-task alert), task (a task's row). An
+  /** what it is: need (a question, a permission, a stalled agent), alert (shepherdr-task alert), task (a task's row). An
    *  Assistant's new message is no item (SHEP-253): Glance.unread counts those for a Chat badge */
   type: "need" | "alert" | "task";
   /** a notification's tag: one per task or chat, a newer alert takes the old one's place */
@@ -279,7 +279,7 @@ export function eventsOf(snap: any, now: number): Event[] {
     out.push({ key, kind: "schedule", title: clip(`Schedule failed · ${a.name}`, WATCH_TITLE), body: clip(a.error, WATCH_BODY), ...(typeof at === "number" ? { at } : {}),
       place: where, machine: a.machine ?? null, alert: !quiet(where), url: urlOf(where) });
   }
-  // the memory guard's alert (herdr-task tick: agents stopped to free memory) while it stands, before the warnings line's
+  // the memory guard's alert (shepherdr-task tick: agents stopped to free memory) while it stands, before the warnings line's
   const machines: any[] = snap.machines ?? [];
   const memory = new Set<string>();
   for (const a of snap.alerts ?? []) {
