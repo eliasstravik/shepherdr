@@ -48,8 +48,9 @@ export const loopback = (url: string) => {
 }
 
 /** a view's call or HTML. The machine it is on not reachable for a moment (503, or no answer at all: many views
- *  opening at once, a dropped link) is asked again a few times, a little later each time, before it is said */
-export async function getView(url: string, text = false, tries = 6, wait = (n: number) => new Promise((r) => setTimeout(r, 1500 * n))) {
+ *  opening at once, a dropped link) is asked again a few times, a little later each time, before it is said
+ *  (herdr-core runs 16 commands on a machine at once: opening the app asks more than that), over about 40 s */
+export async function getView(url: string, text = false, tries = 8, wait = (n: number) => new Promise((r) => setTimeout(r, 1500 * n))) {
   for (let n = 1; ; n++) {
     const again = n < tries
     try {
