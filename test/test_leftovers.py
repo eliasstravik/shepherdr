@@ -171,13 +171,13 @@ class Leftovers(unittest.TestCase):
                     "bun /home/demo/shepherdr/service/main.ts", "/home/demo/.local/share/shepherdr/agent-browser/0.41.1/agent-browser"):
             self.assertTrue(L.own({"cmd": cmd}), cmd)
         for cmd in ("node /tmp/x/node_modules/.bin/vite preview", "python3 -m http.server 4331 --bind 127.0.0.1",
-                    "/home/demo/.agent-browser/browsers/chrome-1/chrome --headless=new --use-mock-keychain --password-store=basic"):
+                    "/home/demo/.agent-browser/browsers/chrome-1/chrome --type=renderer"):
             self.assertFalse(L.own({"cmd": cmd}), cmd)
 
     def test_children_go_with_their_parent_and_chrome_takes_its_parents_task(self):
         procs = {1: {"pid": 1, "ppid": 0, "kb": 1, "cmd": "/usr/lib/systemd/systemd --user", "cwd": "/", "key": None, "profile": None},
                  10: {"pid": 10, "ppid": 1, "kb": 1000, "cmd": "agent-browser", "cwd": "/w", "key": "dev-shop#1", "profile": None},
-                 11: {"pid": 11, "ppid": 10, "kb": 2000, "cmd": "a-browser --remote-debugging-port=0", "cwd": "/w", "key": None, "profile": None},
+                 11: {"pid": 11, "ppid": 10, "kb": 2000, "cmd": "a-browser --port=0", "cwd": "/w", "key": None, "profile": None},
                  20: {"pid": 20, "ppid": 1, "kb": 1, "cmd": "/home/demo/.local/bin/herdr-core hold", "cwd": "/", "key": None, "profile": None},
                  21: {"pid": 21, "ppid": 20, "kb": 1, "cmd": "claude", "cwd": "/w", "key": "dev-shop#1", "profile": None}}
         L.attribute(procs, self.lists)
@@ -189,7 +189,7 @@ class Leftovers(unittest.TestCase):
     def test_a_done_tasks_worktree_claims_untagged_ones(self):
         wt = "/home/demo/.local/share/shepherdr/worktrees/shop/task-fix-login"
         self.lists["dev-shop"]["1"]["worktree"] = wt
-        procs = {5: {"pid": 5, "ppid": 1, "kb": 1, "cmd": "a-browser --user-data-dir=/tmp/claude-1000/%s/x/prof" % L.mangled(wt), "cwd": "/",
+        procs = {5: {"pid": 5, "ppid": 1, "kb": 1, "cmd": "a-browser --profile=/tmp/claude-1000/%s/x/prof" % L.mangled(wt), "cwd": "/",
                      "key": None, "profile": None},
                  6: {"pid": 6, "ppid": 1, "kb": 1, "cmd": "node vite", "cwd": wt + "/web", "key": None, "profile": None}}
         L.attribute(procs, self.lists)
