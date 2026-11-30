@@ -17,7 +17,7 @@ import * as HC from "../core/host.js";
 import type { SettingRow, SettingSection } from "../web/shared/types.ts";
 
 const { TASK_ROWS, DEFAULTS, wordFor, valueFor, ROLES: CORE_ROLES, NOTES: CORE_NOTES, ABOUT, BACKUP, REACTIONS, SUGGESTIONS, FEEDBACK, feedbackRepo, upgradeReactions, BASE, BRANCH, branchPattern, FLAGS, flagWords, MACHINES, OLD_NAMES, SECTIONS,
-  WEB, modelLabel, roleSel, otherCli, otherCliWords, backupProblem, homeAbout, webState, fromWord, LOADING_AGENTS, RESET, machineLabel } = C as any;
+  WEB, CODEX_PERMS, CODEX_PERM, codexPermOf, modelLabel, roleSel, otherCli, otherCliWords, backupProblem, homeAbout, webState, fromWord, LOADING_AGENTS, RESET, machineLabel } = C as any;
 const { HOLD } = M as any;
 const TEMPLATES = join(HOME, ".config", "herdr-core", "templates");
 // herdr-task's check of each machine's CLIs (installed, signed in), and its home round (each machine's home space)
@@ -274,6 +274,10 @@ export class Settings {
     rows.push({ label: FEEDBACK.title, key: "agents.feedback", value: ON(fb.value !== false), options: ["on", "off"], hint: FEEDBACK.about,
       ...this.follows(s, fb, (v) => ON(v !== false), "agents", "feedback") });
     if (!s) {
+      // Codex permission (SHEP-565): what a Codex with no mode picked starts in, Everywhere's only
+      const cp = codexPermOf(this.file);
+      rows.push({ label: CODEX_PERM.title, key: "agents.codex_perm", value: CODEX_PERMS.find(([id]: string[]) => id === cp)[1],
+        options: CODEX_PERMS.map(([, w]: string[]) => w), hint: CODEX_PERM.about } as SettingRow);
       const repo = this.pick(null, "agents", "feedback_repo");
       rows.push({ label: FEEDBACK.repoTitle, key: "agents.feedback_repo", value: String(repo.value ?? ""), text: true, hint: FEEDBACK.repoAbout,
         placeholder: FEEDBACK.repo } as SettingRow);
@@ -500,6 +504,12 @@ export class Settings {
       if (word !== null && word !== "on" && word !== "off") throw new Error("Not one of its choices.");
       const parent = space ? file.everywhere?.agents?.feedback ?? DEFAULTS.agents.feedback : DEFAULTS.agents.feedback;
       put("agents", "feedback", word === null || (word === "on") === parent ? null : word === "on");
+    } else if (key === "agents.codex_perm") {
+      // Everywhere's only: one of Codex's modes in words; Auto (Shepherdr's default) unsets it
+      if (space) throw new Error("The Codex permission is set for every space at once.");
+      const id = word === null ? "auto" : CODEX_PERMS.find(([i, w]: string[]) => w === word || i === word)?.[0];
+      if (!id) throw new Error("Not one of its choices.");
+      put("agents", "codex_perm", id === "auto" ? null : id);
     } else if (key === "agents.feedback_repo") {
       // Everywhere's only: owner/name (a github.com link is made one); empty goes back to Shepherdr's own repo
       if (space) throw new Error("The feedback repo is set for every space at once.");

@@ -14,6 +14,10 @@ import { inFront } from "../core/send.js";
 import { settle } from "../core/pending.js";
 import * as SC from "../core/settings.js";
 import { spawn } from "./spawn.ts";
+import { readSettings } from "./settings.ts";
+
+/** Settings' Codex permission (SHEP-565): what a Codex with no mode picked starts in */
+const codexPerm = (): string => { try { return (SC as any).codexPermOf(readSettings()); } catch { return "auto"; } };
 
 const { DEFAULTS, parseDefaults, current, menuFor, rowFor, argvOf, argvFor, sessionOf, NAMES, line, PICKS_FILE, parsePicks, pickKey, withPin, withRecent, speedOf, speedWordOf } = AG as any;
 /** a chat's speed as kept: false, true (Fast) or "ultrafast" */
@@ -146,7 +150,7 @@ export class Agents {
    *  the first installed CLI's own defaults), as the window's chat reads it before its first message (loadChoice). */
   private async readOffer(machine: string | null) {
     const [claude, codex, have] = await Promise.all([this.defaults("claude", machine), this.defaults("codex", machine), this.have(machine)]);
-    const value = (SC as any).choicesFrom({ claude, codex }, { claude: !have || have.has("claude"), codex: !have || have.has("codex") });
+    const value = (SC as any).choicesFrom({ claude, codex }, { claude: !have || have.has("claude"), codex: !have || have.has("codex") }, codexPerm());
     const k = machine ?? "", was = this.offers.get(k)?.value;
     this.offers.set(k, { at: Date.now(), value });
     if (JSON.stringify(was ?? null) !== JSON.stringify(value)) this.onOffer?.();
@@ -170,7 +174,7 @@ export class Agents {
    *  ({ agent, model, effort, fast, perm }), else null: the CLI's own. sel is that with what the machine offers;
    *  words the button's ("GPT-6.2 Sol · High · Ultrafast"). Until the machine's CLIs were read, the pick as it is. */
   fresh(machine: string | null, pick: any) {
-    const offer = this.offer(machine) ?? (SC as any).choicesFrom({}, { claude: true, codex: true });
+    const offer = this.offer(machine) ?? (SC as any).choicesFrom({}, { claude: true, codex: true }, codexPerm());
     const sel = (SC as any).freshSel(pick, offer);
     const m = offer.menus?.[sel.agent]?.models?.find((x: any) => x.id === sel.model) ?? null;
     return { sel, words: (SC as any).modelLabel(offer.menus, sel) as string, label: (m?.name ?? sel.model ?? null) as string | null, effort: (sel.effort ?? m?.defaultEffort ?? null) as string | null };
@@ -201,7 +205,7 @@ export class Agents {
     const row = rowFor(kind, c);
     const menus = Object.fromEntries(["claude", "codex"].filter((k) => k === kind || !have || have.has(k)).map((k) => [k, menuFor(k, dflts[k], k === kind ? row : null)]));
     return { current: { agent: kind, model: row, effort: c.effort ?? null, fast: fastOf(c.fast), perm: c.perm ?? null }, menus,
-      permDefault: { claude: claude?.mode ?? "manual", codex: "auto" }, picks: this.picks(), offline: machine && !(await this.reachable(machine)) ? machine : null };
+      permDefault: { claude: claude?.mode ?? "manual", codex: codexPerm() }, picks: this.picks(), offline: machine && !(await this.reachable(machine)) ? machine : null };
   }
 
   /** whether another machine answers now (hc machine ls: connected) */
@@ -235,7 +239,7 @@ export class Agents {
       // its permission modes, and the one a new agent gets unless picked (the CLI's own: Claude Code's settings mode)
       const defaultModel = rowFor(k, current(k, [], {}, dflt[k])) ?? m.models[0]?.id;
       return { kind: k, name: NAMES[k], defaultModel, models: m.models.map((x: any) => ({ ...x, label: x.name })),
-        speeds: speedsOf(m.models), perms: m.perms ?? [], permDefault: k === "claude" ? dflt.claude?.mode ?? "manual" : "auto" };
+        speeds: speedsOf(m.models), perms: m.perms ?? [], permDefault: k === "claude" ? dflt.claude?.mode ?? "manual" : codexPerm() };
     });
   }
 

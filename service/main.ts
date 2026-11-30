@@ -316,7 +316,7 @@ const readDefaults = async () => {
   try {
     let check: any = {};
     try { check = JSON.parse(readFileSync(where()["cli-check"], "utf8"))?.machines?.[""] ?? {}; } catch {}
-    settings.choices = SC.choicesFrom(await compat.agents!.ownDefaults(), { claude: check.claude !== "missing", codex: check.codex !== "missing" });
+    settings.choices = SC.choicesFrom(await compat.agents!.ownDefaults(), { claude: check.claude !== "missing", codex: check.codex !== "missing" }, SC.codexPermOf(readSettings()));
     model.rebuild();
   } catch {}
 };
@@ -348,6 +348,7 @@ setTimeout(() => void readDefaults(), 3000);
 setInterval(() => void readDefaults(), 10 * 60_000);
 // a change made here goes to the other machines' herdr-task (one push at a time)
 let pushing: Promise<unknown> = Promise.resolve();
+onWritten(() => void readDefaults());  // Settings' Codex permission is part of the menus' defaults (SHEP-565)
 onWritten((file) => { pushing = pushing.then(() => Promise.all(model.machineNames().map((m) => exec(hub, ["sh", "-c", PUSH, "sh", pushBody(file, m)], m).catch(() => null)))); });
 settings.on(() => { model.rebuild(); void tailnet(); });
 settings.start();
