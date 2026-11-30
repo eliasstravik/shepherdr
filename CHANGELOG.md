@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.2.29
+
+### What you will notice first
+
+- Views in the chat no longer get stuck on "Loading…" when Safari on an iPad reloads them on its own: they load
+  again with their data.
+
+### Also
+
+- A view from another machine that was busy for a moment no longer says "No such view." for good: the page asks that
+  machine again for about 40 seconds.
+
+### Updating
+
+Run `shepherdr update`. Nothing else to do.
+
 ## 3.2.28
 
 ### What you will notice first
