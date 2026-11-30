@@ -907,4 +907,10 @@ def cmd_tick(args):
         browser_pass(report)
     except Exception as e:  # never stops the queue
         report["browser_error"] = str(e)
+    try:
+        # SHEP-565: what finished tasks left running stops (dev servers, previews, browsers), shares closed
+        from .leftovers import leftover_pass
+        leftover_pass(report)
+    except Exception as e:  # never stops the queue
+        report["leftovers_error"] = str(e)
     say(args, report, "; ".join(f"{k}: {v}" for k, v in report.items() if v) or "Nothing to do.")

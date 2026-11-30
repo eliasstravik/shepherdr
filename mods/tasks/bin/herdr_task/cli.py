@@ -578,6 +578,15 @@ def main():
     c.add_argument("--folder")
     c.add_argument("--root")
     c.set_defaults(fn=lambda a: __import__("herdr_task.self_update", fromlist=["x"]).cmd_run(a), json=False)
+    c = cmd("keep", lambda a: __import__("herdr_task.leftovers", fromlist=["x"]).cmd_keep(a),
+            "keep a process (or every process in a folder) running for the person after its task is finished; it shows in "
+            "Settings › Machines with a Stop button. Without one: what is kept here", id=False)
+    c.add_argument("--pid", type=int, help="the process (what it started goes with it)")
+    c.add_argument("--folder", help="every process working in this folder")
+    c.add_argument("--why", help="what the person uses it for, a few words")
+    c.add_argument("--what", help="its name, a few words (default: its command)")
+    c.add_argument("--stop", metavar="ID", help="stop a kept one now and stop keeping it")
+    c.add_argument("--drop", metavar="ID", help="stop keeping it (it stops once its task is finished)")
     c = sub.add_parser("_disk-top")  # what fills a disk that holds new tasks, found in the background (queues.disk_top)
     c.add_argument("path")
     c.set_defaults(fn=lambda a: __import__("herdr_task.queues", fromlist=["cmd_disk_top"]).cmd_disk_top(a), json=False)

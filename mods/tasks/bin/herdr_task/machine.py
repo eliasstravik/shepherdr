@@ -170,8 +170,24 @@ def limits():
     return {cli: {"state": "no-access", "why": why, "at": at} for cli, why in NO_USAGE.items() if which(cli)}
 
 
+def tasks_usage():
+    """What herdr-task's leftover pass last saw here (leftovers.py usage): memory per task, the kept ones, the last stops."""
+    one = os.environ.get("SHEPHERDR_HOME")
+    state = os.path.join(one, "state") if one and os.path.isabs(one) else os.path.join(
+        os.environ.get("XDG_STATE_HOME") if os.path.isabs(os.environ.get("XDG_STATE_HOME") or "") else os.path.join(HOME, ".local", "state"), "shepherdr")
+    try:
+        with open(os.path.join(state, "leftovers", "usage.json")) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
 def main(argv):
     out = {"health": sample()}
+    u = tasks_usage()
+    if u:
+        out["tasks"] = u
     if "--limits" in argv:
         out["limits"] = limits()
     sys.stdout.write(json.dumps(out) + "\n")

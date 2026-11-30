@@ -307,6 +307,7 @@ setInterval(() => {
   void moveSecrets(null).catch(() => {});
 }, 30_000);
 const settings = new Settings();
+settings.usage = (m) => machines.stats.get(m)?.tasks ?? null;
 // a space's Assistant runs the agent Settings chooses for it (#1051) unless the person chose in its chat before its
 // first message (the model menu: core/agents.js CHOICE_KEY, SHEP-263)
 compat.assistantPick = (space) => choiceOf(model.value(CHOICE_KEY), space) ?? settings.role(space, "coordinator");
@@ -870,6 +871,14 @@ async function doAction(body: any): Promise<Response> {
       const home = /^machine\.(makehome|home)@([\w.-]+)$/.exec(body.key);
       if (home && (home[1] === "makehome" || value === "on")) await store.set("home.makereq", { machine: home[2] === "local" ? null : home[2], at: Date.now() });
       if (home?.[1] === "makehome") return json({ ok: true });
+      // SHEP-565: Settings › Machines' Stop on what a task kept running for you: herdr-task stops it there
+      const stopKept = /^machine\.stopkept\.(k[0-9a-f]+)@([\w.-]+)$/.exec(body.key);
+      if (stopKept) {
+        const m = stopKept[2] === "local" ? null : stopKept[2];
+        const r = await exec(hub, ["sh", "-c", 'PATH="$HOME/.local/bin:$PATH" exec herdr-task keep --stop "$1" --json', "sh", stopKept[1]], m, 60).catch(() => null);
+        void machines.checkNow();
+        return json(r?.code === 0 ? { ok: true } : { ok: false, error: "Couldn't stop it there now. Try again." });
+      }
       // Extra flags (#1222): herdr-task checks them and says how it keeps them (a list); "none": none, empty: the level above's
       const fl = /^tasks\.(claude|codex)_flags$/.exec(body.key);
       if (fl && value !== null) value = /^\s*none\s*$/i.test(value) ? "[]" : value.trim() ? JSON.stringify(await checkFlags(fl[1], value)) : null;

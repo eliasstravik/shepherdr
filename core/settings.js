@@ -94,6 +94,10 @@ export function codexPermOf(file) {
   const v = file?.everywhere?.agents?.codex_perm;
   return CODEX_PERMS.some(([id]) => id === v) ? v : "auto";
 }
+// Settings › Machines (SHEP-565): what uses a machine's memory, by task; what a task kept running for you, with Stop;
+// what Shepherdr stopped after its task finished (herdr-task's leftovers.py).
+export const LEFTOVERS = { memory: "Memory by task", none: "Nothing of a task's running now.", stop: "Stop", kept: "Kept running for you",
+  notRunning: "not running now", stopped: "Stopped after its task finished" };
 // A settings file's layers (everywhere, machines, spaces) with SHEP-42's assistant.reactions moved to agents.reactions
 // (a layer that has both keeps agents'), and Everywhere's star_prompt dropped (the one-time GitHub star card, SHEP-79,
 // is gone: SHEP-225). Changes cfg in place and returns it.
