@@ -107,6 +107,9 @@ export class Bridge {
   private async request(method: string, p: any): Promise<unknown> {
     switch (method) {
       case 'ui/initialize': {
+        // a view says initialize once in its life: a second one is a new view in the same proxy (Safari on an iPad
+        // reloads the view's own frame, not the proxy's), which has had nothing yet: it gets its input and result again
+        if (this.initialized) this.ready = this.inputSent = this.resultSent = false
         const modes = p?.appCapabilities?.availableDisplayModes
         this.appModes = Array.isArray(modes) ? modes : null
         this.initialized = true
