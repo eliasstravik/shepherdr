@@ -1,5 +1,33 @@
 # Changelog
 
+## 3.2.27
+
+### What you will notice first
+
+- Shepherdr's own tools are renamed from `herdr-` to `shepherdr-`: `shepherdr-task`, `shepherdr-artifact`,
+  `shepherdr-secret`, `shepherdr-browser`, `shepherdr-desktop` and `shepherdr-mcp`, and their tags and labels with them.
+  herdr-core, `hc` and the Herdr app keep their names. **Updating does the rename for you on every machine, and backs
+  up everything it changes first**, in `~/.local/state/shepherdr/rename-backup/`, with a log beside it. Agents already
+  running keep working and switch to the new names on their own once they are idle.
+  [Upgrading](https://github.com/eliasstravik/shepherdr/blob/v3.2.27/docs/upgrading.md#from-3226-to-3227-herdr--becomes-shepherdr-)
+  lists everything that moves.
+- Settings › Agents › Codex permission picks what a Codex task, Assistant or chat starts in when nothing else is picked
+  for it, Full access included. Off by default: Codex starts as before.
+- What a finished task left running (a dev server, a preview, a browser) stops on its own soon after, and its shares
+  close. Nothing is deleted. Settings › Machines shows memory by task, and anything a task kept on purpose, with a Stop
+  button.
+
+### Also
+
+- An MCP server you put behind the old `herdr-mcp` in Claude Code or Codex is registered again behind `shepherdr-mcp`
+  with their own `claude mcp` and `codex mcp` commands. A folder's `.mcp.json` or `.codex/config.toml` gets the one
+  word changed: commit it in that repo.
+- `shepherdr-task rename --check` and `shepherdr doctor` say if anything old is left on a machine.
+
+### Updating
+
+Run `shepherdr update`. It renames the tools and backs everything up first; nothing else to do.
+
 ## 3.2.26
 
 ### What you will notice first
