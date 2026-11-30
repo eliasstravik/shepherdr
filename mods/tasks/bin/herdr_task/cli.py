@@ -231,7 +231,7 @@ def main():
         pick_opts(c)
         c.add_argument("--flags", help="extra flags for its agent's CLI, as you'd type them, e.g. --flags=\"--advisor opus\": only real Claude Code or "
                                        "Codex flags, none Shepherdr sets itself (default: its space's Settings › Tasks; \"none\": none; \"default\": the space's again)")
-        c.add_argument("--reviewer", help="the CLI its agent's review uses (default: Settings' Reviewer, else the other CLI)")
+        c.add_argument("--reviewer", help="the CLI its agent's review uses, or several at once in parallel: claude,codex (default: Settings' Reviewer, else the other CLI)")
         c.add_argument("--reviewer-model", help="the reviewer's model")
         c.add_argument("--reviewer-effort", help="the reviewer's effort")
         c.add_argument("--reviewer-speed", help="the reviewer's service tier: standard, fast or ultrafast, where supported")
@@ -548,6 +548,7 @@ def main():
     c.set_defaults(fn=cmd_outbox, json=False)
     c = sub.add_parser("_session-note")  # the chat's SessionStart hook (mods/chat/session-note.sh): an Assistant's extra words
     c.add_argument("terminal")
+    c.add_argument("--source")  # the hook's: startup, resume, clear, compact or fork
     c.set_defaults(fn=cmd_session_note, json=False)
     c = sub.add_parser("_hold-news")  # feedback's report, queued for its Assistant in the background (feedback.queue_news)
     c.add_argument("to")

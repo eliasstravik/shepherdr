@@ -237,6 +237,7 @@ function TaskRows({ snap, place }: { snap: Snapshot; place: string }) {
   return (
     <>
       <SRow label={<>Review by a second agent<Own place={place} own={own('review')} k="review" /></>}><Tgl label="Review by a second agent" on={lv.review} onChange={(v) => void set(place, 'review', v)} /></SRow>
+      {lv.review && <SRow label={<>Review by both Claude Code and Codex<Own place={place} own={own('reviewBoth')} k="reviewBoth" /></>}><Tgl label="Review by both Claude Code and Codex" on={lv.reviewBoth} onChange={(v) => void set(place, 'reviewBoth', v)} /></SRow>}
       <SRow label={<>Merge<Own place={place} own={own('merge')} k="merge" /></>} wrap>
         <Seg label="Merge" values={MERGE.map((m) => m[1])} value={MERGE.find((m) => m[0] === lv.merge)?.[1] ?? MERGE[0]![1]} onChange={(v) => void set(place, 'merge', MERGE.find((m) => m[1] === v)![0])} />
       </SRow>

@@ -3297,6 +3297,79 @@ class ReviewerLine(unittest.TestCase):
         self.assertIn("--disable hooks", shlex.join(argv))
 
 
+class SeveralReviewers(unittest.TestCase):
+    """Several reviewers per task (Settings' reviewer.agents, a task's --set reviewer=claude,codex): each gets its own
+    line with its command, run in parallel with the first; a CLI that can't review here is left out and said; one
+    reviewer stays as before."""
+
+    def setUp(self):
+        sys.path.insert(0, BIN)
+        from unittest import mock
+        from herdr_task import settings, takeover
+        self.settings = settings
+        d = tempfile.mkdtemp()
+        self.file = os.path.join(d, "settings.json")
+        self.checks = os.path.join(d, "cli-check.json")
+        with open(self.checks, "w") as f:
+            json.dump({"machines": {"": {"claude": "ready", "codex": "ready"}}}, f)
+        for p in (mock.patch.object(settings, "SETTINGS", self.file),
+                  mock.patch.object(takeover, "CLI_CHECK", self.checks),
+                  mock.patch.object(settings, "codex_too_old", lambda: None),
+                  mock.patch.object(settings.shutil, "which", lambda name: f"/usr/bin/{name}")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def lines(self, reviewer, t=None, argv=("claude",)):
+        with open(self.file, "w") as f:
+            json.dump({"everywhere": {"tasks": {"review_rounds": 2}, "reviewer": reviewer}}, f)
+        t = t or {"id": 1, "title": "x", "mode": "worktree"}
+        return [x for x in self.settings.task_settings(Store([t]), t, argv=list(argv)) if x["label"].startswith("Reviewer")]
+
+    def test_both_from_settings(self):
+        rs = self.lines({"agent": "codex", "model": "gpt-6.1-sol", "agents": ["claude", "codex"]})
+        self.assertEqual([x["label"] for x in rs], ["Reviewer", "Reviewer 2"])
+        self.assertEqual([x["value"]["agent"] for x in rs], ["claude", "codex"])
+        self.assertTrue(rs[0]["value"]["command"].startswith("env "))
+        self.assertIn("claude --permission-mode dontAsk", rs[0]["value"]["command"])
+        # the pick's model goes to the reviewer on its CLI only
+        self.assertNotIn("gpt-6.1-sol", rs[0]["value"]["command"])
+        self.assertIn("-m gpt-6.1-sol", rs[1]["value"]["command"])
+        self.assertIn("in parallel", rs[1]["text"])
+        self.assertIn("a round passes only when every reviewer finds nothing at or above Must fix", rs[1]["text"])
+
+    def test_one_reviewer_as_before(self):
+        for reviewer in ({}, {"agent": "codex"}, {"agent": "codex", "agents": ["codex"]}, {"agents": []}):
+            rs = self.lines(reviewer)
+            self.assertEqual([(x["label"], x["value"]["agent"]) for x in rs], [("Reviewer", "codex")], reviewer)
+
+    def test_a_task_sets_its_own(self):
+        t = {"id": 1, "title": "x", "mode": "worktree"}
+        self.settings.set_task(t, "reviewer", "codex,claude")
+        rs = self.lines({}, t)
+        self.assertEqual([x["value"]["agent"] for x in rs], ["codex", "claude"])
+        self.assertEqual(rs[0]["by"], "task")
+        # one again: the task's one wins over Settings' two
+        self.settings.set_task(t, "reviewer", "claude")
+        self.assertEqual([x["value"]["agent"] for x in self.lines({"agents": ["claude", "codex"]}, t)], ["claude"])
+
+    def test_a_cli_that_cant_review_is_left_out_and_said(self):
+        with open(self.checks, "w") as f:
+            json.dump({"machines": {"": {"claude": "ready", "codex": "signed-out"}}}, f)
+        rs = self.lines({"agents": ["claude", "codex"]})
+        self.assertEqual([x["value"]["agent"] for x in rs], ["claude"])
+        self.assertIn("Codex can't review because it isn't signed in here.", rs[0]["notice"])
+
+    def test_the_block_names_both(self):
+        from unittest import mock
+        with open(self.file, "w") as f:
+            json.dump({"everywhere": {"tasks": {"review_rounds": 2}, "reviewer": {"agents": ["claude", "codex"]}}}, f)
+        t = {"id": 1, "title": "x", "mode": "worktree"}
+        with mock.patch.object(__import__("herdr_task.sandbox", fromlist=["check"]), "check", return_value=None):
+            block = self.settings.settings_block(Store([t]), t, argv=["claude"])
+        self.assertIn("\n- Reviewer: claude", block)
+        self.assertIn("\n- Reviewer 2: codex", block)
+
+
 class ReadOnlyStore(unittest.TestCase):
     """#841: in a read-only sandbox (a Codex reviewer's) show and list read the task list (write="try");
     a change is refused with a clear message, never a traceback."""
@@ -5521,6 +5594,27 @@ class AssistantSettings(unittest.TestCase):
         self.assertIn("- Repo settings: none (every repo has the task lines above)", note)
         self.assertIn("the task lines below are Everywhere's", note)
         self.assertIn("- Suggested replies: on (end each reply with one to three replies", note)
+
+    def test_after_clear_or_compact_it_is_pointed_back_at_its_instructions(self):
+        """An Assistant's instructions are its first message: after /clear (gone) or /compact (only a summary) its
+        SessionStart hook says where they are, first; a start or resume doesn't, nor does any other agent."""
+        from unittest import mock
+        tpl = os.path.join(self.dir, "templates")
+        os.makedirs(tpl)
+        with open(os.path.join(tpl, "assistant.md"), "w") as f:
+            f.write("---\nname: assistant\n---\nYou are Shepherdr.\n")
+        self.assistant()
+        self.terminals["t9"] = {"state": "live", "labels": {"herdr.task": "SHOP-1"}}
+        with mock.patch.object(self.aset, "TEMPLATES", tpl):
+            for source in ("clear", "compact"):
+                note = self.aset.session_note("t5", source)
+                first = note.split("\n")[0]
+                self.assertIn(f"read them again in full from {tpl}/assistant.md", first)
+                self.assertIn("cleared" if source == "clear" else "compacted", first)
+                self.assertTrue(note.split("\n")[1].startswith("Your settings: "))
+            for source in ("startup", "resume", "fork", None):
+                self.assertTrue(self.aset.session_note("t5", source).startswith("Your settings: "), source)
+            self.assertNotIn("starting instructions", self.aset.session_note("t9", "clear"))
 
     def test_the_block_for_a_space_with_its_own(self):
         """SHEP-335: the task lines are the repo's the space sits on (repos[<folder>]), its own lines (Reactions) the

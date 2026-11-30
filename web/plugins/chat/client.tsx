@@ -35,7 +35,7 @@ import { landLaunchShare, putAway, useLanded, watchLastChat } from './share.ts'
 import { openSendTo } from './sendto.tsx'
 import { ReplyPress, repliesHidden, suggestionOf, suggestionsOn } from './suggest.ts'
 import { UpdateHint, updateRows } from './update.tsx'
-import { endRows, restartRows } from './restart.tsx'
+import { endRows, resetRows, restartRows } from './restart.tsx'
 import { BoxThumb, openPreview, SentThumb, sourcesOf } from './thumbs.tsx'
 import { heldStep, signOf } from './typing.ts'
 import { Jobs } from './jobs.tsx'
@@ -1381,7 +1381,7 @@ export default definePlugin({
     reg.spaceMenu.push({ order: 7, rows: (p, head) => (head ? updateRows(p.chat) : []) })
     reg.taskMenu.push({ order: 7, rows: (t, where) => (where === 'thread' ? updateRows(taskChat(t)) : []) })
     // Restart and End (restart.tsx): a way out for a running, even stuck, agent, beside Update in the chat's menu
-    reg.spaceMenu.push({ order: 8, rows: (p, head) => (head ? [...restartRows(p.chat), ...endRows(p)] : []) })
+    reg.spaceMenu.push({ order: 8, rows: (p, head) => (head ? [...restartRows(p.chat), ...resetRows(p), ...endRows(p)] : []) })
     reg.taskMenu.push({ order: 8, rows: (t, where) => (where === 'thread' ? restartRows(taskChat(t)) : []) })
   },
 })

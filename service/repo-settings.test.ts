@@ -87,3 +87,29 @@ test("moving the serving machine renames the repos' machines, as the spaces' ids
   const toVm = (m: string | null) => (m === null ? "box" : m === "vm" ? null : m === "gone" ? undefined : m);
   expect(relocateSettings(file, toVm).repos).toEqual({ "box:/home/u/shop": { tasks: { merge: "auto" } }, "/srv/api": { tasks: { proof: false } } });
 });
+
+test("both Claude Code and Codex review: on Everywhere or for a repo, kept when the Reviewer pick changes, off over a level below", () => {
+  withFile({}, (path) => {
+    const read = () => JSON.parse(readFileSync(path, "utf8"));
+    const conf = () => configOf({ defaults: { Chats: pick, Tasks: pick, Reviews: pick } as any, spaces: [], secrets: [], plans: [], repos: reposOf(spaces, tasks, "box") });
+    expect(conf().all.reviewBoth).toBe(false);
+    setConfig("all", "reviewBoth", true);
+    expect(read().everywhere.reviewer).toEqual({ agents: ["claude", "codex"] });
+    expect(conf().all.reviewBoth).toBe(true);
+    // picking the Reviewer's model keeps the list (herdr-task gives that pick to the reviewer on its CLI)
+    setConfig("all", "agents.Reviews", codex);
+    expect(read().everywhere.reviewer).toEqual({ ...codex, agents: ["claude", "codex"] });
+    setConfig("all", "agents.Reviews", null);
+    expect(read().everywhere.reviewer).toEqual({ agents: ["claude", "codex"] });
+    // a repo turns it off for its own tasks; Reset goes back to Everywhere's
+    setConfig("repo:/home/u/dev/shop", "reviewBoth", false);
+    expect(read().repos["/home/u/dev/shop"].reviewer).toEqual({ agents: [] });
+    let shop = conf().repos!.find((x) => x.key === "/home/u/dev/shop")!;
+    expect([shop.reviewBoth, shop.own]).toEqual([false, ["reviewBoth"]]);
+    setConfig("repo:/home/u/dev/shop", "reviewBoth", null);
+    shop = conf().repos!.find((x) => x.key === "/home/u/dev/shop")!;
+    expect([shop.reviewBoth, shop.own]).toEqual([true, []]);
+    setConfig("all", "reviewBoth", false);
+    expect(conf().all.reviewBoth).toBe(false);
+  });
+});

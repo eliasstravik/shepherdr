@@ -568,6 +568,13 @@ export async function act(hub: Hub, b: any, compat: Compat): Promise<unknown> {
     if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop() || "It didn't stop.");
     return { ok: true };
   }
+  if (b?.type === "assistant-reset" && typeof b.place === "string" && compat.agents?.revive) {
+    // Reset in a space's menu: its Assistant, running, stuck or ended, starts again fresh (Agents.reset): a new
+    // conversation with its starting instructions, on the same agent and model. Its tasks keep running.
+    const key = `p:${b.place.replace("/", ":")}`, a = compat.addrOf(key);
+    if (!a || !hub.terminals.get(a)) throw new Error("This space has no Assistant yet: your next message starts one.");
+    return { ok: true, terminal: await (compat.agents as any).reset(a, compat.reader?.(a) ?? null) };
+  }
   if (b?.type === "restart-all" && typeof b.alert === "string") return restartAll(hub, b.alert, compat);
   if ((b?.type === "held-now" || b?.type === "held-drop") && typeof b.cid === "string") {
     // a queued message (Send now and ×): sent at once, or taken back unsent

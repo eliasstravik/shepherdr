@@ -305,11 +305,12 @@ export class Agents {
   }
 
   /** Restarts it on the picked CLI, model, effort and speed; resolves with the new agent's address. */
-  async restart(addr: string, reader: any, pick: SettingsPick, route?: TaskRoute | null, whenIdle = false) {
+  async restart(addr: string, reader: any, pick: SettingsPick, route?: TaskRoute | null, whenIdle = false, fresh = false) {
     const t: any = this.hub.terminals.get(addr);
     if (!t) throw new Error("That agent isn't here any more.");
-    // a restart mid-turn would cut it off: the pick waits until the turn is done (it used to switch in place then)
-    if (t.status?.state === "working") throw new Error("It's busy with a turn. Switch once it's done, or stop it first.");
+    // a restart mid-turn would cut it off: the pick waits until the turn is done (it used to switch in place then).
+    // A reset (fresh) is the person's own way out of a stuck or broken one, mid-turn too: its dialog says so.
+    if (!fresh && t.status?.state === "working") throw new Error("It's busy with a turn. Switch once it's done, or stop it first.");
     // a plain shell in front: its agent exited (SHEP-324), so the shell says nothing of how it ran
     const fg = inFront(t) === "shell" ? null : t.foreground;
     const kind = (fg ? kindOf(t) : null) ?? reader?.kind ?? kindOf(t) ?? "claude";
@@ -338,7 +339,7 @@ export class Agents {
     }
     const p = spawn(["bash", RESTART, addr, JSON.stringify(built.argv)], { stdout: "pipe", stderr: "pipe", stdin: "ignore",
       env: { ...process.env, HERDR_RESTART_CHAT: pane, ...(built.resume ? { HERDR_RESTART_RESUME: "1" } : {}),
-        ...(whenIdle ? { HERDR_RESTART_WHEN_IDLE: "1" } : {}) } });
+        ...(whenIdle ? { HERDR_RESTART_WHEN_IDLE: "1" } : {}), ...(fresh ? { HERDR_RESTART_FRESH: "1" } : {}) } });
     const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
     const next = out.trim().split("\n").pop();
     if ((await p.exited) !== 0 || !next) throw new Error(err.trim() || "The agent didn't restart.");
@@ -351,7 +352,7 @@ export class Agents {
    *  its own conversation when its log is known. A finished terminal has no foreground or status left, so its kind,
    *  session and flags come from its chat's reader, else its herdr.resume record (herdr-task's revive.py), else its
    *  argv. Resolves with the new agent's address. */
-  async revive(addr: string, reader: any) {
+  async revive(addr: string, reader: any, fresh = false) {
     const t: any = this.hub.terminals.get(addr);
     if (!t) throw new Error("That agent isn't here any more.");
     let rec: any = null;
@@ -360,11 +361,19 @@ export class Agents {
     const argv: string[] = Array.isArray(rec?.argv) && rec.argv.length ? rec.argv : t.argv ?? [];
     const named = (t.argv ?? []).join(" ").match(/(?:^|[\s/])(claude|codex)(?=\s|$)/)?.[1];
     const kind = kindOf(t) ?? known(reader?.kind) ?? known(rec?.kind) ?? known(named) ?? "claude";
-    const path = reader?.kind === kind && reader?.path ? reader.path : known(rec?.kind) === kind && typeof rec?.log === "string" && rec.log.startsWith("/") ? rec.log : null;
+    const path = fresh ? null : reader?.kind === kind && reader?.path ? reader.path : known(rec?.kind) === kind && typeof rec?.log === "string" && rec.log.startsWith("/") ? rec.log : null;
     const machine = addr.includes("/") ? addr.split("/")[0] : null;
     const c = current(kind, argv, this.meta(addr, t, reader?.conv?.meta) ?? {}, await this.defaults(kind, machine).catch(() => null));
     const pick = { kind, model: rowFor(kind, c) ?? undefined, effort: c.effort ?? undefined, speed: speedWordOf(c.fast), perm: c.perm ?? undefined };
-    return this.restart(addr, { kind, path, argv }, pick);
+    return this.restart(addr, { kind, path, argv }, pick, null, false, fresh);
+  }
+
+  /** Reset (a space's menu): its Assistant, running or ended, started again fresh on the same CLI, model, level, speed
+   *  and permission mode, with a new conversation and its starting instructions (the assistant template's words, as
+   *  a new space's Assistant gets them), never the old conversation or a handoff from it; even mid-turn. Its tasks keep
+   *  running (restart.sh tells the new one which). Resolves with the new agent's address. */
+  reset(addr: string, reader: any) {
+    return this.revive(addr, reader, true);
   }
 
   /** restarted on a model: first among the recent ones */
