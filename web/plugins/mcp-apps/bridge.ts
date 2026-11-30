@@ -57,7 +57,7 @@ export class Bridge {
   /** a message from the sandbox (the caller checked it came from the proxy's window) */
   async receive(m: Rpc) {
     if (!m || m.jsonrpc !== '2.0') return
-    if (m.method === 'ui/notifications/sandbox-proxy-ready') return this.sendResource()
+    if (m.method === 'ui/notifications/sandbox-proxy-ready') return this.fresh()
     if (m.method && m.id !== undefined && m.id !== null) {
       try {
         const result = await this.request(m.method, m.params ?? {})
@@ -73,6 +73,20 @@ export class Bridge {
       this.waiting.delete(m.id)
       w?.(m)
     }
+  }
+
+  /** the sandbox is (again) ready: a frame that loaded afresh holds a new view that has had nothing yet. The browser
+   *  can load a frame again on its own (Safari on an iPad does, to free memory): without this, that view waited for
+   *  an input and result the bridge thought it had already sent, and stayed on its own "Loading…" for good. */
+  fresh() {
+    this.ready = false
+    this.initialized = false
+    this.inputSent = false
+    this.resultSent = false
+    this.appModes = null
+    for (const w of this.waiting.values()) w({ jsonrpc: '2.0', result: {} })
+    this.waiting.clear()
+    this.sendResource()
   }
 
   sendResource() {
