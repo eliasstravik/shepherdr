@@ -306,6 +306,21 @@ def tailscale_cmd():
     return os.environ.get("HERDR_TASK_TAILSCALE") or shutil.which("tailscale")
 
 
+def _ts_off(ts, args):
+    """One `tailscale serve ... off`. Tailscale wants root for any change once the config serves a file or folder
+    (another share's); then `sudo -n` once, which never asks for a password (it fails where one is needed)."""
+    run = lambda argv: subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, universal_newlines=True, timeout=30)
+    try:
+        r = run([ts, "serve", *args])
+        if r.returncode == 0:
+            return True
+        if "root" in (r.stderr or "") and shutil.which("sudo"):
+            return run(["sudo", "-n", ts, "serve", *args]).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return False
+
+
 def close_shares(ports):
     """Turns off the tailscale serve handlers that proxied to one of these local ports. Returns what it closed."""
     ts = tailscale_cmd()
@@ -323,14 +338,11 @@ def close_shares(ports):
         hport = host.rsplit(":", 1)[-1]
         for mount, h in ((web or {}).get("Handlers") or {}).items():
             if local((h or {}).get("Proxy")) in ports:
-                r = subprocess.run([ts, "serve", f"--https={hport}", "--set-path", mount, "off"], stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, timeout=30)
-                if r.returncode == 0:
+                if _ts_off(ts, [f"--https={hport}", "--set-path", mount, "off"]):
                     closed.append(f"https:{hport}{mount}")
     for tport, t in (st.get("TCP") or {}).items():
         if local((t or {}).get("TCPForward")) in ports:
-            r = subprocess.run([ts, "serve", f"--tcp={tport}", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-            if r.returncode == 0:
+            if _ts_off(ts, [f"--tcp={tport}", "off"]):
                 closed.append(f"tcp:{tport}")
     return closed
 
@@ -365,7 +377,7 @@ def _stop(procs, roots, why, force=False):
     shares = close_shares(ports)
     at = int(time.time() * 1000)
     for d in done:
-        _log({"at": at, **d, **({"shares": shares} if shares else {})})
+        _log({"at": at, **d, **({"ports": sorted(ports)} if ports else {}), **({"shares": shares} if shares else {})})
     return done
 
 
