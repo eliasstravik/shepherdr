@@ -8,6 +8,10 @@ import { fileURLToPath } from 'node:url'
 import type { Chat, Message, Snapshot, Task } from '../shared/types.ts'
 import { withLinks } from '../../service/artifact-links.ts'
 import { commandList } from '../../core/slash.js'
+import { sandboxPage } from '../../service/mcp-apps.ts'
+import { cspOf } from '../../service/mcp/records.ts'
+import { loopbackLink, notRunning } from '../../service/local-pages.ts'
+import { VIEW_ID } from './data.ts'
 import { artifacts, catalog, chats as seed, config, EV, snapshot } from './data.ts'
 
 const dist = join(fileURLToPath(new URL('../', import.meta.url)), 'dist')
@@ -293,6 +297,34 @@ Bun.serve<Sock['data'], never>({
     if (path === '/api/screen/shot') return new Response(Bun.file(shotFile(url.searchParams.get('key') ?? '')), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } })
     // a background shell's last lines (chat/jobs.tsx)
     if (path === '/api/activity' && url.searchParams.get('what') === 'job') return Response.json({ output: `  VITE v6.0.0  ready in 412 ms\n\n  ➜  Local:   http://127.0.0.1:5173/\n  page reload src/checkout.css (${new Date().toLocaleTimeString()})` })
+    // an MCP Apps view in a task's chat (plugins/mcp-apps): a stand-in view (view.html) in the real sandbox, and its
+    // "Open as page": a server on the agent's machine that answers opens a stand-in page, one that doesn't says so
+    if (path.startsWith(`/api/mcp-apps/${VIEW_ID}`)) {
+      const what = path.slice(`/api/mcp-apps/${VIEW_ID}`.length)
+      // SHEPHERDR_DEMO_VIEW=<a view's HTML> (its call's result beside it, <file>.result.json): a real server's view
+      const real = process.env.SHEPHERDR_DEMO_VIEW
+      const result = real ? JSON.parse(await Bun.file(`${real}.result.json`).text()) : { content: [{ type: 'text', text: 'Start' }] }
+      if (what === '') return Response.json({ id: VIEW_ID, server: process.env.SHEPHERDR_DEMO_VIEW_SERVER ?? 'workbench', tool: 'show', args: { view: 'start' }, state: 'done', result, view: { uri: 'ui://workbench/show', sha: 'demo', meta: process.env.SHEPHERDR_DEMO_VIEW_META ? JSON.parse(process.env.SHEPHERDR_DEMO_VIEW_META) : { prefersBorder: false } }, live: true, always: [] })
+      if (what === '/html') return new Response(Bun.file(real ?? fileURLToPath(new URL('./view.html', import.meta.url))), { headers: { 'content-type': 'text/plain; charset=utf-8' } })
+      if (what === '/sandbox') return new Response(sandboxPage(cspOf(undefined), ''), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; ${cspOf(undefined)}` } })
+      // SHEPHERDR_DEMO_DOOR=<its MCP server's address>: the view's own calls go there
+      if (what === '/call' && process.env.SHEPHERDR_DEMO_DOOR) {
+        const b = (await req.json()) as any
+        const r = await fetch(process.env.SHEPHERDR_DEMO_DOOR, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: b.method, params: b.params }) })
+        const t = await r.text()
+        const j = JSON.parse(t.startsWith('{') ? t : (t.split('\n').find((l) => l.startsWith('data:')) ?? 'data:{}').slice(5))
+        return Response.json({ result: j.result, error: j.error })
+      }
+      if (what === '/page') {
+        const l = loopbackLink(String(((await req.json().catch(() => ({}))) as any).url ?? ''))
+        if (!l) return Response.json({ error: "Only a page on the agent's own machine (http://127.0.0.1:…) opens here." }, { status: 422 })
+        // up when something answers there on this machine (a real Workbench on 4100, say), as the service checks
+        const up = await fetch(`http://127.0.0.1:${l.port}/`, { redirect: 'manual', signal: AbortSignal.timeout(2000) }).then(() => true, () => false)
+        if (!up) return Response.json({ error: notRunning({ machine: null, port: l.port }) }, { status: 422 })
+        return Response.json({ url: `${url.origin}/demo/local-page${l.rest}` })
+      }
+    }
+    if (path.startsWith('/demo/local-page')) return new Response('<!doctype html><meta name="viewport" content="width=device-width"><title>Workbench</title><h1 style="font:600 20px system-ui;margin:24px">Workbench · Waiting for you</h1>', { headers: { 'content-type': 'text/html' } })
     if (path === '/api/me') return Response.json({ login: 'sam', off: [] })
     // the # list's spaces (service/main.ts reachOf): every space but Everything, this machine's and the others'
     // the / list's commands (service/main.ts, core/slash.js): Claude Code's, and one of the person's own

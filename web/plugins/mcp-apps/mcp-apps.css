@@ -15,6 +15,10 @@
 .mcpv-ask .acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 .mcpv.full{position:fixed;inset:0;z-index:61;max-width:none;margin:0;border:0;border-radius:0;grid-template-rows:auto 1fr auto;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .mcpv.full .mcpv-b{height:auto;min-height:0}
+/* full screen is a layer of its own over the chat: solid with its header line even for a view that asked for no border
+   (Workbench's), else the chat's own header showed through under the view's name */
+.mcpv.full.bare{background:var(--canvas)}
+.mcpv.full.bare .mcpv-h{border-bottom:1px solid var(--line)}
 @media (prefers-reduced-motion:reduce){.mcpv-b{transition:none}}
 :root[data-motion=reduced] .mcpv-b{transition:none}
 /* the chat column's fade mask clips everything inside it, a fixed layer too: off while a view is full screen */
