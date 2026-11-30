@@ -550,6 +550,7 @@ function lookSettings(snap: Snapshot, where: Where, id: unknown, query: string) 
   let rows = [
     ...(["Chats", "Tasks", "Reviews"] as const).map((r) => `Agents › ${r} run on ${pickSaid(lv.agents?.[r])}${mark(`agents.${r}`)}`),
     `Tasks › Review by a second agent: ${onOff(lv.review)}${mark("review")}`,
+    `Tasks › Review by both Claude Code and Codex: ${onOff(lv.reviewBoth)}${mark("reviewBoth")}`,
     `Tasks › Merge: ${MERGE_WORDS[lv.merge] ?? lv.merge}${mark("merge")}`,
     `Tasks › Proof: ${onOff(lv.proof)}${mark("proof")}`,
     ...(space ? [] : [

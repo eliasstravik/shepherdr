@@ -484,7 +484,7 @@ class SessionNote(unittest.TestCase):
     words (herdr-task _session-note, on or off by its space) to its JSON: an Assistant's, a task worker's, an
     agent tab's. Outside Herdr it says nothing. hc and herdr-task are fakes."""
 
-    def run_hook(self, role, terminal="t5"):
+    def run_hook(self, role, terminal="t5", stdin=""):
         import shutil
         import subprocess
         import tempfile
@@ -504,7 +504,7 @@ class SessionNote(unittest.TestCase):
         env = {**os.environ, "PATH": f"{d}:{os.environ['PATH']}", "HC_TERMINAL_ID": terminal}
         if not terminal:
             env.pop("HC_TERMINAL_ID")
-        out = subprocess.run(["sh", os.path.join(ROOT, "hooks", "session-note.sh")], capture_output=True, text=True, env=env)
+        out = subprocess.run(["sh", os.path.join(ROOT, "hooks", "session-note.sh")], capture_output=True, text=True, env=env, input=stdin)
         if not terminal:
             return out.stdout, os.path.exists(log)
         ctx = json.loads(out.stdout)["hookSpecificOutput"]["additionalContext"]
@@ -524,6 +524,15 @@ class SessionNote(unittest.TestCase):
             ctx, asked = self.run_hook(role, terminal)
             self.assertTrue(ctx.endswith('`herdr-artifact guide` first. Reactions (on in Settings): <hc react="👀" to="x"/>'), ctx[-120:])
             self.assertEqual(asked.split(), ["_session-note", terminal])
+
+    def test_it_passes_on_how_the_session_started(self):
+        """Claude Code and Codex give the hook their JSON on stdin; its source (clear, compact...) goes to herdr-task, so
+        an Assistant is pointed back at its instructions after /clear or /compact. None: asked as before."""
+        for src in ("clear", "compact", "startup"):
+            _, asked = self.run_hook("coordinator", stdin=json.dumps({"session_id": "x", "hook_event_name": "SessionStart", "source": src, "cwd": "/a b"}, indent=1))
+            self.assertEqual(asked.split(), ["_session-note", "t5", "--source", src])
+        _, asked = self.run_hook("coordinator", stdin="")
+        self.assertEqual(asked.split(), ["_session-note", "t5"])
 
     def test_outside_herdr_it_says_nothing(self):
         out, asked = self.run_hook(None, "")

@@ -13,7 +13,7 @@ import os
 import sys
 
 from .base import hc_json, now, run, STORE
-from .settings import DEFAULTS, LOCAL_MACHINE, MUST_WORDS, REPO_SECTIONS, SETTINGS, agent_key, bare, read_settings, repo_own
+from .settings import DEFAULTS, LOCAL_MACHINE, MUST_WORDS, REPO_SECTIONS, SETTINGS, TEMPLATES, agent_key, bare, read_settings, repo_own
 from .launch import coordinators, is_coordinator
 from . import reactions
 
@@ -127,6 +127,9 @@ def resolve(ls):
 
 def pick_words(p, unset):
     """An agent pick {agent, model, effort} (or its argv) in a few words."""
+    several = [a for a in (p.get("agents") or []) if isinstance(a, str)] if isinstance(p, dict) and isinstance(p.get("agents"), list) else []
+    if len(several) > 1:  # several reviewers (settings.reviewer_picks), in parallel
+        return " and ".join(several) + ", in parallel (a task passes only when every one passes it)"
     if not isinstance(p, dict) or not (p.get("agent") or p.get("argv")):
         return unset
     agent = p.get("agent") or agent_key([str(x) for x in p["argv"]])
@@ -233,10 +236,39 @@ def notice(changed):
     return "\n".join(out)
 
 
-def session_note(terminal):
-    """What an Assistant's new session is told: its settings block, then the Reactions guide (when
-    and how with them on, never with them off); any other agent only the Reactions words
-    (reactions.agent_note); "" outside Herdr. Notes on its terminal what it was told."""
+# An Assistant's starting instructions are its first message (the assistant template's words, herdr-core's template
+# start), so /clear takes them out of its conversation and /compact may leave only a summary of them. Its SessionStart
+# hook (the documented way to re-add context after either: Claude Code's and Codex's `source`) points it back at them:
+# the template is far over a hook's cap on added words (Claude Code 10,000 characters, Codex about 2,500 tokens), so
+# it reads the file itself, the same file a new Assistant starts from.
+BACK = {"clear": "Your conversation was just cleared, and with it your starting instructions as this space's Shepherdr "
+                 "(they were your first message).",
+        "compact": "Your conversation was just compacted: its summary may have left out parts of your starting "
+                   "instructions as this space's Shepherdr (they were your first message)."}
+BACK_READ = ("Before anything else, read them again in full from {path} (everything after its --- front matter) and "
+             "follow them exactly as before; then carry on. Your tasks keep running (`herdr-task list` shows them).")
+
+
+def instructions_file():
+    """The Assistant's instructions as a new one starts from them: the assistant template here (the older
+    coordinator one before the rename)."""
+    for name in ("assistant", "coordinator"):
+        p = os.path.join(TEMPLATES, f"{name}.md")
+        if os.path.isfile(p):
+            return p
+    return os.path.join(TEMPLATES, "assistant.md")
+
+
+def back_words(source):
+    """What an Assistant hears after /clear or /compact (source: the hook's), else ""."""
+    return f"{BACK[source]} {BACK_READ.format(path=instructions_file())}" if source in BACK else ""
+
+
+def session_note(terminal, source=None):
+    """What an Assistant's new session is told: after /clear or /compact first where its instructions are
+    (back_words), then its settings block, then the Reactions guide (when and how with them on, never with
+    them off); any other agent only the Reactions words (reactions.agent_note); "" outside Herdr. Notes on its
+    terminal what it was told. source: the hook's (startup, resume, clear, compact, fork), None when unknown."""
     k = hc_json("get", terminal) if terminal else None
     if not k:
         return ""
@@ -246,14 +278,15 @@ def session_note(terminal):
     on = next(r for r in rs if r["key"] == "reactions")["value"] == "on"
     run(["hc", "label", terminal, f"{LABEL}={digest(rs)}"])
     run(["hc", "label", terminal, f"{reactions.LABEL}={'on' if on else 'off'}"])
-    return block(rs) + "\n" + (reactions.GUIDE if on else reactions.OFF)
+    back = back_words(source)
+    return (back + "\n" if back else "") + block(rs) + "\n" + (reactions.GUIDE if on else reactions.OFF)
 
 
 def cmd_session_note(args):
     """`herdr-task _session-note <terminal>`: the hook's extra words, as JSON string content
     (escaped, without the quotes) so the hook can put them in its own JSON as they are."""
     try:
-        text = session_note(args.terminal)
+        text = session_note(args.terminal, getattr(args, "source", None))
     except Exception:  # a hook never fails a session's start
         text = ""
     if text:

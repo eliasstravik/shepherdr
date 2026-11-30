@@ -1541,6 +1541,8 @@ export interface LevelConfig {
   agents: { Chats: AgentPick; Tasks: AgentPick; Reviews: AgentPick }
   /** a second agent reviews each task before it is handed in */
   review: boolean
+  /** both Claude Code and Codex review each task, in parallel; it passes only when both pass it */
+  reviewBoth: boolean
   /** when a finished task merges: when I mark it as done, when its checks pass, or right away */
   merge: 'done' | 'checks' | 'now'
   /** the agent attaches proof whenever there is something to show */

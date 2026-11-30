@@ -61,6 +61,8 @@ function setShortcut(next: any, key: string, value: unknown) {
 const ROLE = { Chats: "coordinator", Tasks: "worker", Reviews: "reviewer" } as const;
 const MERGE: Record<string, LevelConfig["merge"]> = { ask: "done", checks: "checks", auto: "now" };
 const MERGE_BACK: Record<LevelConfig["merge"], string> = { done: "ask", checks: "checks", now: "auto" };
+// Both reviewers: the two CLIs Shepherdr runs, each reviewing every task in parallel
+const BOTH = ["claude", "codex"];
 const pickOf = (v: any): AgentPick | null => (v && typeof v === "object" && typeof v.agent === "string" ? { agent: v.agent, model: v.model ?? null, effort: v.effort ?? null, fast: v.fast === "ultrafast" ? "ultrafast" : !!v.fast, perm: v.perm ?? null } : null);
 
 /** What an unset role runs: the first installed agent's own defaults; reviews, the other agent where there is one. */
@@ -78,6 +80,9 @@ function levelOf(layer: any, base: LevelConfig): { lv: LevelConfig; own: string[
   if (has("review_rounds")) own.push("review");
   if (has("merge")) own.push("merge");
   if (has("proof")) own.push("proof");
+  // several reviewers (reviewer.agents, a list of CLIs: herdr-task's settings.reviewer_picks); [] is "one", set here
+  const several = Array.isArray(layer?.reviewer?.agents) ? layer.reviewer.agents : null;
+  if (several) own.push("reviewBoth");
   return {
     own,
     lv: {
@@ -85,6 +90,7 @@ function levelOf(layer: any, base: LevelConfig): { lv: LevelConfig; own: string[
       review: has("review_rounds") ? Number(t.review_rounds) > 0 : base.review,
       merge: has("merge") ? MERGE[t.merge] ?? base.merge : base.merge,
       proof: has("proof") ? !!t.proof : base.proof,
+      reviewBoth: several ? BOTH.every((a) => several.includes(a)) : base.reviewBoth,
     },
   };
 }
@@ -128,7 +134,7 @@ export function reposOf(spaces: { id: string; folder?: string; machine?: string 
 
 export function configOf(input: { defaults: Defaults; spaces: string[]; secrets: { name: string; space: string | null }[]; plans: Config["plans"]; addMachine?: string; desktops?: string[]; repos?: RepoInfo[] }): Config {
   const f = file();
-  const start: LevelConfig = { agents: input.defaults, review: false, merge: "done", proof: true };
+  const start: LevelConfig = { agents: input.defaults, review: false, reviewBoth: false, merge: "done", proof: true };
   const all = levelOf(f.everywhere, start).lv;
   const spaces: Config["spaces"] = {};
   // a space keeps only what is about itself (its Assistant: Chats); its tasks' settings are its repo's
@@ -186,7 +192,7 @@ export function setConfig(place: string, key: string, value: unknown, scope?: { 
   }
   const all = place === "all";
   const repoPlace = place.startsWith("repo:") ? place.slice(5) : null;
-  const forTasks = /^agents\.(Tasks|Reviews)$/.test(key) || ["review", "merge", "proof"].includes(key);
+  const forTasks = /^agents\.(Tasks|Reviews)$/.test(key) || ["review", "reviewBoth", "merge", "proof"].includes(key);
   const repo = repoPlace ?? (forTasks && !all ? scope?.repo ?? null : null);
   if (repo !== null && !/^(\/|[\w.-]+:\/)/.test(repo)) throw new Error("That repo isn't here any more.");
   if (repoPlace && !forTasks) throw new Error("That is set per space.");
@@ -209,7 +215,14 @@ export function setConfig(place: string, key: string, value: unknown, scope?: { 
     const p = value === null ? null : pickOf(value);
     if (value !== null && (!p || !/^[\w.-]{1,40}$/.test(p.agent) || [p.model, p.effort, p.perm].some((x) => x != null && !/^[\w.\[\]:/ -]{1,80}$/.test(String(x))))) throw new Error("Not an agent.");
     const role = ROLE[m[1] as keyof typeof ROLE];
-    if (p) layer[role] = p; else delete layer[role];
+    // the reviewers' list (reviewBoth) stays when the pick changes
+    const several = role === "reviewer" && Array.isArray(layer.reviewer?.agents) ? { agents: layer.reviewer.agents } : null;
+    if (p) layer[role] = { ...p, ...several }; else if (several) layer[role] = several; else delete layer[role];
+  } else if (key === "reviewBoth") {
+    // on: Claude Code and Codex both review (reviewer.agents); off: one ([] says so over a level below); null: inherit
+    const rv = { ...(layer.reviewer ?? {}) };
+    if (value === null) delete rv.agents; else rv.agents = value ? [...BOTH] : [];
+    if (Object.keys(rv).length) layer.reviewer = rv; else delete layer.reviewer;
   } else if (key === "review") {
     // on: a second agent reviews (the rounds set before, else one); off: none
     const was = Number(layer.tasks?.review_rounds ?? next.everywhere?.tasks?.review_rounds) || 0;

@@ -279,5 +279,41 @@ class BarePath(unittest.TestCase):
         self.assertEqual(ran.stdout.strip(), "claude ran --model sonnet", ran.stderr)
 
 
+class Reset(unittest.TestCase):
+    """Reset (a space's menu, Agents.reset): the Assistant starts again with a new conversation and only its starting
+    instructions, the template's words, never a handoff from the old one (its screen or log); a plain restart that
+    can't resume still gets the handoff."""
+
+    def restart(self, env):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        os.makedirs(os.path.join(d, "bin"))
+        tpl = os.path.join(d, ".config", "herdr-core", "templates")
+        os.makedirs(tpl)
+        with open(os.path.join(tpl, "assistant.md"), "w") as f:
+            f.write("---\nname: assistant\ncommand: claude\n---\nYou are Shepherdr in this space.\n")
+        rec = json.dumps({"address": "t2", "cwd": "/tmp", "template": "assistant",
+                          "labels": {"herdr.space": "sp1", "herdr.coordinator.space": "sp1", "herdr.role": "coordinator"}})
+        with open(os.path.join(d, "bin", "hc"), "w") as f:
+            f.write(BARE_HC.replace(BARE_HC.split("\n")[2], f"  get) echo '{rec}' ;;"))
+        os.chmod(os.path.join(d, "bin", "hc"), 0o755)
+        e = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": d, "HERDR_APP_HOME": d, "FAKE_DIR": d, **env}
+        r = subprocess.run(["bash", SCRIPT, "t2", json.dumps(["claude", "--model", "sonnet"])], env=e, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "t9")
+        one = read(os.path.join(d, "one.md"))
+        return one[one.index("\n---\n") + 5:], d
+
+    def test_reset_gets_only_its_instructions(self):
+        body, d = self.restart({"HERDR_RESTART_FRESH": "1"})
+        self.assertEqual(body.strip(), "You are Shepherdr in this space.")
+        self.assertFalse(os.path.exists(os.path.join(d, "data", "coordinator", "handoff")), "no screen kept for a reset")
+        self.assertTrue(any(a.startswith("herdr-reset-") for a in read(os.path.join(d, "run-args")).split("\n")), "its chat says New session")
+
+    def test_a_restart_still_hands_over(self):
+        body, _ = self.restart({})
+        self.assertTrue(body.startswith("You are Shepherdr in this space.\n\nYou are taking over this tab"), body)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -314,12 +314,41 @@ def require_task_cli(key, role="Agent"):
 
 
 def reviewer_pick(s, t, space=None):
+    """The task's first (or only) reviewer: {agent, model, effort, fast}; no agent: the other CLI."""
+    return reviewer_picks(s, t, space)[0]
+
+
+def several_reviewers(v):
+    """A list of reviewer CLIs (Settings' reviewer.agents, a task's reviewers) that asks for more than one, each once,
+    in order; else None (one reviewer, as before)."""
+    if not isinstance(v, list):
+        return None
+    out = []
+    for a in v:
+        if isinstance(a, str) and a.strip().lower() not in out:
+            out.append(a.strip().lower())
+    return out if len(out) > 1 else None
+
+
+def reviewer_picks(s, t, space=None):
+    """Who reviews the task, one pick each ({agent, model, effort, fast}), run in parallel: a round passes only when
+    every one finds nothing at or above Must fix (templates/worker.md). Several when the task's own reviewers say so
+    (--set reviewer=claude,codex), else Settings' reviewer.agents; the pick's model, effort and speed go to the
+    reviewer on its CLI, the others run on their CLI's own. One otherwise, as before: the task's reviewer, else
+    Settings' pick (no agent: the other CLI)."""
     rv = dict(settings_for(s, space)["reviewer"] or {})
-    if t.get("reviewer") and t["reviewer"] != rv.get("agent"):
-        rv = {"agent": t["reviewer"]}
-    if rv.get("agent"):
-        require_task_cli(rv["agent"], "Reviewer")
-    return rv
+    listed = rv.pop("agents", None)
+    if t.get("reviewer") or t.get("reviewers"):
+        several = several_reviewers(t.get("reviewers"))
+        if t.get("reviewer") and t["reviewer"] != rv.get("agent"):
+            rv = {"agent": t["reviewer"]}
+    else:
+        several = several_reviewers(listed)
+    picks = [dict(rv) if a == rv.get("agent") else {"agent": a} for a in several] if several else [rv]
+    for p in picks:
+        if p.get("agent"):
+            require_task_cli(p["agent"], "Reviewer")
+    return picks
 
 
 def worker_argv(s, task, space=None, agent=None):
@@ -445,6 +474,8 @@ def set_task(t, key, value, agent=None):
     if not v or v.lower() == "default":
         sets.pop(field, None)
         t.pop(field, None)
+        if field == "reviewer":
+            t.pop("reviewers", None)
         if not sets:
             t.pop("set", None)
         return
@@ -472,6 +503,17 @@ def set_task(t, key, value, agent=None):
         t[field] = SPEED_VALUES[low]
     else:
         # Agents, models and efforts are the task's own fields (worker_pick reads them).
+        if field == "reviewer":
+            # several reviewers, in parallel: "claude,codex" (or "claude and codex", "both")
+            names = ["claude", "codex"] if low == "both" else [x for x in re.split(r"[\s,+&]+|\band\b", low) if x]
+            for x in names:
+                require_task_cli(x, "Reviewer")
+            several = several_reviewers(names)
+            if several:
+                t["reviewers"] = several
+            else:
+                t.pop("reviewers", None)
+            low = names[0] if names else low
         if field in ("agent", "reviewer"):
             require_task_cli(low, field.title())
             v = low
@@ -715,8 +757,9 @@ def task_settings(s, t, space=None, argv=None, live=False):
     argv = argv or (t["agents"][-1].get("argv") if t.get("agents") else None) or worker_argv(s, t, space)
     agent = agent_key(argv)
     if on:
-        rv = reviewer_pick(s, t, space)
-        rv_by = "task" if any(t.get(f) for f in ("reviewer", "reviewer_model", "reviewer_effort", "reviewer_speed")) else \
+        picks = reviewer_picks(s, t, space)
+        rv = picks[0]
+        rv_by = "task" if any(t.get(f) for f in ("reviewer", "reviewers", "reviewer_model", "reviewer_effort", "reviewer_speed")) else \
             by_layer(s, space, "reviewer", None, bool(cfg.get("reviewer")), False)
         for f in ("model", "effort"):
             if t.get(f"reviewer_{f}"):
@@ -765,6 +808,28 @@ def task_settings(s, t, space=None, argv=None, live=False):
             lines[-1]["notice"] = notice
         if not live and t.get("brief_reviewer_fallback"):
             lines[-1] = t["brief_reviewer_fallback"]
+        # Several reviewers (Settings' reviewer.agents, a task's reviewers): each other one on its own line, run in
+        # parallel with the first; one whose CLI can't review here is left out, said in the first one's notice.
+        shown = [lines[-1]["value"].get("agent")] if isinstance(lines[-1].get("value"), dict) else []
+        for more in picks[1:]:
+            a = more.get("agent")
+            if a in shown:
+                continue
+            why = ("isn't installed here" if not shutil.which(a) else
+                   "isn't signed in here" if (cli_here(a) == "signed-out" or (a == "codex" and live and codex_login_now()[0] is False)) else
+                   "is too old here (no --no-daemon)" if a == "codex" and codex_too_old() else "")
+            if why:
+                first = next(x for x in lines if x["label"] == "Reviewer")
+                first["notice"] = " ".join(filter(None, [first.get("notice"), f"{CLI_NAMES.get(a, a)} can't review because it {why}."]))
+                continue
+            sp = next((k for k, v in SPEEDS.items() if v == more.get("fast")), None)
+            c = reviewer_command(a, more.get("model"), more.get("effort"), folder, more.get("fast"))
+            words = a + (f", model {more['model']}" if more.get("model") else "") + (f", effort {more['effort']}" if more.get("effort") else "") + \
+                (f", {SPEED_NAMES[sp]}" if sp else "") + f"; start it as `{c}`" + \
+                "; it reviews in parallel with the Reviewer above, each round: a round passes only when every reviewer finds nothing at or above Must fix"
+            add(f"Reviewer {len(shown) + 1}", words, {"agent": a, "model": more.get("model"), "effort": more.get("effort"), "command": c,
+                                                   **({"speed": sp} if sp else {})}, rv_by)
+            shown.append(a)
         must = sets.get("must_fix") or (k.get("must_fix") if k.get("must_fix") in LEVELS else "major")
         add("Must fix", MUST_WORDS[must], must, "task" if "must_fix" in sets else by_layer(s, space, "tasks", "must_fix", must, "major"))
         rounds = sets.get("review_rounds") or (kept or {}).get("rounds") or (rounds_cfg if rounds_cfg > 0 else 3)
@@ -827,8 +892,8 @@ def sandbox_word(lines, argv):
     """The Settings block's Sandbox line when this task's worker or reviewer runs Codex in its
     sandbox and that sandbox can't start on this machine (sandbox.check), else None."""
     from . import sandbox
-    rv = next((x["value"] for x in lines if x["label"] == "Reviewer"), None) or {}
-    if not (sandbox.sandboxed(argv) or rv.get("agent") == "codex"):
+    rvs = [x["value"] for x in lines if x["label"].startswith("Reviewer") and isinstance(x.get("value"), dict)]
+    if not (sandbox.sandboxed(argv) or any(rv.get("agent") == "codex" for rv in rvs)):
         return None
     broken = sandbox.check()
     return sandbox.notice(broken, short=True) if broken else None

@@ -11,6 +11,8 @@
 #                                   (herdr.chat label) instead of getting a pane in the tab.
 #   HERDR_RESTART_RESUME=1          argv resumes the same conversation: no handoff is sent.
 #   HERDR_RESTART_WHEN_IDLE=1       a chat picker leaves an active agent alone.
+#   HERDR_RESTART_FRESH=1           Reset: a new conversation, no handoff from the old one (its screen or log);
+#                                   a coordinator still gets its template's words and its running workers.
 set -u
 old=$1 argv=${2:-}
 # #1431: a herdr-core started outside a login shell (launchd, ssh) runs this, and each terminal it starts, with only
@@ -27,6 +29,7 @@ if [[ "$old" == */* ]]; then
   [ -n "${HERDR_RESTART_CHAT:-}" ] && envs+=(--env "HERDR_RESTART_CHAT=$HERDR_RESTART_CHAT")
   [ -n "${HERDR_RESTART_RESUME:-}" ] && envs+=(--env "HERDR_RESTART_RESUME=1")
   [ -n "${HERDR_RESTART_WHEN_IDLE:-}" ] && envs+=(--env "HERDR_RESTART_WHEN_IDLE=1")
+  [ -n "${HERDR_RESTART_FRESH:-}" ] && envs+=(--env "HERDR_RESTART_FRESH=1")
   # its own say on why it didn't (#980: a silent exit there read only as "It didn't restart"), kept apart from hc's
   errf=$(mktemp "${TMPDIR:-/tmp}/herdr-restart.XXXXXX")
   out=$(hc exec --on "$on" --stdin --timeout 300 ${envs[@]+"${envs[@]}"} -- bash -s "$here" "$argv" <"$0" 2>"$errf")
@@ -65,13 +68,13 @@ if [ -z "$space" ] && [ -z "${HERDR_RESTART_CHAT:-}" ] && [ -z "$(get '.labels["
   exit 1
 fi
 
-# What the previous agent did: its screen, and its session log when we can find it.
+# What the previous agent did: its screen, and its session log when we can find it (a reset carries none of it).
 dir=${HERDR_APP_HOME:-$HOME/.config/herdr-app}/data/coordinator/handoff
-mkdir -p "$dir"
+[ -z "${HERDR_RESTART_FRESH:-}" ] && mkdir -p "$dir"
 screen="$dir/$old-$(date +%s).txt"
-hc read "$old" --lines 400 >"$screen" 2>/dev/null
+[ -z "${HERDR_RESTART_FRESH:-}" ] && hc read "$old" --lines 400 >"$screen" 2>/dev/null
 log=""
-if [ "$app" = claude-code ] && [ -n "$pid" ]; then
+if [ -z "${HERDR_RESTART_FRESH:-}" ] && [ "$app" = claude-code ] && [ -n "$pid" ]; then
   # Its config folder: ~/.claude, or the CLAUDE_CONFIG_DIR it ran with (#1120: a profile, a dev container's).
   cfg="$HOME/.claude"
   if [ ! -f "$cfg/sessions/$pid.json" ]; then
@@ -81,7 +84,7 @@ if [ "$app" = claude-code ] && [ -n "$pid" ]; then
   sid=$(jq -r '.sessionId // empty' "$cfg/sessions/$pid.json" 2>/dev/null)
   [ -n "$sid" ] && log=$(find "$cfg/projects" -name "$sid.jsonl" 2>/dev/null | head -1)
 fi
-if [ -z "$log" ] && [ -n "$created" ]; then
+if [ -z "${HERDR_RESTART_FRESH:-}" ] && [ -z "$log" ] && [ -n "$created" ]; then
   log=$(find "$HOME/.claude/projects" "$HOME/.codex/sessions" "$HOME/.pi/agent/sessions" "$HOME/.local/share/opencode" \
       -type f \( -name '*.jsonl' -o -name '*.json' \) -newermt "@$((created / 1000))" 2>/dev/null \
     | xargs -r grep -l -F "\"$cwd\"" 2>/dev/null | xargs -r ls -t 2>/dev/null | head -1)
@@ -90,6 +93,7 @@ was=${app:-the previous agent}
 handoff="You are taking over this tab from $was ($old), which was restarted."
 [ -n "$log" ] && handoff+=" Its session log is $log: read the recent part to pick up where it left off."
 handoff+=" Its last screen is saved in $screen."
+[ -n "${HERDR_RESTART_FRESH:-}" ] && handoff=""
 
 if [ "$role" = coordinator ]; then
   workers=$( { hc ls --json | jq -r --arg c "$old" '.terminals[] | select(.parent == $c) | .address'
@@ -100,7 +104,7 @@ if [ "$role" = coordinator ]; then
       hc label "$w" "herdr.coordinator=$tab" >/dev/null 2>&1
       list+=" $w ($(hc get "$w" --json | jq -r '.name // .labels.where // ""'))"
     done
-    handoff+=" Workers the previous coordinator started, still running:$list. They report to $old: watch each with hc wait <t> and tell each to report to you from now on."
+    handoff+="${handoff:+ }Workers the previous coordinator started, still running:$list. They report to $old: watch each with hc wait <t> and tell each to report to you from now on."
   fi
 fi
 
@@ -145,7 +149,7 @@ if [ -n "${HERDR_RESTART_RESUME:-}" ] && [ -n "$argv" ]; then
   [ ${#cmd[@]} -gt 0 ] || exit 1
   new=$(hc run --bg --json --no-parent --cwd "$cwd" "${labels[@]}" --label "herdr.agent=$(basename "${cmd[0]}")" -- sh -c "$clean $apath $mcpwrap"' exec "$@"' herdr-clean "${cmd[@]}" | jq -r '.address // empty')
 elif [ -z "$argv" ] && [ "$role" = coordinator ] && [ -z "$own" ]; then
-  new=$(hc run --bg --json --no-parent --cwd "$cwd" "${labels[@]}" assistant "$handoff" | jq -r .address)
+  new=$(hc run --bg --json --no-parent --cwd "$cwd" "${labels[@]}" assistant ${handoff:+"$handoff"} | jq -r .address)
 else
   if [ -n "$own" ]; then
     own=${own#exec }
@@ -161,11 +165,14 @@ else
   msg=$handoff
   if [ "$role" = coordinator ]; then
     body=$(awk 'f>=2 {print} /^---[[:space:]]*$/ {f++}' "$tpl")
-    msg="$body"$'\n\n'"$handoff"
+    msg=$body
+    [ -n "$handoff" ] && msg+=$'\n\n'"$handoff"
   fi
   # hc delivers a template's first message once the agent is ready, so the
   # handoff goes in a one-off template, removed once it has started.
   one=herdr-handoff-$$
+  # a reset's is no handoff: its chat says "New session" (core/chat-view.js briefLabel)
+  [ -n "${HERDR_RESTART_FRESH:-}" ] && one=herdr-reset-$$
   file=$tdir/$one.md
   case $key in claude|codex) start="$clean $apath set -- $line; $mcpwrap exec \"\$@\"" ;; *) start="$clean $apath exec $line" ;; esac
   { printf -- '---\nname: %s\ndescription: A one-off Herdr handoff, removed after use.\ncommand: %s\n---\n' "$one" "$start"

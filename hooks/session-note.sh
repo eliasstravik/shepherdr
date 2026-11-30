@@ -4,10 +4,16 @@
 # An Assistant also gets its "Your settings" block; every agent (Assistant, task worker, automation
 # run, agent tab) gets Shepherdr's Reactions for its space: when and how to react, or never
 # (herdr-task _session-note, which notes on its terminal what it was told). Outside Herdr it says nothing.
+# After /clear or /compact an Assistant is also told where its starting instructions are (they were its first
+# message): both CLIs give the hook its JSON on stdin with "source" (startup, resume, clear, compact or fork).
 [ -n "${HC_TERMINAL_ID:-}" ] || exit 0
+src=""
+if [ ! -t 0 ]; then
+  src=$(head -c 65536 | tr -d '\n' | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p')
+fi
 extra=""
 if command -v herdr-task >/dev/null 2>&1; then
-  extra=$(herdr-task _session-note "$HC_TERMINAL_ID" 2>/dev/null)
+  extra=$(herdr-task _session-note "$HC_TERMINAL_ID" ${src:+--source "$src"} 2>/dev/null)
 fi
 # The note goes straight out, never through $( ): macOS /bin/sh (bash 3.2) scans a here-doc inside $( )
 # for quotes, and an apostrophe in the note breaks it (#731). tr drops the here-doc's own newline.
