@@ -390,13 +390,13 @@ export class Settings {
     const STATE: Record<string, string> = { done: "done", removed: "removed", todo: "stopped", failed: "failed", running: "working", ready: "ready" };
     const nameOf = (r: any) => (String(r.key).startsWith("browser:") ? `${this.scopes.find((x) => String(x.id).split("/").pop() === r.key.slice(8))?.name ?? "A space"}'s browser` : r.title);
     const lines = (u.tasks ?? []).slice(0, 8).map((r: any) => `${nameOf(r)} · ${size(r.mb)}${STATE[r.state] ? ` · ${STATE[r.state]}` : ""}`);
-    const rows: SettingRow[] = [{ label: LEFTOVERS.memory, key: "", value: "", fixed: true, group, hint: lines.length ? lines.join("\n") : LEFTOVERS.none } as SettingRow];
+    const rows: SettingRow[] = [{ label: LEFTOVERS.memory, key: `machine.memtasks${at}`, value: "", fixed: true, group, hint: lines.length ? lines.join("\n") : LEFTOVERS.none } as SettingRow];
     for (const k of u.kept ?? []) {
       rows.push({ label: String(k.what ?? "Kept"), key: `machine.stopkept.${k.id}${at}`, value: "", button: LEFTOVERS.stop, group,
         hint: [k.why || LEFTOVERS.kept, k.running ? size(k.mb ?? 0) : LEFTOVERS.notRunning].join(" · ") } as SettingRow);
     }
     const stopped = (u.stopped ?? []).slice(-5).reverse();
-    if (stopped.length) rows.push({ label: LEFTOVERS.stopped, key: "", value: "", fixed: true, group,
+    if (stopped.length) rows.push({ label: LEFTOVERS.stopped, key: `machine.stopped${at}`, value: "", fixed: true, group,
       hint: stopped.map((d: any) => `${String(d.cmd ?? "").split(/\s+/).slice(0, 3).map((w: string) => w.split("/").pop()).join(" ").slice(0, 60)} · ${size(d.mb ?? 0)}`).join("\n") } as SettingRow);
     return rows;
   }

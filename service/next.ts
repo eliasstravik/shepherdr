@@ -8,6 +8,7 @@ import { HOME } from "./paths.ts";
 import { everythingOf, sameFolder } from "../core/spaces.js";
 import { readSettings, repoLayer, REPO_SECTIONS, writeSettings } from "./settings.ts";
 import { repoKey, repoOf } from "../core/host.js";
+import * as SC from "../core/settings.js";
 
 /** the plugins: Tasks, Artifacts, Search and Alerts are always on; the rest each have a switch */
 /** offByDefault: off until switched on in Settings › Plugins (kept in everywhere.plugins_on) */
@@ -157,6 +158,7 @@ export function configOf(input: { defaults: Defaults; spaces: string[]; secrets:
     plugins: PLUGINS.map((p) => ({ id: p.id, name: p.name, on: !off.includes(p.id), ...(p.always ? { always: true } : {}) })),
     plans: input.plans,
     shortcuts: shortcutsOf(f),
+    codexPerm: (SC as any).codexPermOf(f),
     ...(input.addMachine ? { addMachine: input.addMachine } : {}),
     ...(input.desktops?.length ? { desktops: input.desktops } : {}),
   };
@@ -181,6 +183,17 @@ export function setConfig(place: string, key: string, value: unknown, scope?: { 
   }
   if (key.startsWith("shortcut.") || key === "shortcuts.reset" || key === "shortcuts.letters") {
     setShortcut(next, key, value);
+    return writeSettings(next);
+  }
+  if (key === "codexPerm") {
+    // SHEP-565: Settings › Agents › Codex permission, for every machine; Auto (Shepherdr's default) unsets it
+    if (place !== "all") throw new Error("The Codex permission is set for every space at once.");
+    const id = value === null ? "auto" : String(value);
+    if (!(SC as any).CODEX_PERMS.some(([x]: string[]) => x === id)) throw new Error("Not one of its choices.");
+    const e = (next.everywhere ??= {});
+    const a = { ...(e.agents ?? {}) };
+    if (id === "auto") delete a.codex_perm; else a.codex_perm = id;
+    if (Object.keys(a).length) e.agents = a; else delete e.agents;
     return writeSettings(next);
   }
   if (key === "analytics.on" || key === "analytics.noted") {
