@@ -2,7 +2,8 @@
 // sandbox the view runs in, and the calls a view makes, back through the gateway on the agent's own link.
 //   GET  /api/mcp-apps/<id>          the call: server, tool, input, result, state, the view's address and _meta.ui,
 //                                    whether its gateway still runs (a view's calls need it), whether a tool needs a yes
-//   GET  /api/mcp-apps/<id>/html     the view's HTML, as text (the page hands it to the sandbox)
+//   GET  /api/mcp-apps/<id>/html     the view's HTML, as text (the page hands it to the sandbox); ?sha=<its sha> asks
+//                                    for that very HTML, which the browser then keeps (it never changes), gzipped
 //   GET  /api/mcp-apps/<id>/sandbox  the sandbox proxy: a page with no origin of its own (CSP sandbox, no
 //                                    allow-same-origin), under the view's CSP, which loads the view and passes messages
 //   POST /api/mcp-apps/<id>/call     { method: "tools/call" | "resources/read", params, ok?: "once" | "always" }: a tool
@@ -12,6 +13,8 @@
 //                                    words why it can't open
 //   …/on/<machine>/<id>[/html|/sandbox|/call|/page]  the same for a call an agent on another machine made (mcp/remote.ts):
 //                                    read there over herdr-core's machine link; the yes is asked here all the same
+import { createHash } from "node:crypto";
+import { brotliCompressSync, constants as zlib } from "node:zlib";
 import { allow, allowed, cspOf, grantedOf, readCall, readHtml, type CallRecord } from "./mcp/records.ts";
 import { askGateway, callThere, liveGateway } from "./mcp/gateway.ts";
 import { MACHINE, type RemoteCalls } from "./mcp/remote.ts";
@@ -21,6 +24,37 @@ export { askGateway, liveGateway };
 
 /** whose Always a tool's yes is: the server's name, with its machine's when it runs on another one */
 export const allowKey = (server: string, machine: string | null = null) => (machine ? `${machine}:${server}` : server);
+
+/** how long the HTML and sandbox of a call just read take it as it was (its view's sha and CSP don't change) */
+const RECENT_MS = 60_000;
+
+/** a view's HTML compressed (br or gzip), by its sha: the same view in many cards is compressed once */
+const zipped = new Map<string, Uint8Array<ArrayBuffer>>();
+function zipOf(sha: string, html: string, how: "br" | "gzip"): Uint8Array<ArrayBuffer> {
+  const key = `${how}:${sha}`;
+  let z = zipped.get(key);
+  if (!z) {
+    const b = Buffer.from(html, "utf8");
+    z = new Uint8Array(how === "br" ? brotliCompressSync(b, { params: { [zlib.BROTLI_PARAM_QUALITY]: 9 } }) : Bun.gzipSync(b));
+    zipped.set(key, z);
+    if (zipped.size > 16) zipped.delete(zipped.keys().next().value!);
+  }
+  return z;
+}
+
+/** A view's HTML. Asked for by its sha (?sha=) and that is its sha: the browser may keep it for good (it never changes
+ *  for that sha). Compressed when the browser takes it (Workbench's ~1.1 MB page: ~300 KB), which a phone feels most. */
+export function htmlResponse(req: Request, html: string, sha: string | null, want: string | null): Response {
+  const keep = !!want && want === sha;
+  const headers: Record<string, string> = {
+    "content-type": "text/plain; charset=utf-8", "cache-control": keep ? "private, max-age=31536000, immutable" : "no-store",
+    "content-security-policy": "sandbox; default-src 'none'", "x-content-type-options": "nosniff", vary: "accept-encoding",
+  };
+  const takes = req.headers.get("accept-encoding") ?? "";
+  const how = /\bbr\b/.test(takes) ? "br" : /\bgzip\b/.test(takes) ? "gzip" : null;
+  if (sha && how) return new Response(zipOf(sha, html, how), { headers: { ...headers, "content-encoding": how } });
+  return new Response(html, { headers });
+}
 
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
@@ -87,7 +121,8 @@ export function publicCall(r: CallRecord, allowList: Record<string, boolean>) {
 /** A call, wherever it was made: here (read from this service's folder) or on another machine (read there). */
 type Where = {
   call: any;
-  html(): Promise<string | null>;
+  /** the HTML and its sha (sha256 of it) */
+  html(): Promise<{ html: string; sha: string } | null>;
   ask(method: string, params: unknown): Promise<{ result?: any; error?: { code?: number; message: string }; closed?: boolean }>;
 };
 
@@ -97,30 +132,39 @@ export async function mcpAppsRoute(req: Request, path: string, data: string, rem
   const machine = m[1] ?? null, id = m[2];
   if (machine && (!MACHINE.test(machine) || !remote)) return json({ error: "No such machine." }, 404);
   let at: Where | null = null;
+  const what = m[3] ?? "";
+  const want = new URL(req.url).searchParams.get("sha");
   // that machine not reachable for a moment: the page asks again (503), never "No such view." for good
   const later = (e: unknown) => json({ error: String((e as Error)?.message ?? e), again: true }, 503);
   if (machine) {
+    // a view's HTML read before, asked for by its sha: no need to ask that machine anything
+    if (req.method === "GET" && what === "html" && want && /^[a-f0-9]{64}$/.test(want)) {
+      const had = remote!.kept(machine, want);
+      if (had !== null) return htmlResponse(req, had, want, want);
+    }
     let c: any;
-    try { c = await remote!.get(machine, id); } catch (e) { return later(e); }
-    if (c) at = { call: c, html: () => remote!.html(machine, id), ask: (method, params) => remote!.call(machine, id, method, params) };
+    // the page reads the call itself fresh; its HTML and sandbox right after go by that read
+    try { c = await remote!.get(machine, id, what === "html" || what === "sandbox" ? RECENT_MS : 0); } catch (e) { return later(e); }
+    if (c) at = { call: c, html: async () => {
+      const h = await remote!.html(machine, id, c.view?.sha);
+      return h === null ? null : { html: h, sha: createHash("sha256").update(h).digest("hex") };
+    }, ask: (method, params) => remote!.call(machine, id, method, params) };
   } else {
     const r = readCall(data, id);
     if (r) at = {
       call: callThere(r),
-      html: async () => (r.view?.sha ? readHtml(data, r.view.sha) : null),
+      html: async () => { const sha = r.view?.sha; const h = sha ? readHtml(data, sha) : null; return h === null ? null : { html: h, sha: sha! }; },
       ask: async (method, params) => (liveGateway(r) ? askGateway(r.gateway.sock, method, params) : { closed: true, error: { code: -32000, message: "The agent that made this view has closed its link to the MCP server." } }),
     };
   }
   if (!at) return json({ error: "No such view." }, 404);
   const r = at.call;
   const key = allowKey(String(r.server ?? ""), machine);
-  const what = m[3] ?? "";
   if (req.method === "GET" && what === "") return json({ ...r, always: alwaysOf(key, allowed(data)) });
   if (req.method === "GET" && what === "html") {
-    let html: string | null = null;
-    try { html = r.view?.sha ? await at.html() : null; } catch (e) { return later(e); }
-    return html === null ? json({ error: r.view?.error ?? "The view isn't here yet." }, 404)
-      : new Response(html, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "content-security-policy": "sandbox; default-src 'none'", "x-content-type-options": "nosniff" } });
+    let got: { html: string; sha: string } | null = null;
+    try { got = r.view?.sha ? await at.html() : null; } catch (e) { return later(e); }
+    return got === null ? json({ error: r.view?.error ?? "The view isn't here yet." }, 404) : htmlResponse(req, got.html, got.sha, want);
   }
   if (req.method === "GET" && what === "sandbox") {
     const csp = cspOf(r.view?.meta?.csp);

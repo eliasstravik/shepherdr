@@ -128,3 +128,46 @@ test("a link that fails for a moment: try again (503), never No such view", asyn
   const r = (await mcpAppsRoute(new Request("http://x/"), `/api/mcp-apps/on/vm-far/${"0".repeat(20)}/html`, mkdtempSync(join(tmpdir(), "shep-mcp-here-")), remote))!;
   expect(r.status).toBe(503);
 }, 30_000);
+
+test("a view's HTML is read from its machine once per sha, then given by its sha alone, compressed and kept", async () => {
+  const { far, exec, asked } = farMachine();
+  const gw = new Gateway({ name: "demo", upstream: upstream(), toAgent: () => {}, data: far, terminal: "t1" });
+  const srv = await gw.listen();
+  gw.fromAgent({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  await tick();
+  gw.fromAgent({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "show", arguments: { board: "q4" } } });
+  gw.fromAgent({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "show", arguments: { board: "q1" } } });
+  await tick(100);
+  const remote = new RemoteCalls(exec);
+  remote.machines = () => ["vm-far"];
+  await remote.read();
+  const [a, b] = remote.of("vm-far");
+  const here = mkdtempSync(join(tmpdir(), "shep-mcp-here-"));
+  const n = (what: string) => asked.filter((x) => x.includes(what)).length;
+  const route = (id: string, what = "", enc = "gzip, deflate, br") => mcpAppsRoute(new Request(`http://x/api/mcp-apps/on/vm-far/${id}${what}`, { headers: { "accept-encoding": enc } }), `/api/mcp-apps/on/vm-far/${id}${what.split("?")[0]}`, here, remote);
+  const call = await (await route(a!.id))!.json();
+  const sha = call.view.sha;
+  expect(sha).toMatch(/^[a-f0-9]{64}$/);
+  // the card's sandbox right after its call: no new read there
+  const gets = n("--get");
+  expect((await route(a!.id, "/sandbox"))!.status).toBe(200);
+  expect(n("--get")).toBe(gets);
+  // its HTML by its sha: compressed, kept for good
+  const h = (await route(a!.id, `/html?sha=${sha}`))!;
+  expect(h.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
+  expect(h.headers.get("content-encoding")).toBe("br");
+  const { brotliDecompressSync } = await import("node:zlib");
+  expect(brotliDecompressSync(Buffer.from(await h.arrayBuffer())).toString()).toBe(BIG);
+  expect(n("--html")).toBe(1);
+  // another call with the same view: nothing read there for its HTML; gzip for a browser without br
+  const g = (await route(b!.id, `/html?sha=${sha}`, "gzip"))!;
+  expect(g.headers.get("content-encoding")).toBe("gzip");
+  expect(Bun.gunzipSync(new Uint8Array(await g.arrayBuffer())).length).toBe(BIG.length);
+  expect(n("--html")).toBe(1);
+  // a sha that isn't the HTML's: read as before, not kept
+  const w = (await route(b!.id, `/html?sha=${"0".repeat(64)}`, ""))!;
+  expect(w.headers.get("cache-control")).toBe("no-store");
+  expect(w.headers.get("content-encoding")).toBeNull();
+  expect(await w.text()).toBe(BIG);
+  srv.close();
+}, 30_000);

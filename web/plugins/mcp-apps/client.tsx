@@ -50,11 +50,11 @@ export const loopback = (url: string) => {
 /** a view's call or HTML. The machine it is on not reachable for a moment (503, or no answer at all: many views
  *  opening at once, a dropped link) is asked again a few times, a little later each time, before it is said
  *  (herdr-core runs 16 commands on a machine at once: opening the app asks more than that), over about 40 s */
-export async function getView(url: string, text = false, tries = 8, wait = (n: number) => new Promise((r) => setTimeout(r, 1500 * n))) {
+export async function getView(url: string, text = false, tries = 8, wait = (n: number) => new Promise((r) => setTimeout(r, 1500 * n)), cache: RequestCache = 'no-store') {
   for (let n = 1; ; n++) {
     const again = n < tries
     try {
-      const r = await fetch(url, { headers: { 'x-shepherdr': '1' }, cache: 'no-store' })
+      const r = await fetch(url, { headers: { 'x-shepherdr': '1' }, cache })
       if (r.ok) return text ? r.text() : r.json()
       const j = await r.json().catch(() => null)
       if (r.status !== 503 || !again) throw Object.assign(new Error(j?.error ?? `${r.status}`), { final: true })
@@ -63,6 +63,42 @@ export async function getView(url: string, text = false, tries = 8, wait = (n: n
     }
     await wait(n)
   }
+}
+
+/** views' HTML by machine and sha, read once for every card that shows it: every Workbench view is the same page
+ *  (about 1 MB), and a chat opening with ten of them read it ten times. Kept in the browser's Cache Storage too (it
+ *  never changes for its sha), so the next visit's cards need nothing from the machine; a browser without it (or with
+ *  it refused) just reads it. */
+const pages = new Map<string, Promise<string>>()
+const KEPT = 'shepherdr-views'
+const KEEP = 6
+async function kept(url: string, key: string, get: typeof getView): Promise<string> {
+  const store = await (typeof caches === 'undefined' ? null : caches.open(KEPT).catch(() => null))
+  const hit = await store?.match(key).catch(() => undefined)
+  if (hit) return hit.text()
+  const h = (await get(url, true, undefined, undefined, 'default')) as string
+  if (store) {
+    void (async () => {
+      await store.put(key, new Response(h, { headers: { 'content-type': 'text/plain; charset=utf-8' } }))
+      // the newest few: a view's HTML changes when its server's views do
+      const keys = await store.keys()
+      for (const k of keys.slice(0, Math.max(0, keys.length - KEEP))) await store.delete(k)
+    })().catch(() => {})
+  }
+  return h
+}
+export function htmlOf(base: string, machine: string | undefined, sha: string, get = getView): Promise<string> {
+  const key = `${machine ?? ''}:${sha}`
+  let p = pages.get(key)
+  if (!p) {
+    // kept by machine and sha, not by call: every call showing that view finds it
+    p = kept(`${base}/html?sha=${sha}`, `https://views.invalid/${encodeURIComponent(machine ?? '-')}/${sha}`, get)
+    pages.set(key, p)
+    // one that failed is asked afresh by the next card
+    p.catch(() => pages.get(key) === p && pages.delete(key))
+    if (pages.size > 8) pages.delete(pages.keys().next().value!)
+  }
+  return p
 }
 
 const dark = () => {
@@ -85,6 +121,8 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
   const [fail, setFail] = useState<string | null>(null)
   const [near, setNear] = useState(false)
   const [height, setHeight] = useState(180)
+  // the view has started (it said initialized or its size): until then its card shows a skeleton, not a blank frame
+  const [drawn, setDrawn] = useState(false)
   // a view still 0 high a while after its call ended has nothing to show for it (its own choice, as Flowbound's
   // execute with no run, table or workflow): the card folds away. Not at once: a view is 0 high while it loads.
   const [folded, setFolded] = useState(false)
@@ -135,7 +173,7 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
   useEffect(() => {
     if (!id || !sha) return
     let stop = false
-    getView(`${base}/html`, true)
+    htmlOf(base, msg.app?.machine, sha)
       .then((h) => !stop && setHtml(h))
       .catch((e) => !stop && setFail(e.message))
     return () => {
@@ -206,7 +244,9 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
         // a view that says 0 high has nothing to show for this call (its own choice): the card folds away
         resize(h) {
           if (h !== undefined && h >= 0) setHeight(Math.ceil(h))
+          setDrawn(true)
         },
+        ready: () => setDrawn(true),
         context,
         close: () => setMode('inline'),
       },
@@ -216,6 +256,9 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
       if (e.source && e.source === frame.current?.contentWindow) void b.receive(e.data)
     }
     addEventListener('message', on)
+    // the sandbox loads while the HTML is read: one that is ready already (its ready came before this bridge) gets the
+    // view now; one still loading gets it when it says it's ready
+    b.sendResource()
     // the theme or the width changing reaches the view
     const ro = new ResizeObserver(() => b.contextChanged({ containerDimensions: context().containerDimensions }))
     if (box.current) ro.observe(box.current)
@@ -235,6 +278,13 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
     // the bridge lives as long as its HTML: a result arriving later is an update, not a new view
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [html, id])
+
+  // a view that never says it started still shows, a little later
+  useEffect(() => {
+    if (html === null || drawn) return
+    const t = setTimeout(() => setDrawn(true), 4000)
+    return () => clearTimeout(t)
+  }, [html, drawn])
 
   useEffect(() => {
     if (call) bridge.current?.update({ state: call.state, result: call.result, error: call.error })
@@ -285,8 +335,14 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
         <div className="mcpv-e">The view couldn't be shown: {err}</div>
       ) : (
         <div className="mcpv-b" style={full ? undefined : { height: empty ? 1 : Math.min(Math.max(height, 60), INLINE_MAX) }}>
-          {near && html !== null && <iframe ref={frame} title={name} src={`${base}/sandbox`} referrerPolicy="no-referrer" />}
-          {(!near || html === null) && <div className="mcpv-l">Loading the view…</div>}
+          {near && sha && <iframe ref={frame} title={name} src={`${base}/sandbox`} referrerPolicy="no-referrer" className={cx(!drawn && 'mcpv-wait')} />}
+          {!drawn && (
+            <div className="mcpv-sk" role="status" aria-label="Loading the view">
+              <i />
+              <i />
+              <i />
+            </div>
+          )}
         </div>
       )}
       {ask && (

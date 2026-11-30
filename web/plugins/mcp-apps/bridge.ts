@@ -30,6 +30,8 @@ export interface Host {
   resize(height: number | undefined, width: number | undefined): void
   context(): Record<string, unknown>
   log?(params: unknown): void
+  /** the view is up (ui/notifications/initialized) */
+  ready?(): void
   /** the view asks to be closed */
   close?(): void
 }
@@ -159,6 +161,7 @@ export class Bridge {
     switch (method) {
       case 'ui/notifications/initialized':
         this.ready = true
+        this.host.ready?.()
         this.sendToolData()
         return
       case 'ui/notifications/size-changed':
