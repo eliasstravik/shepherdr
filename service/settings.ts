@@ -17,7 +17,7 @@ import * as HC from "../core/host.js";
 import type { SettingRow, SettingSection } from "../web/shared/types.ts";
 
 const { TASK_ROWS, DEFAULTS, wordFor, valueFor, ROLES: CORE_ROLES, NOTES: CORE_NOTES, ABOUT, BACKUP, REACTIONS, SUGGESTIONS, FEEDBACK, feedbackRepo, upgradeReactions, BASE, BRANCH, branchPattern, FLAGS, flagWords, MACHINES, OLD_NAMES, SECTIONS,
-  WEB, modelLabel, roleSel, otherCli, otherCliWords, backupProblem, homeAbout, webState, fromWord, LOADING_AGENTS, RESET, machineLabel } = C as any;
+  WEB, CODEX_PERMS, CODEX_PERM, codexPermOf, LEFTOVERS, modelLabel, roleSel, otherCli, otherCliWords, backupProblem, homeAbout, webState, fromWord, LOADING_AGENTS, RESET, machineLabel } = C as any;
 const { HOLD } = M as any;
 const TEMPLATES = join(HOME, ".config", "herdr-core", "templates");
 // herdr-task's check of each machine's CLIs (installed, signed in), and its home round (each machine's home space)
@@ -274,6 +274,10 @@ export class Settings {
     rows.push({ label: FEEDBACK.title, key: "agents.feedback", value: ON(fb.value !== false), options: ["on", "off"], hint: FEEDBACK.about,
       ...this.follows(s, fb, (v) => ON(v !== false), "agents", "feedback") });
     if (!s) {
+      // Codex permission (SHEP-565): what a Codex with no mode picked starts in, Everywhere's only
+      const cp = codexPermOf(this.file);
+      rows.push({ label: CODEX_PERM.title, key: "agents.codex_perm", value: CODEX_PERMS.find(([id]: string[]) => id === cp)[1],
+        options: CODEX_PERMS.map(([, w]: string[]) => w), hint: CODEX_PERM.about } as SettingRow);
       const repo = this.pick(null, "agents", "feedback_repo");
       rows.push({ label: FEEDBACK.repoTitle, key: "agents.feedback_repo", value: String(repo.value ?? ""), text: true, hint: FEEDBACK.repoAbout,
         placeholder: FEEDBACK.repo } as SettingRow);
@@ -360,6 +364,7 @@ export class Settings {
       .flatMap(([k, v]: [string, any]) => (["tasks", "automations"].includes(k) && v && typeof v === "object" ? Object.keys(v).map((f) => (k === "automations" ? k : f)) : [k])) : [];
     if (old.length) rows.push({ label: MACHINES.old.title, key: `machine.old${at}`, value: "", button: RESET, group,
       hint: MACHINES.old.about([...new Set(old.map((x) => OLD_NAMES[x] ?? x))]) } as SettingRow);
+    if (m) rows.push(...this.leftoverRows(m, group));
     if (m) {
       // Home Assistant: its line says what herdr-task's home round last found; a machine without a home space has
       // Make home space beside the switch
@@ -369,6 +374,30 @@ export class Settings {
       rows.unshift({ label: MACHINES.home.title, key: `machine.home${at}`, value: ON(home), options: ["on", "off"], group, details: m,
         hint: homeAbout(home, st), ...(missing ? { extra: { label: MACHINES.home.make, key: `machine.makehome${at}` } } : {}) });
     }
+    return rows;
+  }
+
+  /** SHEP-565: what herdr-task's leftover pass last saw on a machine (its probe's `tasks`), given by main.ts: null
+   *  while not read yet. m: null for this computer. */
+  usage: (m: string | null) => any = () => null;
+
+  /** A machine's memory by task, what is kept running for you (each with Stop), and what was stopped lately. */
+  private leftoverRows(m: string, group: string): SettingRow[] {
+    const u = this.usage(m === LOCAL || m === this.host ? null : m);
+    if (!u) return [];
+    const at = `@${m}`;
+    const size = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.max(1, Math.round(mb))} MB`);
+    const STATE: Record<string, string> = { done: "done", removed: "removed", todo: "stopped", failed: "failed", running: "working", ready: "ready" };
+    const nameOf = (r: any) => (String(r.key).startsWith("browser:") ? `${this.scopes.find((x) => String(x.id).split("/").pop() === r.key.slice(8))?.name ?? "A space"}'s browser` : r.title);
+    const lines = (u.tasks ?? []).slice(0, 8).map((r: any) => `${nameOf(r)} · ${size(r.mb)}${STATE[r.state] ? ` · ${STATE[r.state]}` : ""}`);
+    const rows: SettingRow[] = [{ label: LEFTOVERS.memory, key: `machine.memtasks${at}`, value: "", fixed: true, group, hint: lines.length ? lines.join("\n") : LEFTOVERS.none } as SettingRow];
+    for (const k of u.kept ?? []) {
+      rows.push({ label: String(k.what ?? "Kept"), key: `machine.stopkept.${k.id}${at}`, value: "", button: LEFTOVERS.stop, group,
+        hint: [k.why || LEFTOVERS.kept, k.running ? size(k.mb ?? 0) : LEFTOVERS.notRunning].join(" · ") } as SettingRow);
+    }
+    const stopped = (u.stopped ?? []).slice(-5).reverse();
+    if (stopped.length) rows.push({ label: LEFTOVERS.stopped, key: `machine.stopped${at}`, value: "", fixed: true, group,
+      hint: stopped.map((d: any) => `${String(d.cmd ?? "").split(/\s+/).slice(0, 3).map((w: string) => w.split("/").pop()).join(" ").slice(0, 60)} · ${size(d.mb ?? 0)}`).join("\n") } as SettingRow);
     return rows;
   }
 
@@ -500,6 +529,12 @@ export class Settings {
       if (word !== null && word !== "on" && word !== "off") throw new Error("Not one of its choices.");
       const parent = space ? file.everywhere?.agents?.feedback ?? DEFAULTS.agents.feedback : DEFAULTS.agents.feedback;
       put("agents", "feedback", word === null || (word === "on") === parent ? null : word === "on");
+    } else if (key === "agents.codex_perm") {
+      // Everywhere's only: one of Codex's modes in words; Auto (Shepherdr's default) unsets it
+      if (space) throw new Error("The Codex permission is set for every space at once.");
+      const id = word === null ? "auto" : CODEX_PERMS.find(([i, w]: string[]) => w === word || i === word)?.[0];
+      if (!id) throw new Error("Not one of its choices.");
+      put("agents", "codex_perm", id === "auto" ? null : id);
     } else if (key === "agents.feedback_repo") {
       // Everywhere's only: owner/name (a github.com link is made one); empty goes back to Shepherdr's own repo
       if (space) throw new Error("The feedback repo is set for every space at once.");

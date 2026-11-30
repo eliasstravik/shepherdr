@@ -115,3 +115,15 @@ test("a fresh chat starts on the choice when its agent is on offer there, else o
   // Codex isn't installed there: the defaults, as the start falls back to the template's own
   expect(S.freshSel(sol, S.choicesFrom({ claude: {} }, { claude: true, codex: false })).agent).toBe("claude");
 });
+
+test("SHEP-565: Settings' Codex permission is what an unpicked Codex starts in; unset keeps Auto", () => {
+  expect(S.codexPermOf({})).toBe("auto");
+  expect(S.codexPermOf({ everywhere: { agents: { codex_perm: "bogus" } } })).toBe("auto");
+  expect(S.codexPermOf({ everywhere: { agents: { codex_perm: "full" } } })).toBe("full");
+  expect(S.choicesFrom({}).permDefault.codex).toBe("auto");
+  const c = S.choicesFrom({ codex: { models: [{ id: "gpt-5", label: "GPT-5", efforts: [] }] } }, { claude: false, codex: true }, "full");
+  expect(c.permDefault).toMatchObject({ codex: "full", claude: "manual" });
+  expect(c.defaults.perm).toBe("full");
+  expect(S.freshSel({ agent: "codex", model: "gpt-5" }, c).perm).toBe("full");
+  expect(S.freshSel({ agent: "codex", model: "gpt-5", perm: "auto" }, c).perm).toBe("auto");
+});

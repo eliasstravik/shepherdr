@@ -163,13 +163,40 @@ def browser_pass(report):
     try:
         spaces = sorted(f[:-4] for f in os.listdir(os.path.join(ROOT, "spaces")) if f.endswith(".cdp"))
     except OSError:
-        return
-    for space in spaces:
+        spaces = []
+    # SHEP-565: a space's browser still running without its .cdp file (lost, or started by an older herdr-browser or
+    # agent-browser itself on the space's profile) was never closed: they are found by their profile too
+    from . import leftovers
+    try:
+        procs = leftovers.attribute(leftovers.scan(), {})
+    except Exception:
+        procs = {}
+    running = {p["space_browser"] for p in procs.values() if p.get("space_browser")}
+    why = "it was closed after %g minutes unused (Settings > Machines: browser idle close)" % (idle / 60000)
+    closed = []
+    for space in sorted(set(spaces) | running):
         if space in driven or os.path.exists(os.path.join(ROOT, "spaces", space + ".desk")):
             continue
         used = _age_ms(os.path.join(ROOT, "spaces", space + ".used"))
         if used is None:
             used = _age_ms(os.path.join(ROOT, "spaces", space + ".cdp"))
         if used is None or used >= idle:
-            _close_space(bp, space, "it was closed after %g minutes unused (Settings > Machines: browser idle close)" % (idle / 60000))
+            _close_space(bp, space, why)
+            closed.append(space)
             report.setdefault("browsers_closed", []).append(space)
+    # what herdr-browser's close didn't end (a daemon it doesn't know): stopped, each logged; its profile stays
+    left = [s for s in closed if s in running]
+    if left:
+        time.sleep(1)
+        lists = leftovers.tasks_here()
+        procs = leftovers.attribute(leftovers.scan(), lists)
+        mine = [p for p in procs.values() if p.get("space_browser") in left]
+        pids = {p["pid"] for p in mine}
+        # one a running task's agent started itself (agent-browser on the space's profile) stays while that task runs
+        tops = [p for p in mine if p["ppid"] not in pids and not p["boxed"]
+                and not (p.get("owner") and not p["owner"].startswith("chat:") and not leftovers.finished(lists, p["owner"])
+                         and leftovers.task_of(lists, p["owner"])[0])]
+        for p in tops:
+            p["owner"] = "browser:" + p["space_browser"]
+        if tops:
+            leftovers._stop(procs, tops, "space browser unused")

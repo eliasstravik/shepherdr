@@ -1,7 +1,7 @@
 // A fictional day for the demo (bun web/demo/serve.ts): Sam, the machines mac-mini, vm, studio and pi, the spaces
 // shop, blog, notes and garden-app. Nothing here is real; it fills the same shapes the service sends, so every screen can be
 // looked at, and compared with the design, without a single agent running.
-import type { Automation, Catalog, Chat, Config, Message, Place, Snapshot, Task } from '../shared/types.ts'
+import type { Automation, Catalog, Chat, Config, Message, Place, SettingRow, Snapshot, Task } from '../shared/types.ts'
 
 const NOW = Date.now()
 const min = 60_000
@@ -93,6 +93,7 @@ export const artifacts = [
 
 const cc = (model: string, effort: string) => ({ agent: 'claude', model, effort, fast: false as const, perm: null })
 export const config: Config = {
+  codexPerm: 'full',
   all: { agents: { Chats: cc('sonnet', 'medium'), Tasks: cc('opus', 'high'), Reviews: { agent: 'codex', model: 'gpt-6.2-sol', effort: 'high', fast: false, perm: null } }, review: false, reviewBoth: false, merge: 'done', proof: true },
   spaces: { [P.shop]: { agents: { Chats: cc('fable', 'high'), Tasks: cc('opus', 'high'), Reviews: { agent: 'codex', model: 'gpt-6.2-sol', effort: 'high', fast: false, perm: null } }, review: false, reviewBoth: false, merge: 'done', proof: true, own: ['agents.Chats'] } },
   // SHEP-335: task settings are the repo's a task works in; root on vm sits on /, its tasks work in the acme shop
@@ -142,6 +143,12 @@ const pcts = (lo: number, hi: number, by: number) => Array.from({ length: (hi - 
 const LIMIT_DEMO: [string, string, string[]][] = [['start_memory', '80%', pcts(10, 100, 5)], ['start_load', '100%', pcts(25, 400, 25)], ['start_disk', '90%', pcts(10, 100, 5)]]
 /** a machine's start-limit rows as the service gives them (machine.<field>@<machine>); own: the ones it set itself */
 const limitRows = (at: string, own: Record<string, string>) => LIMIT_DEMO.map(([f, d, steps]) => ({ label: f, key: `machine.${f}@${at}`, value: own[f] ?? d, steps, stepFrom: d, group: at, ...(f in own ? { inherits: { value: d, from: 'all machines' } } : { from: 'all machines' }) }))
+// SHEP-565: a machine's memory by task, what a task kept running for you (Stop), and what was stopped after its task
+const LEFTOVER_DEMO: SettingRow[] = [
+  { label: 'Memory by task', key: 'machine.memtasks@vm', value: '', fixed: true, group: 'vm', hint: "Bigger checkout button on phones · 1.4 GB · working\nshop's browser · 820 MB\nGarden planner · 310 MB · ready" },
+  { label: 'Shop preview', key: 'machine.stopkept.k18f2@vm', value: '', button: 'Stop', group: 'vm', hint: 'The checkout you try on your phone · 180 MB' },
+  { label: 'Stopped after its task finished', key: 'machine.stopped@vm', value: '', fixed: true, group: 'vm', hint: 'node vite preview · 240 MB\npython3 -m http.server · 12 MB' },
+]
 const oneMachine = (s: Snapshot): Snapshot => ({ ...s, machines: s.machines.slice(0, 1), places: s.places.filter((p) => p.machine === s.host), warnings: [] })
 const fiveMachines = (s: Snapshot): Snapshot => ({
   ...s,
@@ -189,7 +196,7 @@ export function snapshot(mode: 'normal' | 'empty' | 'down' | 'more' | 'long' | '
     asks: {},
     needs: [],
     // #1547: each machine's start limits, as the service's Machines section keeps them
-    settings: [{ name: 'Machines', rows: limitRows('local', {}).concat(limitRows('vm', { start_memory: '70%', start_disk: 'Off' })) },
+    settings: [{ name: 'Machines', rows: [...limitRows('local', {}), ...limitRows('vm', { start_memory: '70%', start_disk: 'Off' }), ...LEFTOVER_DEMO] },
       // Settings › Secrets: every kept secret by name and where, a machine's own too (#1560)
       { name: 'Secrets', level: 'all', rows: [], vault: [
         { name: 'GITHUB_TOKEN', at: NOW - 9 * day, scope: 'everywhere', machine: null, space: null, where: 'Everywhere' },

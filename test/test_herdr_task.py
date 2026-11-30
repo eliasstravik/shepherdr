@@ -8982,6 +8982,34 @@ class CodexBatch278(unittest.TestCase):
         self.assertEqual(self.worker({"agent": "claude", "perm": "manual"})[-4:], ["-s", "workspace-write", "-a", "on-request"])
         self.assertIn("--dangerously-bypass-approvals-and-sandbox", self.settings.argv_for({"agent": "codex", "perm": "bypassPermissions"}))
 
+    # ---- SHEP-565: Settings' Codex permission ------------------------------------------------------
+    def worker_with(self, worker, agents, task=None):
+        with open(os.path.join(self.dir, "settings.json"), "w") as f:
+            json.dump({"everywhere": {"worker": worker, "agents": agents}}, f)
+        self.patch(self.settings, "SETTINGS", os.path.join(self.dir, "settings.json"))
+        return self.settings.worker_argv(Store([]), {"id": 1, "title": "x", "agent": "codex", **(task or {})})
+
+    def test_codex_permission_unset_keeps_auto(self):
+        self.assertEqual(self.worker_with({"agent": "claude"}, {})[-4:], ["-s", "workspace-write", "-a", "on-request"])
+
+    def test_codex_permission_full_starts_codex_without_asking(self):
+        argv = self.worker_with({"agent": "claude"}, {"codex_perm": "full"})
+        self.assertIn("--dangerously-bypass-approvals-and-sandbox", argv)
+        self.assertNotIn("on-request", argv)
+        # Settings' Task agent is Codex itself, with no mode picked
+        self.assertIn("--dangerously-bypass-approvals-and-sandbox", self.worker_with({"agent": "codex"}, {"codex_perm": "full"}))
+
+    def test_a_picked_mode_beats_the_codex_permission(self):
+        self.assertEqual(self.worker_with({"agent": "claude"}, {"codex_perm": "full"}, {"perm": "read-only"})[-4:],
+                         ["-s", "read-only", "-a", "on-request"])
+        self.assertEqual(self.worker_with({"agent": "codex", "perm": "auto"}, {"codex_perm": "full"})[-4:],
+                         ["-s", "workspace-write", "-a", "on-request"])
+        # Claude Code is untouched
+        self.assertNotIn("--dangerously-skip-permissions", self.worker_with({"agent": "claude"}, {"codex_perm": "full"}, {"agent": "claude"}))
+
+    def test_a_bad_codex_permission_is_ignored(self):
+        self.assertEqual(self.worker_with({"agent": "claude"}, {"codex_perm": "yolo"})[-4:], ["-s", "workspace-write", "-a", "on-request"])
+
     # ---- #1228 -----------------------------------------------------------------------------------
     def nvm(self, help_text="Usage: codex [OPTIONS]\n      --no-daemon\n"):
         """A Codex as npm installs it under nvm: a node script beside its node, found only by the person's shell."""

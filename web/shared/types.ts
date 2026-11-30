@@ -1585,6 +1585,9 @@ export interface Config {
   /** Settings › Shortcuts: the shortcuts the person changed (a command's id to its keys; empty: none), and whether
    *  single-letter keys work; the same on every device */
   shortcuts?: { keys: Record<string, string[]>; letters: boolean }
+  /** SHEP-565: Settings › Agents › Codex permission (Everywhere's only): what a Codex with no mode picked starts in
+   *  ("auto": Shepherdr's default) */
+  codexPerm?: string
 }
 
 /* ---------- 3.2: screens, an agent's browser and desktop ---------- */

@@ -85,6 +85,19 @@ export const REACTIONS = { title: "Reactions", about: "Agents react to some of y
 // Suggested replies (SHEP-186): an agent ends its reply with one to three replies you would likely send next, shown as
 // bubbles above the box: a tap sends one, a press held puts it in the box to edit. Off: no agent suggests, none show.
 export const SUGGESTIONS = { title: "Suggested replies", about: "Your agents suggest up to three replies you'd likely send next, or one per option when they ask, as bubbles above the box: tap one to send it." };
+// Codex permission (SHEP-565): the mode a Codex task, Assistant or helper starts in when nothing more specific picks
+// one (a task's, a role's, a chat's own pick wins). Unset: Shepherdr's default, Auto. Kept as agents.codex_perm,
+// Everywhere's only; herdr-task's settings.py codex_perm reads the same key.
+export const CODEX_PERMS = [["auto", "Auto"], ["read-only", "Read only"], ["approve", "Approve for me"], ["full", "Full access"]];
+export const CODEX_PERM = { title: "Codex permission", about: "What Codex starts in when you haven't picked a mode for that task, Assistant or chat. Full access runs without asking or a sandbox." };
+export function codexPermOf(file) {
+  const v = file?.everywhere?.agents?.codex_perm;
+  return CODEX_PERMS.some(([id]) => id === v) ? v : "auto";
+}
+// Settings › Machines (SHEP-565): what uses a machine's memory, by task; what a task kept running for you, with Stop;
+// what Shepherdr stopped after its task finished (herdr-task's leftovers.py).
+export const LEFTOVERS = { memory: "Memory by task", none: "Nothing of a task's running now.", stop: "Stop", kept: "Kept running for you",
+  notRunning: "not running now", stopped: "Stopped after its task finished" };
 // A settings file's layers (everywhere, machines, spaces) with SHEP-42's assistant.reactions moved to agents.reactions
 // (a layer that has both keeps agents'), and Everywhere's star_prompt dropped (the one-time GitHub star card, SHEP-79,
 // is gone: SHEP-225). Changes cfg in place and returns it.
@@ -137,9 +150,10 @@ export function modelLabel(menus, sel) {
 }
 // What the agents offer, from each CLI's own settings (agents.js parseDefaults) and which are installed:
 // { menus, permDefault, defaults } (defaults: the first installed CLI's own, what an unset role runs).
-export function choicesFrom(dflts, installed = { claude: true, codex: true }) {
+// `codexPerm`: Settings' Codex permission (codexPermOf).
+export function choicesFrom(dflts, installed = { claude: true, codex: true }, codexPerm = "auto") {
   const menus = Object.fromEntries(["claude", "codex"].filter((k) => installed[k]).map((k) => [k, menuFor(k, dflts[k])]));
-  const permDefault = { claude: dflts.claude?.mode ?? "manual", codex: "auto" };
+  const permDefault = { claude: dflts.claude?.mode ?? "manual", codex: codexPerm };
   const first = menus.claude ? "claude" : Object.keys(menus)[0] ?? "claude";
   const c = current(first, [], {}, dflts[first]);
   const model = rowFor(first, c) ?? menus[first]?.models?.[0]?.id ?? null;
@@ -324,7 +338,7 @@ export const ARCHIVE = [[0, "Off"], [1, "1 day"], [3, "3 days"], [7, "1 week"], 
 export const ONOFF = [[true, "On"], [false, "Off"]];
 
 export const DEFAULTS = { tasks: { merge: "ask", review_rounds: 0, must_fix: "major", worktrees: true, archive_after: 7, proof: true }, automations: { enabled: true },
-  agents: { reactions: true, suggestions: true, feedback: true, feedback_repo: "" } };
+  agents: { reactions: true, suggestions: true, feedback: true, feedback_repo: "", codex_perm: "" } };
 
 // [section, field, label, choices | { min, max }]
 export const TASK_ROWS = [

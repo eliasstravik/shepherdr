@@ -247,14 +247,21 @@ PERM_ACROSS = {"claude": {"read-only": "plan", "auto": "auto", "approve": "auto"
 PERM_DEFAULT = {"codex": "auto"}
 
 
-def perm_across(perm, agent):
+def perm_across(perm, agent, dflt=None):
     """A permission mode in `agent`'s words: its match, the same mode when that CLI has it, else its
-    default (None: the CLI's own)."""
+    default (`dflt`, else Shepherdr's; None: the CLI's own)."""
     if perm in PERM_ACROSS.get(agent, {}):
         return PERM_ACROSS[agent][perm]
     if perm in PERMS.get(agent, ()):
         return perm
-    return PERM_DEFAULT.get(agent)
+    return (dflt or {}).get(agent) or PERM_DEFAULT.get(agent)
+
+
+def codex_perm(s, space=None):
+    """Settings › Agents › Codex permission (agents.codex_perm, SHEP-565): the mode a Codex task, Assistant or helper
+    starts in when nothing more specific picks one; "" (the default): Shepherdr's own (PERM_DEFAULT)."""
+    v = (settings_for(s, space)["agents"] or {}).get("codex_perm")
+    return v if v in PERMS["codex"] else ""
 
 
 def argv_perm(argv):
@@ -280,13 +287,17 @@ def worker_pick(s, task, space=None, agent=None):
     task's own --agent / --model / --effort, then `agent` (start --agent). Another CLI than
     Settings' starts from its own defaults (models and permissions differ per CLI)."""
     pick = dict(settings_for(s, space)["worker"] or {})
+    own = {"codex": codex_perm(s, space)} if codex_perm(s, space) else {}
     for key in (task.get("agent"), agent):
         if key and key != pick.get("agent"):
             # #1219: the space's permission goes along, in the new CLI's words (full access stays full)
-            perm = perm_across(pick.get("perm") or argv_perm(pick.get("argv")), key)
+            perm = perm_across(pick.get("perm") or argv_perm(pick.get("argv")), key, own)
             pick = {"agent": key, **({"perm": perm} if perm else {})}
     if not pick.get("agent") and not pick.get("argv"):
         pick["agent"] = "claude"
+    # SHEP-565: a Codex with no mode picked starts in Settings' Codex permission, when one is set
+    if pick.get("agent") == "codex" and not pick.get("perm") and own:
+        pick["perm"] = own["codex"]
     for k in ("model", "effort"):
         if task.get(k):
             pick[k] = task[k]
