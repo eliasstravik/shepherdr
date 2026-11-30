@@ -131,6 +131,10 @@ the machine link, and a view's own calls go back to that machine's gateway after
 - A view that wants to run a tool asks first: **Allow once**, **Always** (that tool, from then on) or **No**.
 - A view's words for the chat go into the message box for you to send; a link it opens asks first when the browser
   blocks it.
+- A link to a server on the agent's own machine (`http://127.0.0.1:<port>`, `localhost`, `[::1]`; "Open as page", or a
+  plain link in the view) opens on any of your devices: Shepherdr shares that server privately on its own tailnet
+  HTTPS port (20480 and up, tailnet only, never funnel) with the app's sign-in check. Nothing answering there: the
+  card says so in plain words instead of opening a dead link. Any other address opens as it is.
 - Once the agent stops, its views stay, read only: their own calls need the agent's link to the server.
 - **Always** is per server and machine: the same server name on another machine asks again.
 
@@ -162,6 +166,13 @@ Shepherdr service ─────────────┘ /api/mcp-apps/on/<m
   the calls started since the last it saw (`shepherdr-mcp --list <since>`), so that machine's chats find their views; a
   view's data, HTML and calls are read there when the page asks. Over herdr-core's `machine.exec` only, the link
   the service already uses for other machines' tasks and artifacts: private, never public.
+- `service/local-pages.ts`: "Open as page". `POST /api/mcp-apps/<id>/page {url}` checks the link is loopback, that
+  something answers there (on the view's own machine), then gives that (machine, port) a tailnet HTTPS port of its own
+  (`tailscale serve --bg --https=<p>` to one listener on 127.0.0.1), so the page keeps its own origin: its absolute
+  paths and cookies work and it can't reach the app. The listener lets in only the machine owner's Tailscale login on a
+  connection tailscaled opened, on that port's host; only the page itself sends (its origin), another site only links
+  to it. Requests go to 127.0.0.1 there, or over `machine.exec` (curl, the body on stdin) for another machine; the
+  server's own address in its answers becomes the page's. Not passed on: WebSockets.
 - `shepherdr-mcp` on other machines: `bun run build` makes `web/dist/shepherdr-mcp.mjs`, one file with no Bun in it;
   `shepherdr-task machines sync` copies it and the launcher to `~/.local/share/shepherdr-tools/mcp/`, linked from `~/.local/bin`.
 - `service/mcp/http.ts`: the Streamable HTTP link for `shepherdr-mcp --url` (POST each message, JSON or event-stream

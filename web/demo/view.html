@@ -1,0 +1,31 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Start</title>
+<style>
+html,body{margin:0;font:15px/1.45 var(--font-sans,system-ui,sans-serif);color:#171717;background:#fff}
+@media (prefers-color-scheme:dark){html,body{color:#e5e5e5;background:#111}}
+.card{border:1px solid #ddd;border-radius:12px;margin:0;overflow:hidden}
+header{display:flex;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid #e5e5e5;color:#666;font-size:13px}
+header button,header a{font:inherit;background:none;border:0;padding:0;color:inherit;cursor:pointer;text-decoration:none}
+main{padding:12px 14px}
+h2{font-size:16px;margin:0 0 8px}
+a.plain{color:inherit}
+</style></head>
+<body><div class="card">
+<header><span>Views · Start · LOCAL</span><span><button id="ex">Expand ⤢</button> &nbsp; <a id="op" href="http://127.0.0.1:4100/">Open as page ↗</a></span></header>
+<main><h2>Waiting for you · 0</h2>
+<p>A plain link to its server: <a class="plain" href="http://127.0.0.1:4100/approvals/waiting" target="_blank">Waiting for you</a></p>
+<p>A server that stopped: <a class="plain" href="http://127.0.0.1:4999/" target="_blank">Old dev server</a></p>
+</main></div>
+<script>
+// a stand-in view for the demo, speaking just enough of the MCP Apps protocol (as Workbench's views do)
+var id = 0, wait = {}, mode = "inline"
+function rpc(method, params) { return new Promise(function (r) { var i = ++id; wait[i] = r; parent.postMessage({ jsonrpc: "2.0", id: i, method: method, params: params || {} }, "*") }) }
+addEventListener("message", function (e) { var d = e.data; if (d && d.id && wait[d.id]) { wait[d.id](d.result || {}); delete wait[d.id] } })
+var ready = rpc("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "demo", version: "1" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } }).then(function () {
+  parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*")
+  var size = function () { parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height: document.documentElement.scrollHeight } }, "*") }
+  size(); new ResizeObserver(size).observe(document.body)
+})
+document.getElementById("ex").onclick = function () { ready.then(function () { return rpc("ui/request-display-mode", { mode: mode === "fullscreen" ? "inline" : "fullscreen" }) }).then(function (r) { mode = r.mode || mode; document.getElementById("ex").textContent = mode === "fullscreen" ? "Back to the chat ⤡" : "Expand ⤢" }) }
+document.getElementById("op").onclick = function (e) { e.preventDefault(); ready.then(function () { rpc("ui/open-link", { url: e.currentTarget ? "http://127.0.0.1:4100/" : "http://127.0.0.1:4100/" }) }) }
+</script></body></html>

@@ -13,14 +13,14 @@ const KEEP_MS = 30 * 86400_000;
 // hc exec has a bare PATH there: shepherdr-mcp in ~/.local/bin, Bun in ~/.bun/bin
 const SH = 'PATH="$HOME/.local/bin:$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; exec shepherdr-mcp "$@"';
 
-export type Exec = (machine: string, argv: string[], timeout: number) => Promise<{ code: number; out: Buffer; err: string }>;
+export type Exec = (machine: string, argv: string[], timeout: number, input?: Uint8Array) => Promise<{ code: number; out: Buffer; err: string }>;
 
 /** herdr-core's machine.exec, its output as bytes */
 export function hubExec(hub: () => Hub | null): Exec {
-  return async (machine, argv, timeout) => {
+  return async (machine, argv, timeout, input) => {
     const h = hub();
     if (!h) throw new Error("Not connected.");
-    const r = await h.call<{ code: number; stdout: string; stderr: string }>("machine.exec", { argv, on: machine, timeout }, (timeout + 5) * 1000);
+    const r = await h.call<{ code: number; stdout: string; stderr: string }>("machine.exec", { argv, on: machine, timeout, ...(input ? { input: Buffer.from(input).toString("base64") } : {}) }, (timeout + 5) * 1000);
     return { code: r.code, out: Buffer.from(r.stdout ?? "", "base64"), err: Buffer.from(r.stderr ?? "", "base64").toString("utf8") };
   };
 }

@@ -7,11 +7,15 @@
 //                                    allow-same-origin), under the view's CSP, which loads the view and passes messages
 //   POST /api/mcp-apps/<id>/call     { method: "tools/call" | "resources/read", params, ok?: "once" | "always" }: a tool
 //                                    call runs only once the person said yes (ok) or always lets that tool
-//   …/on/<machine>/<id>[/html|/sandbox|/call]  the same for a call an agent on another machine made (mcp/remote.ts):
+//   POST /api/mcp-apps/<id>/page     { url }: a link of the view's to a server on the agent's own machine
+//                                    (http://127.0.0.1:<port>/…), as a private tailnet link (local-pages.ts) or plain
+//                                    words why it can't open
+//   …/on/<machine>/<id>[/html|/sandbox|/call|/page]  the same for a call an agent on another machine made (mcp/remote.ts):
 //                                    read there over herdr-core's machine link; the yes is asked here all the same
 import { allow, allowed, cspOf, grantedOf, readCall, readHtml, type CallRecord } from "./mcp/records.ts";
 import { askGateway, callThere, liveGateway } from "./mcp/gateway.ts";
 import { MACHINE, type RemoteCalls } from "./mcp/remote.ts";
+import type { LocalPages } from "./local-pages.ts";
 
 export { askGateway, liveGateway };
 
@@ -20,22 +24,28 @@ export const allowKey = (server: string, machine: string | null = null) => (mach
 
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
+/** A plain link in a view to a server on its agent's machine (http://127.0.0.1:<port>/…) goes to the host as
+ *  ui/open-link, which opens it through this service (local-pages.ts): opened as it is, the phone can't reach it. On
+ *  window, after the view's own handlers: a link the view already handled (preventDefault) is left alone. */
+export const LINKS = `<script>(function(){var n=0;window.addEventListener("click",function(e){if(e.defaultPrevented||e.button)return;var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.href;if(!/^http:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(:\\d+)?(\\/|[?#]|$)/i.test(h))return;e.preventDefault();parent.postMessage({jsonrpc:"2.0",id:"shepherdr-link-"+(++n),method:"ui/open-link",params:{url:h}},"*")})})()</script>`;
+
 /** the sandbox proxy (spec: Sandbox proxy). Its own origin is none (opaque), so it can't reach the app's; the view
  *  is its inner frame, written from the HTML the page sends (ui/notifications/sandbox-resource-ready), and inherits
  *  this page's CSP, which is the view's (cspOf). Every message that isn't a sandbox-* one passes through as it is. */
 export function sandboxPage(csp: string, allowAttr: string): string {
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${csp.replace(/"/g, "&quot;")}">`;
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${csp.replace(/"/g, "&quot;")}">${LINKS}`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;padding:0;height:100%;overflow:hidden;background:transparent}iframe{border:0;width:100%;height:100%;display:block;background:transparent}</style>
 </head><body><script>
 (function () {
-  var host = window.parent, inner = null, META = ${JSON.stringify(meta)}, ALLOW = ${JSON.stringify(allowAttr)};
+  var host = window.parent, inner = null, META = ${JSON.stringify(meta).replace(/</g, "\\u003c")}, ALLOW = ${JSON.stringify(allowAttr)};
   var sandboxMsg = function (d) { return typeof d.method === "string" && d.method.indexOf("ui/notifications/sandbox-") === 0; };
-  // the view's HTML with its CSP first in its head (the header this page came with applies too)
+  // the view's HTML with its CSP first in its head (the header this page came with applies too); <head> itself, never
+  // a <header> further on (inside a script's string, Workbench's views: what went there broke the script)
   function withCsp(html) {
-    var m = /<head[^>]*>/i.exec(html);
+    var m = /<head(?:\\s[^>]*)?>/i.exec(html);
     if (m) return html.slice(0, m.index + m[0].length) + META + html.slice(m.index + m[0].length);
-    var h = /<html[^>]*>/i.exec(html);
+    var h = /<html(?:\\s[^>]*)?>/i.exec(html);
     if (h) return html.slice(0, h.index + h[0].length) + "<head>" + META + "</head>" + html.slice(h.index + h[0].length);
     return META + html;
   }
@@ -81,8 +91,8 @@ type Where = {
   ask(method: string, params: unknown): Promise<{ result?: any; error?: { code?: number; message: string }; closed?: boolean }>;
 };
 
-export async function mcpAppsRoute(req: Request, path: string, data: string, remote: RemoteCalls | null = null): Promise<Response | null> {
-  const m = /^\/api\/mcp-apps\/(?:on\/([^/]+)\/)?([a-f0-9]{20})(?:\/(html|sandbox|call))?$/.exec(path);
+export async function mcpAppsRoute(req: Request, path: string, data: string, remote: RemoteCalls | null = null, pages: LocalPages | null = null): Promise<Response | null> {
+  const m = /^\/api\/mcp-apps\/(?:on\/([^/]+)\/)?([a-f0-9]{20})(?:\/(html|sandbox|call|page))?$/.exec(path);
   if (!m) return path.startsWith("/api/mcp-apps/") ? json({ error: "not found" }, 404) : null;
   const machine = m[1] ?? null, id = m[2];
   if (machine && (!MACHINE.test(machine) || !remote)) return json({ error: "No such machine." }, 404);
@@ -116,6 +126,13 @@ export async function mcpAppsRoute(req: Request, path: string, data: string, rem
       "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer",
       "content-security-policy": `sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; ${csp}`,
     } });
+  }
+  if (req.method === "POST" && what === "page") {
+    // the machine is the view's own: its agent's (none: this one)
+    const body = await req.json().catch(() => null) as { url?: unknown } | null;
+    if (!pages) return json({ error: "Pages can't be opened from here." }, 404);
+    const r = await pages.open(machine, String(body?.url ?? ""));
+    return json(r, "url" in r ? 200 : 422);
   }
   if (req.method === "POST" && what === "call") {
     const body = await req.json().catch(() => null) as { method?: string; params?: any; ok?: string } | null;

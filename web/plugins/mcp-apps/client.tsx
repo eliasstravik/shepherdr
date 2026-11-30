@@ -37,6 +37,16 @@ export function answerAsks(asks: Ask[], ok: 'once' | 'always' | null): Ask[] {
 
 const INLINE_MAX = 640
 
+/** a link to a server on the agent's own machine (service/local-pages.ts loopbackLink) */
+export const loopback = (url: string) => {
+  try {
+    const u = new URL(url)
+    return u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)
+  } catch {
+    return false
+  }
+}
+
 async function getJson(url: string) {
   const r = await fetch(url, { headers: { 'x-shepherdr': '1' }, cache: 'no-store' })
   if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `${r.status}`)
@@ -71,6 +81,7 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
   const ask = asks[0] ?? null
   const answer = (ok: 'once' | 'always' | null) => setAsks((l) => answerAsks(l, ok))
   const [link, setLink] = useState<string | null>(null)
+  const [gone, setGone] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const bridge = useRef<Bridge | null>(null)
@@ -161,6 +172,15 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
           }
         },
         async openLink(url) {
+          // a page on the agent's own machine: opened through Shepherdr, privately, as 127.0.0.1 is no use elsewhere
+          if (loopback(url)) {
+            setGone(null)
+            const r = await fetch(`${base}/page`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-shepherdr': '1' }, body: JSON.stringify({ url }) })
+              .then((x) => x.json())
+              .catch(() => ({ error: "Shepherdr couldn't be reached to open that page." }))
+            if (typeof r?.url !== 'string') return setGone(String(r?.error ?? "That page couldn't be opened."))
+            url = r.url
+          }
           if (!window.open(url, '_blank', 'noopener,noreferrer')) setLink(url)
         },
         async message(text) {
@@ -233,7 +253,7 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
   const name = `${msg.app.server} · ${msg.app.tool}`
   const err = fail ?? call?.view?.error ?? null
   const full = mode === 'fullscreen'
-  const empty = folded && !full && !err && height === 0 && !asks.length && !link
+  const empty = folded && !full && !err && height === 0 && !asks.length && !link && !gone
   const toggle = () => {
     const m: DisplayMode = full ? 'inline' : 'fullscreen'
     setMode(m)
@@ -268,6 +288,14 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
             <Btn small onClick={() => answer(null)}>No</Btn>
             <Btn small onClick={() => answer('always')}>Always</Btn>
             <Btn small kind="pri" onClick={() => answer('once')}>Allow once</Btn>
+          </div>
+        </div>
+      )}
+      {gone && (
+        <div className="mcpv-ask" role="status">
+          <div className="mcpv-q">{gone}</div>
+          <div className="acts">
+            <Btn small onClick={() => setGone(null)}>OK</Btn>
           </div>
         </div>
       )}
