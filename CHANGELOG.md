@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.2.31
+
+### What you will notice first
+
+- Views in the chat (Workbench's) open about six times faster on a phone: each view page downloads once, smaller, and
+  is kept for next time, and a few soft grey lines show while a view starts.
+
+### Updating
+
+Run `shepherdr update`. Nothing else to do.
+
 ## 3.2.30
 
 ### What you will notice first
