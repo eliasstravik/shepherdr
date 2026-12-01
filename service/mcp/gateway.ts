@@ -25,6 +25,7 @@ import { createInterface } from "node:readline";
 import * as P from "../../core/paths.js";
 import { wrapArgv, shellJoin } from "./wrap.ts";
 import { httpUpstream, urlRefused, answersWithoutSignIn } from "./http.ts";
+import { ENTRY, PREFIX, STALE_MS, checkTools, codeOf, entryTool, executeAnswer, forView, found, queryOf, runCode, searchText, valueOf, type Open } from "./app-tools.ts";
 import { EXTENSION, MIME, newId, saveCall, saveHtml, viewOf, visibilityOf, prune, appsDir, readCall, readHtml, listCalls, type CallRecord } from "./records.ts";
 
 /** the service's folder on this machine, as service/paths.ts DATA (that file needs Bun) */
@@ -50,6 +51,9 @@ export function appsOn(data = DATA, env: Record<string, string | undefined> = pr
   } catch { return true; }
 }
 const DATA = dataDir();
+
+/** an agent's call to a view's tool, on its way to the page that shows the view */
+type Job = { rid: string; call: string; name: string; title?: string; input: any; done: (a: { result?: any; error?: string }) => void; t?: ReturnType<typeof setTimeout> };
 
 type Msg = { jsonrpc: "2.0"; id?: string | number | null; method?: string; params?: any; result?: any; error?: any };
 
@@ -113,6 +117,15 @@ export class Gateway {
   sock = "";
   data: string;
   private now: () => number;
+  /** app tools (app-tools.ts): the open views' tools by their call, the agent's calls to them waiting for a page, the
+   *  pages waiting for one, and those a page took */
+  open = new Map<string, Open>();
+  jobs: Job[] = [];
+  waiters = new Map<string, ((job: any) => void)[]>();
+  taken = new Map<string, Job>();
+  /** this server has its own search and execute (app tools ride on them), and tools with views (the one entry tool) */
+  ownSearch = false;
+  hasViews = false;
 
   constructor(public o: GatewayOptions) {
     this.data = o.data ?? DATA;
@@ -131,8 +144,11 @@ export class Gateway {
         const caps = params?.capabilities ?? {};
         params = { ...params, capabilities: { ...caps, extensions: { ...(caps.extensions ?? {}), [EXTENSION]: { mimeTypes: [MIME] } } } };
       }
-      const entry: { method: string; params: any; rec?: CallRecord } = { method: m.method, params };
+      if (m.method === "tools/call" && this.appCall(m.id, params)) return;
+      const entry: { method: string; params: any; rec?: CallRecord; search?: string } = { method: m.method, params };
       if (m.method === "tools/call") entry.rec = this.started(params) ?? undefined;
+      // the server's own search: the open views' tools that match go with its answer
+      if (m.method === "tools/call" && this.ownSearch && params?.name === "search") entry.search = queryOf(params?.arguments);
       this.asked.set(this.key(m.id), entry);
       this.o.upstream.send({ ...m, params });
       return;
@@ -150,16 +166,101 @@ export class Gateway {
         mine(m);
         return;
       }
-      const a = this.asked.get(this.key(m.id));
+      const a = this.asked.get(this.key(m.id)) as { method: string; params: any; rec?: CallRecord; search?: string } | undefined;
       this.asked.delete(this.key(m.id));
       if (a?.method === "tools/list" && Array.isArray(m.result?.tools)) {
         for (const t of m.result.tools) if (t?.name) this.tools.set(String(t.name), t);
         // a tool only a view may call is not the agent's (spec: Visibility)
-        m = { ...m, result: { ...m.result, tools: m.result.tools.filter((t: any) => visibilityOf(t).includes("model")) } };
+        let tools = m.result.tools.filter((t: any) => visibilityOf(t).includes("model"));
+        const names = new Set(tools.map((t: any) => String(t?.name)));
+        this.ownSearch = names.has("search") && names.has("execute");
+        this.hasViews = m.result.tools.some((t: any) => viewOf(t));
+        // a server that shows views and has no search and call of its own: one tool for its views' tools
+        if (this.hasViews && !this.ownSearch && !names.has(ENTRY) && !m.result.nextCursor) tools = [...tools, entryTool];
+        m = { ...m, result: { ...m.result, tools } };
+      }
+      if (a?.search !== undefined && m.result && Array.isArray(m.result.content)) {
+        const text = searchText(this.fresh(), a.search);
+        if (text) m = { ...m, result: { ...m.result, content: [...m.result.content, { type: "text", text }] } };
       }
       if (a?.rec) this.finished(a.rec, m);
     }
     this.o.toAgent(m);
+  }
+
+  /** the views open now (a page asked for their work lately), newest first */
+  fresh(): Open[] {
+    const now = this.now();
+    for (const [k, v] of this.open) if (now - v.seen > STALE_MS) this.open.delete(k);
+    return [...this.open.values()].sort((a, b) => b.seen - a.seen);
+  }
+
+  /** the agent's code for the open view (the server's execute with code that uses view., or view_execute): run here,
+   *  never sent to the server -> true when it was that */
+  appCall(id: string | number | null | undefined, params: any): boolean {
+    if (id === undefined || id === null) return false;
+    const entry = params?.name === ENTRY && this.hasViews && !this.ownSearch && !this.tools.has(ENTRY);
+    const own = params?.name === "execute" && this.ownSearch;
+    if (!entry && !own) return false;
+    const code = codeOf(params?.arguments);
+    if (own && !forView(code)) return false;
+    void (async () => {
+      const run = code === null ? { logs: [], error: "Give the code as `code`." } : await runCode(code, this.viewApi());
+      this.o.toAgent({ jsonrpc: "2.0", id, result: executeAnswer(run) });
+    })();
+    return true;
+  }
+
+  /** `view` as code sees it: search, and each open view's tool by its name */
+  viewApi(): object {
+    const run = (name: string, input: unknown) => {
+      const v = this.fresh().find((o) => o.tools.some((t) => t.name === name));
+      if (!v) return Promise.reject(new Error(`No view open in Shepherdr has a tool named "${name}": show the view and keep it open, then view.search() again.`));
+      const t = v.tools.find((x) => x.name === name)!;
+      return new Promise((done, no) => {
+        const job: Job = { rid: `r${process.pid}-${++this.n}`, call: v.call, name, title: t.title, input: input && typeof input === "object" ? input : {}, done: (a) => (a.error !== undefined ? no(new Error(a.error)) : (() => { try { done(valueOf(a.result)); } catch (e) { no(e); } })()) };
+        // no page takes it soon: the view was closed
+        job.t = setTimeout(() => {
+          const i = this.jobs.indexOf(job);
+          if (i < 0) return;
+          this.jobs.splice(i, 1);
+          job.done({ error: "The view isn't open in Shepherdr any more, so its tool couldn't run." });
+        }, 20_000);
+        this.jobs.push(job);
+        this.give(v.call);
+      });
+    };
+    return new Proxy({}, {
+      get: (_o, k) => {
+        if (typeof k !== "string" || k === "then") return undefined;
+        if (k === "search") return async (q?: unknown) => found(this.fresh(), typeof q === "string" ? q : queryOf(q));
+        return (input?: unknown) => run(k.startsWith(PREFIX) ? k.slice(PREFIX.length) : k, input);
+      },
+    });
+  }
+
+  /** a job waiting for a view goes to a page waiting for it */
+  private give(call: string) {
+    const ws = this.waiters.get(call) ?? [];
+    const i = this.jobs.findIndex((j) => j.call === call);
+    if (!ws.length || i < 0) return;
+    const [job] = this.jobs.splice(i, 1);
+    clearTimeout(job.t);
+    const w = ws.shift()!;
+    // the person's yes and the view's answer: at most 10 minutes, then the code hears it didn't come
+    job.t = setTimeout(() => this.answerApp(job.rid, { error: "No answer from the view in time: the action may still have happened." }), 600_000);
+    this.taken.set(job.rid, job);
+    w({ rid: job.rid, name: job.name, title: job.title, input: job.input });
+  }
+
+  /** the page's answer to a job: to the code waiting for it */
+  answerApp(rid: string, a: { result?: any; error?: string }): boolean {
+    const j = this.taken.get(rid);
+    if (!j) return false;
+    this.taken.delete(rid);
+    clearTimeout(j.t);
+    j.done(a.error !== undefined && a.error !== null ? { error: String(a.error) } : { result: a.result });
+    return true;
   }
 
   /** a call to a tool with a view: kept as running, its view fetched */
@@ -231,6 +332,39 @@ export class Gateway {
       return this.request("tools/call", { name: t.name, arguments: params?.arguments ?? {} });
     }
     if (method === "resources/read") return this.request("resources/read", { uri: String(params?.uri ?? "") });
+    const ok = (result: any) => ({ jsonrpc: "2.0" as const, id: null, result });
+    const call = String(params?.call ?? "");
+    if (method === "shepherdr/app-tools" && call) {
+      // the tools the page's view says it has now (none: it closed)
+      const tools = checkTools(params?.tools);
+      if (!tools?.length) { this.open.delete(call); return tools ? ok({ count: 0 }) : no("The view's tools are over Claude's limits (64 tools, 1 MiB, object input schemas)."); }
+      this.open.set(call, { call, label: String(params?.label ?? this.o.name).slice(0, 120), tools, seen: this.now() });
+      return ok({ count: tools.length });
+    }
+    if (method === "shepherdr/app-next" && call) {
+      // the page asks for the agent's next call to its view, and waits a while for one
+      const v = this.open.get(call);
+      if (v) v.seen = this.now();
+      const wait = Math.min(Math.max(Number(params?.wait) || 0, 0), 25_000);
+      // every page that shows it waits (a phone and a computer both may): the first takes the job
+      const job = await new Promise<any>((done) => {
+        const ws = this.waiters.get(call) ?? [];
+        this.waiters.set(call, [...ws, done]);
+        this.give(call);
+        setTimeout(() => {
+          const l = this.waiters.get(call) ?? [];
+          if (!l.includes(done)) return;
+          this.waiters.set(call, l.filter((x) => x !== done));
+          done(null);
+        }, wait);
+      });
+      if (v) v.seen = this.now();
+      return ok(job ? { job } : {});
+    }
+    if (method === "shepherdr/app-answer") {
+      const done = this.answerApp(String(params?.rid ?? ""), { result: params?.result, error: params?.error });
+      return done ? ok({}) : no("That call isn't waiting any more.");
+    }
     return no(`A view may not ask ${method}.`);
   }
 
@@ -342,7 +476,7 @@ export async function cli(argv: string[], data = DATA, out = (s: string) => proc
   let q: any = null;
   try { q = JSON.parse(Buffer.from(String(b ?? ""), "base64").toString("utf8")); } catch {}
   const method = String(q?.method ?? "");
-  if (method !== "tools/call" && method !== "resources/read") { out(JSON.stringify({ error: { code: -32601, message: `A view may not ask ${method}.` } }) + "\n"); return 0; }
+  if (method !== "tools/call" && method !== "resources/read" && !method.startsWith("shepherdr/app-")) { out(JSON.stringify({ error: { code: -32601, message: `A view may not ask ${method}.` } }) + "\n"); return 0; }
   if (!liveGateway(r)) { out(JSON.stringify({ closed: true, error: { code: -32000, message: "The agent that made this view has closed its link to the MCP server." } }) + "\n"); return 0; }
   out(JSON.stringify(await askGateway(r.gateway.sock, method, q?.params ?? {})) + "\n");
   return 0;
@@ -382,5 +516,8 @@ export async function main(argv = process.argv.slice(2)) {
   }).on("close", bye);
   process.on("SIGTERM", bye);
   process.on("SIGINT", bye);
+  // the agent's code for a view (app-tools.ts runCode) can leave a promise of its own failing with no one to hear it:
+  // said in the agent's MCP log, never the end of this link
+  process.on("unhandledRejection", (e) => { process.stderr.write(`shepherdr-mcp: ${String((e as Error)?.message ?? e)}\n`); });
 }
 

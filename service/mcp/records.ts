@@ -14,7 +14,7 @@ export const PROTOCOL = "2026-01-26";
 
 export type Csp = { connectDomains?: string[]; resourceDomains?: string[]; frameDomains?: string[]; baseUriDomains?: string[] };
 export type Permissions = { camera?: {}; microphone?: {}; geolocation?: {}; clipboardWrite?: {} };
-export type ResourceMeta = { csp?: Csp; permissions?: Permissions; domain?: string; prefersBorder?: boolean };
+export type ResourceMeta = { csp?: Csp; permissions?: Permissions; domain?: string; prefersBorder?: boolean; preferredDisplayMode?: string };
 
 export type CallRecord = {
   id: string;
@@ -190,10 +190,36 @@ export function matchCall(
 const origin = (d: unknown) => (typeof d === "string" && /^(https?|wss?):\/\/(\*\.)?[a-z0-9.-]+(:\d+)?$/i.test(d) ? d : null);
 const list = (ds: unknown) => (Array.isArray(ds) ? ds.map(origin).filter(Boolean).join(" ") : "");
 
+/** suffixes many owners share: a wildcard over one of them would let anyone's site in */
+const SHARED = new Set(["ts.net", "github.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "herokuapp.com", "appspot.com", "web.app", "firebaseapp.com", "azurewebsites.net", "cloudfront.net", "amazonaws.com", "fly.dev", "onrender.com", "glitch.me", "ngrok.io", "ngrok-free.app", "trycloudflare.com", "blogspot.com", "s3.amazonaws.com"]);
+const PRIVATE = /(^|\.)(localhost|local|internal|intranet|lan|home|corp|private|test|invalid|example|arpa)$/;
+
+/** a site a view may embed (_meta.ui.csp.frameDomains), as Claude takes them: https only, no path; an exact host, with
+ *  a port or not, or *.domain for its subdomains (never a shared suffix or a bare top-level one). Never an IP address,
+ *  localhost or a private-network name (app.internal, nas.local, a single word); a machine on the person's own tailnet
+ *  (its MagicDNS name) is fine: only they can reach it, as the app itself. Anything else is left out. */
+export function frameOrigin(d: unknown): string | null {
+  if (typeof d !== "string") return null;
+  const m = /^https:\/\/(\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(:\d{1,5})?$/i.exec(d.trim());
+  if (!m) return null;
+  const host = m[2].toLowerCase();
+  if (/^[\d.]+$/.test(host) || PRIVATE.test(host)) return null;
+  const labels = host.split(".");
+  if (m[1]) {
+    // *.example.com: at least two labels, not a shared suffix, not a country's second level (co.uk, com.au)
+    if (labels.length < 2 || SHARED.has(host) || (labels.length === 2 && labels[0].length <= 3 && labels[1].length === 2)) return null;
+  }
+  return `https://${m[1] ?? ""}${host}${m[3] ?? ""}`;
+}
+
+/** whether a server's views want an origin of their own (view-origins.ts): they name a domain, or embed sites */
+export const wantsOrigin = (meta: ResourceMeta | undefined | null) => !!meta && (typeof meta.domain === "string" && /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i.test(meta.domain) || (Array.isArray(meta.csp?.frameDomains) && meta.csp!.frameDomains!.some((d) => frameOrigin(d))));
+
 /** the CSP a view runs under, from its resource's _meta.ui.csp: the spec's restrictive default, opened only for the
  *  origins it declares (never wider) */
 export function cspOf(csp: Csp | undefined | null): string {
-  const res = list(csp?.resourceDomains), con = list(csp?.connectDomains), fr = list(csp?.frameDomains), base = list(csp?.baseUriDomains);
+  const res = list(csp?.resourceDomains), con = list(csp?.connectDomains), base = list(csp?.baseUriDomains);
+  const fr = Array.isArray(csp?.frameDomains) ? [...new Set(csp!.frameDomains!.map(frameOrigin).filter(Boolean))].join(" ") : "";
   const with_ = (s: string) => (res ? `${s} ${res}` : s);
   return [
     "default-src 'none'",

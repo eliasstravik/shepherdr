@@ -4,8 +4,9 @@
 // screen does; a mouse's double click still puts the size back. With the pane on the left its edge drags the other way.
 import type { PointerEvent as RPE } from 'react'
 
-type Edge = 'side' | 'pane' | 'term'
-const VAR: Record<Edge, string> = { side: '--side-w', pane: '--pane-w', term: '--term-h' }
+// app: the edge of a wide pane (an MCP App's view beside the chat), kept apart from the other panes' width
+type Edge = 'side' | 'pane' | 'app' | 'term'
+const VAR: Record<Edge, string> = { side: '--side-w', pane: '--pane-w', app: '--app-w', term: '--term-h' }
 const KEY = 'shepherdr.sizes'
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
@@ -24,11 +25,12 @@ function save(sizes: Partial<Record<Edge, number>>) {
   }
 }
 
-/** The limits: the list 180 px to 40% of the window (at most 440), the pane 280 px to 60% (at most 820), the terminal
- *  80 px up to the chat's height less room for the message box. */
+/** The limits: the list 180 px to 40% of the window (at most 440), the pane 280 px to 60% (at most 820), a wide pane
+ *  320 px to 70%, the terminal 80 px up to the chat's height less room for the message box. */
 export function limit(edge: Edge, v: number, width: number, chatHeight: number): number {
   if (edge === 'side') return clamp(v, 180, Math.min(440, width * 0.4))
   if (edge === 'pane') return clamp(v, 280, Math.min(820, width * 0.6))
+  if (edge === 'app') return clamp(v, 320, Math.max(320, width * 0.7))
   return clamp(v, 80, Math.max(80, chatHeight - 260))
 }
 
@@ -93,7 +95,7 @@ export function edge(which: Edge, onDoubleTap?: () => void) {
       const move = (ev: PointerEvent) => {
         far = Math.max(far, Math.hypot(ev.clientX - x0, ev.clientY - y0))
         if (touch && far < TAP_PX) return
-        const raw = which === 'side' ? ev.clientX - shell.left : which === 'pane' ? (paneLeft !== null ? ev.clientX - paneLeft : shell.right - ev.clientX) : t0 + (y0 - ev.clientY)
+        const raw = which === 'side' ? ev.clientX - shell.left : which === 'pane' || which === 'app' ? (paneLeft !== null ? ev.clientX - paneLeft : shell.right - ev.clientX) : t0 + (y0 - ev.clientY)
         last = limit(which, raw, shell.width, chatH)
         document.documentElement.style.setProperty(VAR[which], `${last}px`)
       }

@@ -126,7 +126,41 @@ the machine link, and a view's own calls go back to that machine's gateway after
 ## What you see
 
 - A card under the call: the server and tool, then the view, as high as the view asks.
-- The expand button (or the view's own) shows it full screen; the shrink button or Esc brings it back.
+- Full screen, as Claude shows it (Claude's "interactive connectors", Nov 2026): on a computer or tablet the view opens
+  in a panel beside the chat, which keeps working (you write, the agent answers, the view keeps its state and keeps
+  getting its results). Drag the edge to size it (half the window until you do; kept on the device); its X or the
+  card's shrink button brings it back into the chat. One panel at a time: another view's expand takes it. On a phone
+  the view takes the screen, with the message box at its foot and the agent's newest reply above it (tap it, or the
+  shrink button, for the chat). The view always hears `displayMode: "fullscreen"` and its real size
+  (`containerDimensions`), live.
+- A view goes full screen only right after a click in it (as hosts ask); back into the chat at any time.
+- A view that prefers it (`_meta.ui.preferredDisplayMode: "fullscreen"` on its resource's content, Claude's extension)
+  opens beside the chat on its own once, when the agent has just called it and it didn't fail, on a wide window, while
+  the panel is free or shows the same server's view (a new call of the same server replaces it), and not after you
+  closed the panel in that chat. A view with no inline mode shows as a card that opens it.
+- **App tools**: a view can have tools of its own (it answers `tools/list` and `tools/call`, and says
+  `notifications/tools/list_changed`). While it is open, the agent that made it can use them. The agent's tool list
+  stays as small as the server made it (no tool per view tool), in Code Mode, as Singular's search, execute, show:
+  - a server with its own `search` and `execute`: `search`'s answer also lists the open view's tools (`view.<name>`);
+    code given to `execute` that uses `view.` runs in `shepherdr-mcp`, `await view.add_card({...})` going to the view;
+    code without it goes to the server as before;
+  - any other server that shows views gets one tool more, `view_execute`: the same code, with `view.search("words")`.
+  Each call asks you in the chat first, like Claude: the tool's name (the view's own title beside it), its input,
+  **No**, **Always allow** (that tool of that server, from then on) or **Allow once**. Claude's limits: 64 tools, 1 MiB
+  of definitions, names of letters, digits, `.`, `_`, `-`, object input schemas (64 KiB at most), 45 s for the view's
+  answer after your yes, 100,000 characters of answer. A closed view's tools go after 45 s; the agent hears so.
+- **Embedded sites**: a view may show a site inside it (`_meta.ui.csp.frameDomains`): `https` only, an exact host (a
+  port if it likes) or `*.domain`; never an IP address, `localhost`, a private-network name (`app.internal`,
+  `nas.local`, one word) or a wildcard over a shared suffix (`*.co.uk`, Tailscale's own suffix, `*.github.io`). A machine on
+  your own tailnet (its MagicDNS name) is fine: only you can reach it.
+- **An origin of its own** (`_meta.ui.domain`, and any view that embeds sites): the server's views run at a private
+  tailnet origin of their own, `https://<this machine>:<port>` (21000 and up, tailnet only, never funnel), the same
+  every time, so their storage stays and a site they embed can name it in `frame-ancestors`. Still sandboxed (no
+  moving the app's page, no dialogs or downloads of their own), framed only by the app. Cookies don't keep to a port:
+  another server's view with an origin of its own on the same machine could read a cookie one sets. Views that need
+  neither stay in the sandbox with no origin, as before. Without Tailscale they stay there too.
+- **Downloads** (`ui/download-file`): the view's files (text or base64, never a link) are saved once you say
+  **Download**; a file type that runs on its own (`.exe`, `.dmg`, `.js`, `.jar`…) refuses the whole request.
 - A view that has nothing to show for a call (it reports no height) folds away.
 - A view that wants to run a tool asks first: **Allow once**, **Always** (that tool, from then on) or **No**.
 - A view's words for the chat go into the message box for you to send; a link it opens asks first when the browser
@@ -177,6 +211,14 @@ Shepherdr service ─────────────┘ /api/mcp-apps/on/<m
   `shepherdr-task machines sync` copies it and the launcher to `~/.local/share/shepherdr-tools/mcp/`, linked from `~/.local/bin`.
 - `service/mcp/http.ts`: the Streamable HTTP link for `shepherdr-mcp --url` (POST each message, JSON or event-stream
   replies, the server's GET stream, DELETE at the end) and `--probe`.
+- `service/mcp/app-tools.ts`: app tools. The page lists the open view's tools to the agent's gateway
+  (`POST /api/mcp-apps/<id>/app {op:"tools"}`), waits for the agent's calls (`{op:"next"}`, 20 s at a time) and sends
+  the view's answers (`{op:"answer"}`); the same goes over `shepherdr-mcp --call` for another machine. The agent's code
+  for a view runs in a worker thread of `shepherdr-mcp`, ended when its time is up, in a context of its own that holds
+  nothing of `shepherdr-mcp`'s: only strings cross, and eval is off.
+- `service/view-origins.ts`: a server's views' own origin, shared on the tailnet as "Open as page" is.
+- `web/demo/board/`: a small server with a view that uses all of this (search, execute, show; app tools, full screen it
+  prefers, an embedded site, a download, a link and a message): `shepherdr-mcp board -- node web/demo/board/server.mjs`.
 - Not yet: `ui/update-model-context` reaching the agent, and plugins that the wrap leaves as they are (a
   repository's Claude Code plugin, one with saved options or its own data folder, a Codex plugin server using
   `${PLUGIN_ROOT}`). Never: servers with a sign-in (above).

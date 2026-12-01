@@ -27,6 +27,8 @@ export interface Host {
   message(text: string): Promise<void>
   /** the host shows the view in this mode now -> the mode it is in */
   setMode(mode: DisplayMode): DisplayMode
+  /** the person clicked in the view a moment ago: full screen only follows their click (none: always) */
+  gesture?(): boolean
   resize(height: number | undefined, width: number | undefined): void
   context(): Record<string, unknown>
   log?(params: unknown): void
@@ -34,6 +36,10 @@ export interface Host {
   ready?(): void
   /** the view asks to be closed */
   close?(): void
+  /** the view's files for the person (ui/download-file): resolves once they are saved, throws when refused */
+  download?(params: unknown): Promise<void>
+  /** the view has tools of its own (app tools), or they changed: the host lists them again (listTools) */
+  toolsChanged?(): void
 }
 
 const err = (code: number, message: string) => ({ code, message })
@@ -46,6 +52,8 @@ export class Bridge {
   resultSent = false
   mode: DisplayMode = 'inline'
   appModes: DisplayMode[] | null = null
+  /** the view said it has tools of its own (appCapabilities.tools) */
+  appTools = false
   private n = 0
   private waiting = new Map<string | number, (m: Rpc) => void>()
 
@@ -86,6 +94,7 @@ export class Bridge {
     this.inputSent = false
     this.resultSent = false
     this.appModes = null
+    this.appTools = false
     for (const w of this.waiting.values()) w({ jsonrpc: '2.0', result: {} })
     this.waiting.clear()
     this.sendResource()
@@ -102,6 +111,7 @@ export class Bridge {
       serverResources: {},
       logging: {},
       message: { text: {} },
+      ...(this.host.download ? { downloadFile: {} } : {}),
       sandbox: { csp: this.call.csp ?? {}, permissions: this.call.permissions ?? {} },
     }
   }
@@ -114,6 +124,7 @@ export class Bridge {
         if (this.initialized) this.ready = this.inputSent = this.resultSent = false
         const modes = p?.appCapabilities?.availableDisplayModes
         this.appModes = Array.isArray(modes) ? modes : null
+        this.appTools = !!p?.appCapabilities?.tools
         this.initialized = true
         return {
           protocolVersion: SUPPORTED.has(p?.protocolVersion) ? p.protocolVersion : PROTOCOL,
@@ -142,13 +153,20 @@ export class Bridge {
       }
       case 'ui/request-display-mode': {
         const want = p?.mode as DisplayMode
-        // only a mode the view said it has, and the host has (inline, fullscreen); else the one it is in
-        const can = (want === 'inline' || want === 'fullscreen') && (!this.appModes || this.appModes.includes(want))
+        // only a mode the view said it has, and the host has (inline, fullscreen); else the one it is in. Full screen
+        // only right after a click in the view, as hosts ask (a view can't take the screen on its own); back to inline
+        // any time
+        const can = (want === 'inline' || want === 'fullscreen') && (!this.appModes || this.appModes.includes(want)) && (want !== 'fullscreen' || (this.host.gesture?.() ?? true))
         if (can && want !== this.mode) {
           this.mode = this.host.setMode(want)
           this.contextChanged({ displayMode: this.mode })
         }
         return { mode: this.mode }
+      }
+      case 'ui/download-file': {
+        if (!this.host.download) throw err(-32601, 'Method not found: ui/download-file')
+        await this.host.download(p)
+        return {}
       }
       // kept by the view's own words, not given to the agent: the host doesn't say it can (hostCapabilities)
       case 'ui/update-model-context':
@@ -163,6 +181,11 @@ export class Bridge {
         this.ready = true
         this.host.ready?.()
         this.sendToolData()
+        if (this.appTools) this.host.toolsChanged?.()
+        return
+      case 'notifications/tools/list_changed':
+        this.appTools = true
+        this.host.toolsChanged?.()
         return
       case 'ui/notifications/size-changed':
         this.host.resize(typeof p?.height === 'number' ? p.height : undefined, typeof p?.width === 'number' ? p.width : undefined)
@@ -204,6 +227,38 @@ export class Bridge {
 
   contextChanged(ctx: Record<string, unknown>) {
     if (this.ready) this.post({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: ctx })
+  }
+
+  /** a request of the host's to the view -> its answer; throws on its error, on no answer within `wait` ms, or when the
+   *  view loaded afresh meanwhile */
+  ask(method: string, params: unknown, wait: number): Promise<any> {
+    if (!this.ready) return Promise.reject(new Error("The view isn't ready."))
+    const id = `host-${++this.n}`
+    return new Promise((done, no) => {
+      const t = setTimeout(() => {
+        this.waiting.delete(id)
+        no(new Error("The view didn't answer in time: the action may still have happened."))
+      }, wait)
+      this.waiting.set(id, (m) => {
+        clearTimeout(t)
+        if (m.error) no(new Error(m.error.message || 'The view failed.'))
+        else if (m.id === undefined) no(new Error('The view loaded again before it answered.'))
+        else done(m.result)
+      })
+      this.post({ jsonrpc: '2.0', id, method, params })
+    })
+  }
+
+  /** the view's own tools (app tools: tools/list, host to view) */
+  async listTools(): Promise<any[]> {
+    if (!this.appTools) return []
+    const r = await this.ask('tools/list', {}, 10_000)
+    return Array.isArray(r?.tools) ? r.tools : []
+  }
+
+  /** one of the view's own tools, run by the view (45 s, as Claude gives it) */
+  callTool(name: string, args: unknown, wait = 45_000): Promise<any> {
+    return this.ask('tools/call', { name, arguments: args ?? {} }, wait)
   }
 
   /** before the view goes (spec: ui/resource-teardown, and wait a little for its answer) */

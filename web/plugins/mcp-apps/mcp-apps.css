@@ -21,8 +21,11 @@
 .mcpv-q{font-size:14px;line-height:20px;color:var(--fg);overflow-wrap:anywhere}
 .mcpv-q code{display:block;margin-top:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:18px;color:var(--sub);max-height:72px;overflow:auto}
 .mcpv-ask .acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
-.mcpv.full{position:fixed;inset:0;z-index:61;max-width:none;margin:0;border:0;border-radius:0;grid-template-rows:auto 1fr auto;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.mcpv.full{position:fixed;inset:0;z-index:19;max-width:none;margin:0;border:0;border-radius:0;grid-template-rows:auto 1fr auto;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .mcpv.full .mcpv-b{height:auto;min-height:0}
+/* over the screen, the message box stays at its foot: the person writes to the agent without leaving the view. Under
+   the app's layer (z 20), so the box's own menus and lists open over the view */
+.mcpv-f{padding:8px var(--gut,12px) 8px;border-top:1px solid var(--line);background:var(--canvas)}
 /* full screen is a layer of its own over the chat: solid with its header line even for a view that asked for no border
    (Workbench's), else the chat's own header showed through under the view's name */
 .mcpv.full.bare{background:var(--canvas)}
@@ -34,3 +37,17 @@
 .scroll:has(.mcpv.full){mask:none!important;-webkit-mask:none!important}
 .mcpv.mcpv-none{margin:0;border:0;opacity:0;pointer-events:none}
 .mcpv.mcpv-none .mcpv-h{display:none}
+/* beside the chat (dock.ts): the card stays in the chat as its header only, and the view's frame is laid over the
+   pane's place, fixed, under the edges (z 15) and the app's layer (z 20) */
+.mcpv.docked .mcpv-b{z-index:14;background:var(--canvas)}
+.mcpv.docked .mcpv-h{border-bottom:0}
+.scroll:has(.mcpv.docked){mask:none!important;-webkit-mask:none!important}
+.mcpd{flex:1;min-height:0;border-top:1px solid var(--line)}
+/* a view with no inline mode: a card in the chat that opens it beside the chat */
+.mcpv-b.mcpv-card{overflow:hidden}
+.mcpv-open{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border:0;background:none;color:var(--fg);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+@media (hover:hover){.mcpv-open:hover{background:var(--well)}}
+/* over the screen: the agent's newest reply, two lines at most, above the message box; a tap goes back to the chat */
+.mcpv-last{display:flex;align-items:flex-start;gap:8px;width:100%;margin:0 0 8px;padding:8px 10px;border:0;border-radius:10px;background:var(--well);color:var(--sub);font:inherit;font-size:14px;line-height:20px;text-align:left;cursor:pointer}
+.mcpv-last span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mcpv-last .s16{flex:none;margin-top:2px}

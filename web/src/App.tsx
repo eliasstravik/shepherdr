@@ -249,11 +249,12 @@ export function App() {
   const swap = !ui.phone && !!ui.pane && side === 'right'
   const Search = registry.views.search
   const Middle = registry.middle.find((m) => m.when(ui))
+  const wide = !ui.phone && !!registry.panes.find((p) => p.id === ui.pane)?.wide
   return (
     <div className={cx('app', ui.phone && 'phone', (ui.phone || coarse) && 'tap')}>
       <div className="device">
         {registry.topBars.map((V, i) => <V key={i} />)}
-        <div className={cx('shell', ui.pane && 'has-pane', hidden && 'noside', swap && 'swap')}>
+        <div className={cx('shell', ui.pane && 'has-pane', wide && 'wide-pane', hidden && 'noside', swap && 'swap')}>
           {!ui.phone && !hidden && (
             <nav className="side" aria-label="Spaces">
               <List snap={snap} />
@@ -267,7 +268,7 @@ export function App() {
             ),
           )}
           <div className="rz rzs" {...edge('side')} />
-          <div className="rz rzp" {...edge('pane', swapSides)} />
+          <div className="rz rzp" {...edge(wide ? 'app' : 'pane', swapSides)} />
         </div>
         {ui.phone && <Bar snap={snap} />}
         <div className="layer">

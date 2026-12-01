@@ -76,6 +76,8 @@ export interface Pane {
   id: string
   /** fills the right-hand pane (the whole screen on a phone): header, body and foot are its own */
   View: FC
+  /** it wants room (an MCP App's view beside the chat): its own width, about half the window until dragged */
+  wide?: boolean
 }
 
 export interface SettingsSection {

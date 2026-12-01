@@ -1,0 +1,71 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Board</title>
+<style>
+:root{color-scheme:light dark;--fg:#171717;--sub:#666;--line:#e5e5e5;--bg:#fff;--card:#f5f5f5;--acc:#2563eb}
+:root[data-theme=dark]{--fg:#e5e5e5;--sub:#a3a3a3;--line:#2a2a2a;--bg:#111;--card:#1c1c1c;--acc:#60a5fa}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 var(--font-sans,system-ui,sans-serif)}
+header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line)}
+header b{flex:1;font-size:15px}
+button{font:inherit;font-size:13px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);cursor:pointer}
+main{padding:12px 14px;display:grid;gap:8px}
+.card{padding:8px 10px;border-radius:8px;background:var(--card)}
+.card.new{outline:2px solid var(--acc)}
+.card.hi{background:var(--acc);color:#fff}
+small{color:var(--sub)}
+iframe.site{width:100%;height:220px;border:1px solid var(--line);border-radius:8px;background:#fff}
+</style></head>
+<body>
+<header><b id="t">Board</b>
+<button id="ex">Expand ⤢</button><button id="dl">Download</button><button id="ln">Open link</button><button id="ask">Ask the agent</button><button id="site">Embedded site</button></header>
+<main><div id="cards"></div><small id="room"></small><small id="said"></small></main>
+<script>
+// a hand-written MCP Apps view (spec 2026-01-26): JSON-RPC over postMessage with the host
+var id = 0, wait = {}, mode = "inline", cards = [], fresh = {}, origin = self.origin
+function rpc(method, params) { return new Promise(function (ok) { var i = ++id; wait[i] = ok; parent.postMessage({ jsonrpc: "2.0", id: i, method: method, params: params || {} }, "*") }) }
+function note(method, params) { parent.postMessage({ jsonrpc: "2.0", method: method, params: params || {} }, "*") }
+function answer(i, result, error) { parent.postMessage(error ? { jsonrpc: "2.0", id: i, error: error } : { jsonrpc: "2.0", id: i, result: result }, "*") }
+function draw() {
+  document.getElementById("cards").innerHTML = cards.map(function (c) { return '<div class="card' + (fresh[c.id] ? " new" : "") + (c.hi ? " hi" : "") + '">' + c.id + ". " + c.text.replace(/</g, "&lt;") + "</div>" }).join("")
+  size()
+}
+function size() { note("ui/notifications/size-changed", { height: document.documentElement.scrollHeight }) }
+function context(c) {
+  if (!c) return
+  if (c.theme) document.documentElement.dataset.theme = c.theme
+  if (c.displayMode) { mode = c.displayMode; document.getElementById("ex").textContent = mode === "fullscreen" ? "Back ⤡" : "Expand ⤢" }
+  var d = c.containerDimensions
+  if (d) document.getElementById("room").textContent = mode + " · " + (d.width || "?") + "×" + (d.height || d.maxHeight || "?") + " · origin " + origin
+}
+// the view's own tools, for the agent while it is open (app tools)
+var TOOLS = [
+  { name: "add_card", title: "Add a card", description: "Adds a card to the board on screen", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
+  { name: "highlight", title: "Highlight a card", description: "Marks a card on screen", inputSchema: { type: "object", properties: { id: { type: "number" } }, required: ["id"] } },
+  { name: "list_cards", title: "List the cards", description: "The cards on screen now", inputSchema: { type: "object" } },
+]
+function run(name, a) {
+  if (name === "list_cards") return { content: [{ type: "text", text: cards.map(function (c) { return c.id + ". " + c.text }).join("\n") }], structuredContent: { cards: cards } }
+  if (name === "add_card") { var c = { id: cards.length + 1, text: String(a.text || "") }; cards.push(c); fresh[c.id] = 1; draw(); return { content: [{ type: "text", text: "Added card " + c.id }], structuredContent: c } }
+  if (name === "highlight") { var h = cards.filter(function (c) { return c.id === a.id })[0]; if (!h) return { content: [{ type: "text", text: "No card " + a.id }], isError: true }; cards.forEach(function (c) { c.hi = c === h }); draw(); return { content: [{ type: "text", text: "Highlighted " + a.id }] } }
+  return null
+}
+addEventListener("message", function (e) {
+  var d = e.data
+  if (!d || d.jsonrpc !== "2.0") return
+  if (d.id !== undefined && !d.method && wait[d.id]) { wait[d.id](d.result || d.error || {}); delete wait[d.id]; return }
+  if (d.method === "tools/list") return answer(d.id, { tools: TOOLS })
+  if (d.method === "tools/call") { var r = run(d.params.name, d.params.arguments || {}); return r ? answer(d.id, r) : answer(d.id, null, { code: -32602, message: "No tool " + d.params.name }) }
+  if (d.method === "ui/resource-teardown") return answer(d.id, {})
+  if (d.method === "ui/notifications/host-context-changed") return context(d.params)
+  if (d.method === "ui/notifications/tool-result") { var s = d.params.structuredContent || {}; if (s.cards) cards = s.cards.slice(); if (s.title) document.getElementById("t").textContent = s.title; draw() }
+})
+var ready = rpc("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "board", version: "1" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"], tools: { listChanged: true } } }).then(function (r) {
+  context(r.hostContext)
+  note("ui/notifications/initialized")
+  new ResizeObserver(size).observe(document.body)
+})
+document.getElementById("ex").onclick = function () { rpc("ui/request-display-mode", { mode: mode === "fullscreen" ? "inline" : "fullscreen" }).then(function (r) { context({ displayMode: r.mode }) }) }
+document.getElementById("dl").onclick = function () { rpc("ui/download-file", { contents: [{ type: "resource", resource: { uri: "file:///board.csv", mimeType: "text/csv", text: "id,text\n" + cards.map(function (c) { return c.id + "," + JSON.stringify(c.text) }).join("\n") } }] }).then(function (r) { document.getElementById("said").textContent = r && r.message ? "Download: " + r.message : "Downloaded" }) }
+document.getElementById("ln").onclick = function () { rpc("ui/open-link", { url: "https://example.com/" }) }
+document.getElementById("ask").onclick = function () { rpc("ui/message", { role: "user", content: [{ type: "text", text: "Which card should I do first?" }] }) }
+document.getElementById("site").onclick = function () { var f = document.querySelector("iframe.site"); if (f) { f.remove(); size(); return } f = document.createElement("iframe"); f.className = "site"; f.src = "https://example.com/"; document.querySelector("main").appendChild(f); f.onload = size }
+</script></body></html>

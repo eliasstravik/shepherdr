@@ -248,8 +248,9 @@ for (const c of CASES) for (const where of ["mac", "vm"] as Where[]) {
     const run = await callShow(m, spec, board);
     try {
       if (run) {
-        // the agent sees the same tools and the same answer: behind shepherdr-mcp only the view's own tool is left out
-        expect(run.tools).toEqual(c.view ? ["show", "plain"] : ["show", "refresh", "plain"]);
+        // the agent sees the same tools and the same answer: behind shepherdr-mcp the view's own tool is left out, and one
+        // tool for the open views' tools comes in (the server has no search and execute of its own: app-tools.ts)
+        expect(run.tools).toEqual(c.view ? ["show", "plain", "view_execute"] : ["show", "refresh", "plain"]);
         expect(run.answer.result.structuredContent).toMatchObject({ tool: "show", args: { board } });
       }
       const got = await chatGets(m, where, board, server);

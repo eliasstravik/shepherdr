@@ -15,13 +15,20 @@ a.plain{color:inherit}
 <main><h2>Waiting for you · 0</h2>
 <p>A plain link to its server: <a class="plain" href="http://127.0.0.1:4100/approvals/waiting" target="_blank">Waiting for you</a></p>
 <p>A server that stopped: <a class="plain" href="http://127.0.0.1:4999/" target="_blank">Old dev server</a></p>
+<p><button id="n">Picked 0</button> <small id="room"></small></p>
 </main></div>
 <script>
 // a stand-in view for the demo, speaking just enough of the MCP Apps protocol (as Workbench's views do)
 var id = 0, wait = {}, mode = "inline"
 function rpc(method, params) { return new Promise(function (r) { var i = ++id; wait[i] = r; parent.postMessage({ jsonrpc: "2.0", id: i, method: method, params: params || {} }, "*") }) }
-addEventListener("message", function (e) { var d = e.data; if (d && d.id && wait[d.id]) { wait[d.id](d.result || {}); delete wait[d.id] } })
-var ready = rpc("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "demo", version: "1" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } }).then(function () {
+// what the host says of the room the view has (hostContext): its mode and size, shown so a full screen's size can be seen
+function said(c) { if (!c) return; if (c.displayMode) { mode = c.displayMode; document.getElementById("ex").textContent = mode === "fullscreen" ? "Back to the chat ⤡" : "Expand ⤢" } var d = c.containerDimensions; if (d) document.getElementById("room").textContent = mode + " · " + (d.width || "?") + "×" + (d.height || d.maxHeight || "?") }
+addEventListener("message", function (e) { var d = e.data; if (d && d.method === "ui/notifications/host-context-changed") said(d.params); if (d && d.id && wait[d.id]) { wait[d.id](d.result || {}); delete wait[d.id] } })
+// a little state of its own: it stays as the view moves beside the chat and back (a reloaded view would start at 0)
+var picked = 0
+document.getElementById("n").onclick = function () { picked++; this.textContent = "Picked " + picked }
+var ready = rpc("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "demo", version: "1" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } }).then(function (r) {
+  said(r.hostContext)
   parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*")
   var size = function () { parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height: document.documentElement.scrollHeight } }, "*") }
   size(); new ResizeObserver(size).observe(document.body)
