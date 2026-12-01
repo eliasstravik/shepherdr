@@ -129,6 +129,9 @@ test("code for the view: told apart from the server's own, run as Code Mode runs
   expect((await runCode("const a = await view.n({ v: 1 }); console.log('a', a); return a + 1", view))).toEqual({ value: 3, logs: ["a 2"] });
   expect((await runCode("throw new Error('no')", view)).error).toBe("no");
   expect((await runCode("await new Promise(() => {})", view, 50)).error).toBe("The code ran out of time.");
+  // a loop that never gives the thread back is ended too: the agent's link stays
+  expect((await runCode("(async () => { for (;;) await 0 })()", view, 300)).error).toBe("The code ran out of time.");
+  expect((await runCode("for (;;) {}", view, 300)).error).toBe("The code ran out of time.");
   // nothing of shepherdr-mcp's own is handed to it
   expect((await runCode("typeof process + typeof require", view)).value).toBe("undefinedundefined");
 });

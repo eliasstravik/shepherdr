@@ -5,6 +5,9 @@ test("a file's name is its uri's last part, with Claude's characters made _", ()
   expect(nameOf('file:///reports/q3%20board.csv')).toBe('q3_20board.csv')
   expect(nameOf('ui://x/a:b*c.txt?v=1')).toBe('a_b_c.txt')
   expect(nameOf('ui://x/')).toBe('x')
+  // a name that would show as .pdf but is .exe, and Windows' trailing dots
+  expect(nameOf('ui://x/report\u202Efdp.exe')).toBe('reportfdp.exe')
+  expect(nameOf('ui://x/run.exe. . ')).toBe('run.exe')
 })
 
 test('text and base64 files are taken; a resource_link or a file that runs on its own refuses the whole request', () => {

@@ -11,7 +11,7 @@
 // machine (the agent's own code, as its shell's would): it has `view` and `console`, nothing of the server's own tools. Limits as Claude's: 64 tools a view, 1 MiB of definitions, names of letters,
 // digits, . _ - up to 128, an object input schema up to 64 KiB, 45 s for the view's answer after the yes, 100,000
 // characters of result text.
-import { createContext, Script } from "node:vm";
+import { Worker } from "node:worker_threads";
 import { stable } from "./records.ts";
 
 export const PREFIX = "view.";
@@ -80,68 +80,80 @@ export function codeOf(args: any): string | null {
 
 const fmt = (v: unknown) => (typeof v === "string" ? v : (() => { try { return JSON.stringify(v); } catch { return String(v); } })());
 
-// what runs in the code's own context first: `view` and `console` made there, so the code holds nothing of
-// shepherdr-mcp's (a function or object from outside would lead back to its Function, and so to the process). The one
-// way out is `send` (a string, an id and a string in; nothing back), kept in a closure the code can't reach.
+// The agent's code runs in a worker thread of its own, ended when its time is up (a loop that never ends can't hold
+// this link), and inside it in a context of its own that holds nothing of the worker's: `view` and `console` are
+// made there, so no function or object from outside leads back to a Function and so to the process. The one way out is
+// `send` (strings and a number in, nothing back), kept in a closure the code can't reach; eval and new Function are off.
 const SETUP = `"use strict";
 (() => {
   const send = globalThis.__send; delete globalThis.__send;
   const waiting = new Map(); let n = 0;
   const text = (v) => { try { return typeof v === "string" ? v : JSON.stringify(v); } catch { return String(v); } };
-  const log = (...a) => { send("log", 0, a.map(text).join(" ")); };
+  const log = (...a) => { send("\u0000log", 0, a.map(text).join(" ")); };
   globalThis.console = Object.freeze({ log, info: log, warn: log, error: log });
   globalThis.view = new Proxy({}, { get(_o, k) {
     if (typeof k !== "string" || k === "then") return undefined;
     return (input) => new Promise((ok, no) => { const id = ++n; waiting.set(id, { ok, no }); send(k, id, JSON.stringify(input === undefined ? {} : input)); });
   } });
+  globalThis.__end = (bad, j) => send("\u0000done", bad, j);
   return (id, good, json) => { const w = waiting.get(id); if (!w) return; waiting.delete(id); if (good) w.ok(JSON.parse(json)); else w.no(new Error(json)); };
 })()`;
 
-/** Runs the agent's code with `view` (and `console`), as Code Mode's execute does: an expression, an async arrow
- *  function, or a body with `return`. -> what it returned, what it logged, or the error it threw. The code runs in a
- *  context of its own that only strings and numbers cross into (SETUP), with eval and new Function off; the code is the
- *  agent's own, but a sandboxed agent mustn't reach more through it than `view`. */
-export async function runCode(code: string, view: object, timeout = 600_000): Promise<{ value?: unknown; logs: string[]; error?: string }> {
-  const logs: string[] = [];
-  let end: (r: { value?: unknown; error?: string }) => void = () => {};
-  const ended = new Promise<{ value?: unknown; error?: string }>((r) => (end = r));
-  let back: ((id: number, good: boolean, json: string) => void) | null = null;
-  const reply = (id: number, good: boolean, json: string) => { try { back?.(id, good, json); } catch {} };
-  // never throws, never hands anything back: only what comes in is used, as strings
-  const send = (what: unknown, id: unknown, json: unknown) => {
-    try {
-      const k = String(what), n = Number(id), body = String(json);
-      if (k === "log") return void logs.push(body);
-      if (k === "\u0000done") return void end(n ? { error: body } : { value: body === "\u0000none" ? undefined : JSON.parse(body) });
-      const fn = (view as any)[k];
-      if (typeof fn !== "function") return void reply(n, false, `view.${k} isn't a tool of the open view.`);
-      let input: unknown = {};
-      try { input = JSON.parse(body); } catch {}
-      Promise.resolve().then(() => fn.call(view, input)).then(
-        (v: unknown) => reply(n, true, JSON.stringify(v === undefined ? null : v)),
-        (e: unknown) => reply(n, false, String((e as Error)?.message ?? e)),
-      ).catch(() => {});
-    } catch {}
-  };
-  const box: Record<string, unknown> = Object.create(null);
+/** the worker: takes { code }, runs it as Code Mode's execute does, says each view call, log and the end */
+const WORKER = `const { parentPort } = require("node:worker_threads");
+const { createContext, Script } = require("node:vm");
+let back = null;
+parentPort.on("message", (m) => {
+  if (m.t === "reply") { try { back && back(m.id, m.good, m.json); } catch {} return; }
+  const send = (k, id, json) => { try { parentPort.postMessage({ t: "send", k: String(k), id: Number(id), json: String(json) }); } catch {} };
+  const box = Object.create(null);
   box.__send = send;
   const ctx = createContext(box, { codeGeneration: { strings: false, wasm: false } });
-  let run: Script;
-  const wrap = (inner: string) => `"use strict"; (async () => ${inner})().then((v) => typeof v === "function" ? v() : v).then((v) => { let j; try { j = v === undefined ? "\u0000none" : JSON.stringify(v); } catch { j = JSON.stringify(String(v)); } __end(0, j === undefined ? "\u0000none" : j); }, (e) => __end(1, String(e && e.message || e)));`;
-  try { run = new Script(wrap(`(\n${code}\n)`)); } catch {
-    try { run = new Script(wrap(`{\n${code}\n}`)); } catch (e) { return { logs, error: `The code doesn't parse: ${(e as Error).message}` }; }
+  const wrap = (inner) => '"use strict"; (async () => ' + inner + ')().then((v) => typeof v === "function" ? v() : v).then((v) => { let j; try { j = v === undefined ? "\\u0000none" : JSON.stringify(v); } catch { j = JSON.stringify(String(v)); } __end(0, j === undefined ? "\\u0000none" : j); }, (e) => __end(1, String(e && e.message || e)));';
+  let run;
+  try { run = new Script(wrap("(\\n" + m.code + "\\n)")); } catch {
+    try { run = new Script(wrap("{\\n" + m.code + "\\n}")); } catch (e) { return send("\\u0000done", 1, "The code doesn't parse: " + e.message); }
   }
-  let t: ReturnType<typeof setTimeout> | undefined;
   try {
-    back = new Script(SETUP).runInContext(ctx, { timeout: 1000 });
-    // the end goes out by the same one way, under a name the code can't see before it runs
-    new Script(`"use strict"; globalThis.__end = ((s) => (bad, j) => s("\u0000done", bad, j))(globalThis.__send2); delete globalThis.__send2;`).runInContext(Object.assign(ctx, { __send2: send }), { timeout: 1000 });
+    back = new Script(${JSON.stringify(SETUP)}).runInContext(ctx, { timeout: 1000 });
     run.runInContext(ctx, { timeout: 5000 });
-    const r = await Promise.race([ended, new Promise<{ error: string }>((ok) => { t = setTimeout(() => ok({ error: "The code ran out of time." }), timeout); })]);
-    return { ...r, logs };
-  } catch (e) {
-    return { logs, error: String((e as Error)?.message ?? e) };
-  } finally { clearTimeout(t); }
+  } catch (e) { send("\\u0000done", 1, String(e && e.message || e)); }
+});`;
+
+/** Runs the agent's code with `view` (and `console`), as Code Mode's execute does: an expression, an async arrow
+ *  function, or a body with `return`. -> what it returned, what it logged, or the error it threw (WORKER). */
+export async function runCode(code: string, view: object, timeout = 600_000): Promise<{ value?: unknown; logs: string[]; error?: string }> {
+  const logs: string[] = [];
+  const w = new Worker(WORKER, { eval: true });
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const ended = new Promise<{ value?: unknown; error?: string }>((end) => {
+    t = setTimeout(() => end({ error: "The code ran out of time." }), timeout);
+    w.on("error", (e: any) => end({ error: String(e?.message ?? e) }));
+    w.on("exit", () => end({ error: "The code stopped." }));
+    w.on("message", (m: any) => {
+      try {
+        const k = String(m?.k), n = Number(m?.id), body = String(m?.json);
+        if (k === "\u0000log") return void (logs.length < 1000 && logs.push(body));
+        if (k === "\u0000done") return void end(n ? { error: body } : { value: body === "\u0000none" ? undefined : JSON.parse(body) });
+        const reply = (good: boolean, json: string) => { try { w.postMessage({ t: "reply", id: n, good, json }); } catch {} };
+        const fn = (view as any)[k];
+        if (typeof fn !== "function") return void reply(false, `view.${k} isn't a tool of the open view.`);
+        let input: unknown = {};
+        try { input = JSON.parse(body); } catch {}
+        Promise.resolve().then(() => fn.call(view, input)).then(
+          (v: unknown) => reply(true, JSON.stringify(v === undefined ? null : v)),
+          (e: unknown) => reply(false, String((e as Error)?.message ?? e)),
+        ).catch(() => {});
+      } catch {}
+    });
+  });
+  w.postMessage({ code });
+  try {
+    return { ...(await ended), logs };
+  } finally {
+    clearTimeout(t);
+    void w.terminate();
+  }
 }
 
 /** a view tool's answer as code gets it: its structuredContent, else its text; a failure throws */

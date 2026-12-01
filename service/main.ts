@@ -50,7 +50,8 @@ import { voiceCall, callToResume, callsOn, handOff, type ChatView } from "./voic
 import type { HearIO } from "./voice-hear.ts";
 import type { VoiceIO } from "./voice-tools.ts";
 import { Artifacts, artifactAction, artifactRoute } from "./artifacts.ts";
-import { mcpAppsRoute } from "./mcp-apps.ts";
+import { mcpAppsRoute, ownSandbox } from "./mcp-apps.ts";
+import { ViewOrigins } from "./view-origins.ts";
 import { LocalPages } from "./local-pages.ts";
 import { RemoteCalls, hubExec } from "./mcp/remote.ts";
 import { CallIndex } from "./mcp/records.ts";
@@ -388,6 +389,14 @@ const localPages = new LocalPages({
   machines: () => model.machineNames(),
 });
 if (process.env.SHEPHERDR_WEB !== "off") localPages.start();
+// an MCP server's views' own origin, when they name a domain or embed sites (view-origins.ts)
+const viewOrigins = new ViewOrigins({
+  data: DATA,
+  me: () => me,
+  trusted: (caller, listen) => trustedPeer(caller, listen, () => settings.webIgnoreAccounts()),
+  sandbox: (machine, id) => ownSandbox(DATA, mcpRemote, machine, id),
+});
+if (process.env.SHEPHERDR_WEB !== "off") viewOrigins.start();
 const asks = new Asks();
 compat.asks = asks;
 asks.on(() => { model.rebuild(); live.chats?.refreshAll(); });
@@ -1076,7 +1085,7 @@ const server = Bun.serve<{ who: string }>({
     const art = path.startsWith("/api/artifacts/") ? await artifactRoute(req, url) : null;
     if (art) return art;
     // MCP Apps views (service/mcp-apps.ts): a call's data, its view's HTML and sandbox, and the view's own calls
-    const app = path.startsWith("/api/mcp-apps/") ? (pluginOn("mcp-apps") ? await mcpAppsRoute(req, path, DATA, mcpRemote, localPages) : new Response("MCP Apps is off", { status: 404 })) : null;
+    const app = path.startsWith("/api/mcp-apps/") ? (pluginOn("mcp-apps") ? await mcpAppsRoute(req, path, DATA, mcpRemote, localPages, viewOrigins) : new Response("MCP Apps is off", { status: 404 })) : null;
     if (app) return app;
     if (path === "/api/screen/shot") {
       // the picture now of an agent's browser tab or desktop: a card's and a thread's small live picture

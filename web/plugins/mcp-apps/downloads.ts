@@ -9,7 +9,8 @@ const BLOCKED = new Set(['exe', 'bat', 'cmd', 'com', 'msi', 'scr', 'js', 'jse', 
 /** a file's name from its uri: its last path segment as it is (no decoding), `% : " * < > | ~ \` made _ */
 export function nameOf(uri: string): string {
   const last = String(uri).split(/[?#]/)[0].split('/').filter(Boolean).pop() ?? ''
-  const n = last.replace(/[%:"*<>|~\\]/g, '_').trim()
+  // no hidden or direction-turning characters (a name that shows as .pdf but is .exe), no dots or spaces at its end
+  const n = last.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/[%:"*<>|~\\]/g, '_').replace(/[. ]+$/, '').trim()
   return n && n !== '.' && n !== '..' ? n : 'download'
 }
 
@@ -34,7 +35,8 @@ export function filesOf(params: any): File[] | { error: string } {
         return { error: `${name} isn't base64.` }
       }
     } else return { error: 'Invalid params for ui/download-file' }
-    out.push({ name, type: typeof r.mimeType === 'string' ? r.mimeType : 'application/octet-stream', bytes })
+    // saved as plain bytes: the browser goes by the name the person saw, never by the view's word for its type
+    out.push({ name, type: 'application/octet-stream', bytes })
   }
   return out
 }
