@@ -20,7 +20,7 @@ iframe.site{width:100%;height:220px;border:1px solid var(--line);border-radius:8
 <main><div id="cards"></div><small id="room"></small><small id="said"></small></main>
 <script>
 // a hand-written MCP Apps view (spec 2026-01-26): JSON-RPC over postMessage with the host
-var id = 0, wait = {}, mode = "inline", cards = [], fresh = {}, origin = location.origin
+var id = 0, wait = {}, mode = "inline", cards = [], fresh = {}, origin = self.origin
 function rpc(method, params) { return new Promise(function (ok) { var i = ++id; wait[i] = ok; parent.postMessage({ jsonrpc: "2.0", id: i, method: method, params: params || {} }, "*") }) }
 function note(method, params) { parent.postMessage({ jsonrpc: "2.0", method: method, params: params || {} }, "*") }
 function answer(i, result, error) { parent.postMessage(error ? { jsonrpc: "2.0", id: i, error: error } : { jsonrpc: "2.0", id: i, result: result }, "*") }

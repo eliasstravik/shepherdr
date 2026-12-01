@@ -47,3 +47,7 @@
 .mcpv-b.mcpv-card{overflow:hidden}
 .mcpv-open{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border:0;background:none;color:var(--fg);font:inherit;font-size:14px;text-align:left;cursor:pointer}
 @media (hover:hover){.mcpv-open:hover{background:var(--well)}}
+/* over the screen: the agent's newest reply, two lines at most, above the message box; a tap goes back to the chat */
+.mcpv-last{display:flex;align-items:flex-start;gap:8px;width:100%;margin:0 0 8px;padding:8px 10px;border:0;border-radius:10px;background:var(--well);color:var(--sub);font:inherit;font-size:14px;line-height:20px;text-align:left;cursor:pointer}
+.mcpv-last span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mcpv-last .s16{flex:none;margin-top:2px}

@@ -7,7 +7,7 @@
 // (dock.ts); on a phone, or in a task's thread already in that pane, it takes the screen with the message box at its
 // foot, so the person can still write to the agent.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { definePlugin, getDraft, getState, notice, registry, setDraft, setUI, type Thread } from '@client/kernel.ts'
+import { definePlugin, getDraft, getState, notice, registry, setDraft, setUI, useUI, type Thread } from '@client/kernel.ts'
 import { placeholderOf } from '@client/App.tsx'
 import { Btn, Hd, I, IB, cx } from '@client/ui.tsx'
 import type { Chat, Message } from '@shared/types.ts'
@@ -185,6 +185,8 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
   const modeRef = useRef(mode)
   modeRef.current = mode
   const name = msg.app ? `${msg.app.server} · ${msg.app.tool}` : ''
+  // when it last went full screen: the agent's replies since then show over the screen's message box
+  const opened = useRef(0)
   // the pane's place, while this view has it
   const rect = useSyncExternalStore(subscribe, () => (ownerNow()?.id === base ? rectNow() : null))
 
@@ -194,6 +196,7 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
     if (m === 'fullscreen') {
       const wide = sideBySide(getState().ui.phone, thread.where) && registry.panes.some((p) => p.id === PANE)
       setSide(wide)
+      opened.current = Date.now()
       if (wide) {
         take({ id: base, name, server: msg.app?.server, back: () => show('inline', true), shut: () => { shutIn.add(chat.key); show('inline', true) } })
         setUI({ pane: PANE, task: null, art: null, artWide: false })
@@ -487,6 +490,17 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
 
   const full = mode === 'fullscreen'
   const docked = full && side
+  // the window became a phone's (or the view's thread moved) while it was beside the chat: a phone has no split, so it
+  // takes the screen there instead, the message box at its foot
+  const phone = useUI((u) => u.phone)
+  useEffect(() => {
+    if (!docked || !phone) return
+    if (ownerNow()?.id === base) leave(base)
+    if (getState().ui.pane === PANE) setUI({ pane: null })
+    setSide(false)
+    bridge.current?.contextChanged({ containerDimensions: dims() })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docked, phone])
   // a view that prefers full screen opens beside the chat on its own, once, as it comes up (opensItself)
   const tried = useRef(false)
   useEffect(() => {
@@ -592,6 +606,18 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
       )}
       {full && !side && Box && snap && (
         <div className="mcpv-f">
+          {(() => {
+            // the agent's newest reply since the view took the screen: a line of it, a tap goes back to the chat
+            const r = [...(chat.messages ?? [])].reverse().find((m) => m.who === 'agent' && m.text && (m.at ?? 0) >= opened.current - 5_000)
+            if (!r?.text) return null
+            const words = r.text.replace(/<hc [^>]*\/>/g, '').replace(/[`*_#>]/g, '').replace(/\s+/g, ' ').trim()
+            return words ? (
+              <button type="button" className="mcpv-last" onClick={toggle} aria-label={`The agent: ${words}. Back to the chat`}>
+                <I n="chat" c="s16" />
+                <span>{words}</span>
+              </button>
+            ) : null
+          })()}
           <Box thread={thread} placeholder={placeholderOf(snap, thread)} />
         </div>
       )}
