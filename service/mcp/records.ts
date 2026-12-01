@@ -197,7 +197,7 @@ const PRIVATE = /(^|\.)(localhost|local|internal|intranet|lan|home|corp|private|
 /** a site a view may embed (_meta.ui.csp.frameDomains), as Claude takes them: https only, no path; an exact host, with
  *  a port or not, or *.domain for its subdomains (never a shared suffix or a bare top-level one). Never an IP address,
  *  localhost or a private-network name (app.internal, nas.local, a single word); a machine on the person's own tailnet
- *  (<name>.<tailnet>.ts.net) is fine: only they can reach it, as the app itself. Anything else is left out. */
+ *  (its MagicDNS name) is fine: only they can reach it, as the app itself. Anything else is left out. */
 export function frameOrigin(d: unknown): string | null {
   if (typeof d !== "string") return null;
   const m = /^https:\/\/(\*\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(:\d{1,5})?$/i.exec(d.trim());
@@ -208,7 +208,6 @@ export function frameOrigin(d: unknown): string | null {
   if (m[1]) {
     // *.example.com: at least two labels, not a shared suffix, not a country's second level (co.uk, com.au)
     if (labels.length < 2 || SHARED.has(host) || (labels.length === 2 && labels[0].length <= 3 && labels[1].length === 2)) return null;
-    if (host.endsWith(".ts.net") && labels.length < 3) return null;
   }
   return `https://${m[1] ?? ""}${host}${m[3] ?? ""}`;
 }

@@ -364,6 +364,7 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
           if (saving.current) throw { code: -32000, message: 'Another download of this view is waiting.' }
           saving.current = true
           try {
+            notice(`The ${msg.app?.server ?? ''} view wants to save ${files.length === 1 ? files[0].name : `${files.length} files`}`, { act: { label: 'Show', run: () => box.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }) } })
             const yes = await new Promise<boolean>((answer) => setDl({ files, answer }))
             if (!yes) throw { code: -32000, message: 'The person said no.' }
             save(files)

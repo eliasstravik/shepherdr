@@ -151,8 +151,8 @@ the machine link, and a view's own calls go back to that machine's gateway after
   answer after your yes, 100,000 characters of answer. A closed view's tools go after 45 s; the agent hears so.
 - **Embedded sites**: a view may show a site inside it (`_meta.ui.csp.frameDomains`): `https` only, an exact host (a
   port if it likes) or `*.domain`; never an IP address, `localhost`, a private-network name (`app.internal`,
-  `nas.local`, one word) or a wildcard over a shared suffix (`*.co.uk`, `*.ts.net`, `*.github.io`). A machine on your
-  own tailnet (`<name>.<tailnet>.ts.net`) is fine: only you can reach it.
+  `nas.local`, one word) or a wildcard over a shared suffix (`*.co.uk`, Tailscale's own suffix, `*.github.io`). A machine on
+  your own tailnet (its MagicDNS name) is fine: only you can reach it.
 - **An origin of its own** (`_meta.ui.domain`, and any view that embeds sites): the server's views run at a private
   tailnet origin of their own, `https://<this machine>:<port>` (21000 and up, tailnet only, never funnel), the same
   every time, so their storage stays and a site they embed can name it in `frame-ancestors`. Still sandboxed (no
