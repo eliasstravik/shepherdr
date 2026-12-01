@@ -11,7 +11,12 @@
 //   POST /api/mcp-apps/<id>/page     { url }: a link of the view's to a server on the agent's own machine
 //                                    (http://127.0.0.1:<port>/…), as a private tailnet link (local-pages.ts) or plain
 //                                    words why it can't open
-//   …/on/<machine>/<id>[/html|/sandbox|/call|/page]  the same for a call an agent on another machine made (mcp/remote.ts):
+//   POST /api/mcp-apps/<id>/app      app tools (mcp/app-tools.ts), to the gateway that made the call:
+//                                    { op: "tools", label, tools }  the tools the open view has now (none: it closed)
+//                                    { op: "next" }                 waits a while for the agent's next call to them
+//                                    { op: "answer", rid, result | error, always? }  the view's answer (always: the
+//                                    person's Always for that tool, kept as "<server>/view:<tool>")
+//   …/on/<machine>/<id>[/html|/sandbox|/call|/page|/app]  the same for a call an agent on another machine made (mcp/remote.ts):
 //                                    read there over herdr-core's machine link; the yes is asked here all the same
 import { createHash } from "node:crypto";
 import { brotliCompressSync, constants as zlib } from "node:zlib";
@@ -127,7 +132,7 @@ type Where = {
 };
 
 export async function mcpAppsRoute(req: Request, path: string, data: string, remote: RemoteCalls | null = null, pages: LocalPages | null = null): Promise<Response | null> {
-  const m = /^\/api\/mcp-apps\/(?:on\/([^/]+)\/)?([a-f0-9]{20})(?:\/(html|sandbox|call|page))?$/.exec(path);
+  const m = /^\/api\/mcp-apps\/(?:on\/([^/]+)\/)?([a-f0-9]{20})(?:\/(html|sandbox|call|page|app))?$/.exec(path);
   if (!m) return path.startsWith("/api/mcp-apps/") ? json({ error: "not found" }, 404) : null;
   const machine = m[1] ?? null, id = m[2];
   if (machine && (!MACHINE.test(machine) || !remote)) return json({ error: "No such machine." }, 404);
@@ -181,6 +186,19 @@ export async function mcpAppsRoute(req: Request, path: string, data: string, rem
     if (!pages) return json({ error: "Pages can't be opened from here." }, 404);
     const r = await pages.open(machine, String(body?.url ?? ""));
     return json(r, "url" in r ? 200 : 422);
+  }
+  if (req.method === "POST" && what === "app") {
+    const b = await req.json().catch(() => null) as { op?: string; label?: unknown; tools?: unknown; rid?: unknown; result?: unknown; error?: unknown; always?: unknown } | null;
+    if (!r.live) return json({ error: { code: -32000, message: "The agent that made this view has closed its link to the MCP server." } }, 410);
+    let a: Awaited<ReturnType<Where["ask"]>>;
+    if (b?.op === "tools") a = await at.ask("shepherdr/app-tools", { call: id, label: String(b.label ?? "").slice(0, 120), tools: b.tools });
+    else if (b?.op === "next") a = await at.ask("shepherdr/app-next", { call: id, wait: 20_000 });
+    else if (b?.op === "answer") {
+      if (typeof b.always === "string" && b.always) allow(data, key, `view:${b.always}`);
+      a = await at.ask("shepherdr/app-answer", { call: id, rid: String(b.rid ?? ""), ...(b.error !== undefined ? { error: String(b.error) } : { result: b.result }) });
+    } else return json({ error: { code: -32602, message: "Which op?" } }, 400);
+    if (a.closed) return json({ error: a.error }, 410);
+    return json({ result: a.result, error: a.error });
   }
   if (req.method === "POST" && what === "call") {
     const body = await req.json().catch(() => null) as { method?: string; params?: any; ok?: string } | null;

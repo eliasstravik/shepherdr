@@ -56,7 +56,7 @@ test("tools/list leaves out the tools only a view may call", async () => {
   const { out, gw } = setup();
   gw.fromAgent({ jsonrpc: "2.0", id: "a", method: "tools/list", params: {} });
   await tick();
-  expect(out[0].result.tools.map((t: any) => t.name)).toEqual(["show", "secret", "plain"]);
+  expect(out[0].result.tools.map((t: any) => t.name)).toEqual(["show", "secret", "plain", "view_execute"]);
   expect(gw.tools.has("refresh")).toBe(true);
 });
 
