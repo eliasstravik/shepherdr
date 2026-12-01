@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { getView, htmlOf } from './client.tsx'
+import { clicked, getView, htmlOf, sideBySide } from './client.tsx'
 
 const real = globalThis.fetch
 afterEach(() => void (globalThis.fetch = real))
@@ -51,4 +51,16 @@ test("a view's HTML is read once for every card showing it; one that failed is r
   // the same sha on another machine is its own
   await htmlOf('api/mcp-apps/on/vm-3/x', 'vm-3', sha, get)
   expect(urls.length).toBe(3)
+})
+
+test('full screen is beside the chat on a wide window, over the screen on a phone or in a task in the pane', () => {
+  expect(sideBySide(false, 'chat')).toBe(true)
+  expect(sideBySide(true, 'chat')).toBe(false)
+  expect(sideBySide(false, 'pane')).toBe(false)
+})
+
+test("a click a moment ago is the page's own user activation; a browser that can't say lets it through", () => {
+  expect(clicked({ userActivation: { isActive: true } })).toBe(true)
+  expect(clicked({ userActivation: { isActive: false } })).toBe(false)
+  expect(clicked({})).toBe(true)
 })

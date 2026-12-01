@@ -3,11 +3,16 @@
 // which kept the call; the view runs in a sandbox with no origin of its own (service/mcp-apps.ts) and talks to the
 // page over postMessage (bridge.ts). A tool the view calls asks the person first (Allow once, Always, No), unless
 // they said Always for that tool before.
-import { useEffect, useRef, useState } from 'react'
-import { definePlugin, getDraft, setDraft } from '@client/kernel.ts'
-import { Btn, I, IB, cx } from '@client/ui.tsx'
+// Full screen, as Claude shows it: on a wide window the view opens in the right-hand pane with the chat still beside it
+// (dock.ts); on a phone, or in a task's thread already in that pane, it takes the screen with the message box at its
+// foot, so the person can still write to the agent.
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { definePlugin, getDraft, getState, registry, setDraft, setUI, type Thread } from '@client/kernel.ts'
+import { placeholderOf } from '@client/App.tsx'
+import { Btn, Hd, I, IB, cx } from '@client/ui.tsx'
 import type { Chat, Message } from '@shared/types.ts'
 import { Bridge, type DisplayMode, type Rpc } from './bridge.ts'
+import { closed, leave, ownerNow, place, rectNow, subscribe, take } from './dock.ts'
 import './mcp-apps.css'
 
 type Call = {
@@ -36,6 +41,17 @@ export function answerAsks(asks: Ask[], ok: 'once' | 'always' | null): Ask[] {
 }
 
 const INLINE_MAX = 640
+/** the right-hand pane a view opens in beside the chat */
+export const PANE = 'mcp-app'
+
+/** where full screen shows: beside the chat on a wide window, for a view in the middle column; else over the screen
+ *  (a phone has no split, and a task's thread in the pane would lose its own place to the view) */
+export const sideBySide = (phone: boolean, where: Thread['where']) => !phone && where === 'chat'
+
+/** a click in the view a moment ago: a view goes full screen only on the person's word (hosts' rule). A click in its
+ *  frame wakes the page too (the browser passes it to every frame above), so the page can tell. A browser that can't
+ *  say lets it through. */
+export const clicked = (nav: { userActivation?: { isActive: boolean } } = navigator) => nav.userActivation?.isActive ?? true
 
 /** a link to a server on the agent's own machine (service/local-pages.ts loopbackLink) */
 export const loopback = (url: string) => {
@@ -112,7 +128,7 @@ const brief = (v: unknown) => {
   return s.length > 160 ? `${s.slice(0, 160)}…` : s
 }
 
-function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
+function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thread }) {
   const id = msg.app?.id
   // a call an agent on another machine made: read there, through this service (service/mcp/remote.ts)
   const base = msg.app?.machine ? `api/mcp-apps/on/${encodeURIComponent(msg.app.machine)}/${id}` : `api/mcp-apps/${id}`
@@ -127,16 +143,61 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
   // execute with no run, table or workflow): the card folds away. Not at once: a view is 0 high while it loads.
   const [folded, setFolded] = useState(false)
   const [mode, setMode] = useState<DisplayMode>('inline')
+  // full screen is beside the chat (the pane) rather than over the screen
+  const [side, setSide] = useState(false)
   const [asks, setAsks] = useState<Ask[]>([])
   const ask = asks[0] ?? null
   const answer = (ok: 'once' | 'always' | null) => setAsks((l) => answerAsks(l, ok))
   const [link, setLink] = useState<string | null>(null)
   const [gone, setGone] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
+  const body = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const bridge = useRef<Bridge | null>(null)
   const modeRef = useRef(mode)
   modeRef.current = mode
+  const name = msg.app ? `${msg.app.server} · ${msg.app.tool}` : ''
+  // the pane's place, while this view has it
+  const rect = useSyncExternalStore(subscribe, () => (ownerNow()?.id === base ? rectNow() : null))
+
+  /** show the view inline or full screen (beside the chat, or over the screen); `tell`: the view didn't ask, so it
+   *  hears of it (a mode it asked for is answered by the bridge itself) */
+  const show = (m: DisplayMode, tell = false): DisplayMode => {
+    if (m === 'fullscreen') {
+      const wide = sideBySide(getState().ui.phone, thread.where) && registry.panes.some((p) => p.id === PANE)
+      setSide(wide)
+      if (wide) {
+        take({ id: base, name, back: () => show('inline', true) })
+        setUI({ pane: PANE, task: null, art: null, artWide: false })
+      }
+    } else if (ownerNow()?.id === base) {
+      leave(base)
+      if (getState().ui.pane === PANE) setUI({ pane: null })
+    }
+    setMode(m)
+    modeRef.current = m
+    if (bridge.current) bridge.current.mode = m
+    if (tell) bridge.current?.contextChanged({ displayMode: m, containerDimensions: dims() })
+    return m
+  }
+  /** the room the view has: the pane's or the screen's when full, else the chat column's width */
+  const dims = () => {
+    if (modeRef.current === 'fullscreen') {
+      const b = body.current?.getBoundingClientRect()
+      return { width: Math.round(b?.width || innerWidth), height: Math.round(b?.height || innerHeight) }
+    }
+    return { width: box.current?.clientWidth ?? 600, maxHeight: INLINE_MAX }
+  }
+
+  // the card goes (its chat closed): the pane it had goes with it
+  useEffect(
+    () => () => {
+      if (ownerNow()?.id !== base) return
+      leave(base)
+      if (getState().ui.pane === PANE) setUI({ pane: null })
+    },
+    [base],
+  )
 
   // only once it comes near the screen: a view can be large
   useEffect(() => {
@@ -186,14 +247,12 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
     if (!call || html === null || !id) return
     const post = (m: Rpc) => frame.current?.contentWindow?.postMessage(m, '*')
     const context = () => {
-      const w = box.current?.clientWidth ?? 600
-      const full = modeRef.current === 'fullscreen'
       return {
         theme: dark() ? 'dark' : 'light',
         styles: { variables: { '--font-sans': getComputedStyle(document.body).fontFamily } },
         displayMode: modeRef.current,
         availableDisplayModes: ['inline', 'fullscreen'],
-        containerDimensions: full ? { width: innerWidth, height: innerHeight } : { width: w, maxHeight: INLINE_MAX },
+        containerDimensions: dims(),
         locale: navigator.language,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         userAgent: 'Shepherdr',
@@ -236,11 +295,8 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
           const now = getDraft(chat.key)
           setDraft(chat.key, now ? `${now}\n\n${text}` : text)
         },
-        setMode(m) {
-          setMode(m)
-          modeRef.current = m
-          return m
-        },
+        setMode: (m) => show(m),
+        gesture: () => clicked(),
         // a view that says 0 high has nothing to show for this call (its own choice): the card folds away
         resize(h) {
           if (h !== undefined && h >= 0) setHeight(Math.ceil(h))
@@ -248,7 +304,7 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
         },
         ready: () => setDrawn(true),
         context,
-        close: () => setMode('inline'),
+        close: () => show('inline', true),
       },
     )
     bridge.current = b
@@ -259,9 +315,16 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
     // the sandbox loads while the HTML is read: one that is ready already (its ready came before this bridge) gets the
     // view now; one still loading gets it when it says it's ready
     b.sendResource()
-    // the theme or the width changing reaches the view
-    const ro = new ResizeObserver(() => b.contextChanged({ containerDimensions: context().containerDimensions }))
+    // the theme or the room changing reaches the view: the column's width inline, the pane's or the screen's size full
+    let said = ''
+    const ro = new ResizeObserver(() => {
+      const d = dims()
+      if (JSON.stringify(d) === said) return
+      said = JSON.stringify(d)
+      b.contextChanged({ containerDimensions: d })
+    })
     if (box.current) ro.observe(box.current)
+    if (body.current) ro.observe(body.current)
     const mq = matchMedia('(prefers-color-scheme: dark)')
     const themed = () => b.contextChanged({ theme: dark() ? 'dark' : 'light' })
     mq.addEventListener('change', themed)
@@ -298,43 +361,46 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
     return () => clearTimeout(t)
   }, [height, done, html])
 
+  const full = mode === 'fullscreen'
+  const docked = full && side
+  // over the screen, Escape brings it back; beside the chat it stays (Escape there is the message box's)
   useEffect(() => {
-    if (mode !== 'fullscreen') return
+    if (!full || side) return
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setMode('inline')
-      modeRef.current = 'inline'
-      bridge.current?.contextChanged({ displayMode: 'inline' })
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      show('inline', true)
     }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
-  }, [mode])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [full, side])
 
   if (!msg.app) return null
-  const name = `${msg.app.server} · ${msg.app.tool}`
+  const snap = full && !side ? getState().snap : null
   const err = fail ?? call?.view?.error ?? null
-  const full = mode === 'fullscreen'
   const empty = folded && !full && !err && height === 0 && !asks.length && !link && !gone
-  const toggle = () => {
-    const m: DisplayMode = full ? 'inline' : 'fullscreen'
-    setMode(m)
-    modeRef.current = m
-    if (bridge.current) bridge.current.mode = m
-    bridge.current?.contextChanged({ displayMode: m })
-  }
+  const toggle = () => show(full ? 'inline' : 'fullscreen', true)
+  const Box = registry.views.box
+  // beside the chat the frame stays where it is in the page (moving it reloads it) and is laid over the pane's place
+  const bodyStyle = docked
+    ? { position: 'fixed' as const, top: rect?.top ?? 0, left: rect?.left ?? 0, width: rect?.width ?? 0, height: rect?.height ?? 0, visibility: rect ? undefined : ('hidden' as const) }
+    : full
+      ? undefined
+      : { height: empty ? 1 : Math.min(Math.max(height, 60), INLINE_MAX) }
   return (
-    <div ref={box} className={cx('mcpv', full && 'full', empty && 'mcpv-none', call?.view?.meta?.prefersBorder === false && 'bare')} aria-hidden={empty || undefined} data-state={call?.state}>
+    <div ref={box} className={cx('mcpv', full && !side && 'full', docked && 'docked', empty && 'mcpv-none', call?.view?.meta?.prefersBorder === false && 'bare')} aria-hidden={empty || undefined} data-state={call?.state}>
       <div className="mcpv-h">
         <I n="plug" c="s16" />
         <span className="mcpv-n">{name}</span>
         {call?.state === 'running' && <span className="mcpv-s">Running…</span>}
         {call && !call.live && call.state !== 'running' && <span className="mcpv-s">Read only</span>}
-        <IB icon={full ? 'shrink' : 'expand'} label={full ? 'Back to the chat' : 'Full screen'} onClick={toggle} />
+        {docked && <span className="mcpv-s">Open beside the chat</span>}
+        <IB icon={full ? 'shrink' : 'expand'} label={docked ? 'Back in the chat' : full ? 'Back to the chat' : 'Full screen'} onClick={toggle} />
       </div>
       {err ? (
         <div className="mcpv-e">The view couldn't be shown: {err}</div>
       ) : (
-        <div className="mcpv-b" style={full ? undefined : { height: empty ? 1 : Math.min(Math.max(height, 60), INLINE_MAX) }}>
+        <div ref={body} className="mcpv-b" style={bodyStyle}>
           {near && sha && <iframe ref={frame} title={name} src={`${base}/sandbox`} referrerPolicy="no-referrer" className={cx(!drawn && 'mcpv-wait')} />}
           {!drawn && (
             <div className="mcpv-sk" role="status" aria-label="Loading the view">
@@ -356,6 +422,11 @@ function AppView({ msg, chat }: { msg: Message; chat: Chat }) {
             <Btn small onClick={() => answer('always')}>Always</Btn>
             <Btn small kind="pri" onClick={() => answer('once')}>Allow once</Btn>
           </div>
+        </div>
+      )}
+      {full && !side && Box && snap && (
+        <div className="mcpv-f">
+          <Box thread={thread} placeholder={placeholderOf(snap, thread)} />
         </div>
       )}
       {gone && (
@@ -385,5 +456,39 @@ export default definePlugin({
   name: 'mcp-apps',
   setup(reg) {
     reg.messageParts.push({ order: 45, View: AppView })
+    reg.panes.push({ id: PANE, View: DockPane, wide: true })
   },
 })
+
+/** the pane a full screen view shows in beside the chat: its header, and the place the view's frame is laid over */
+function DockPane() {
+  const owner = useSyncExternalStore(subscribe, ownerNow)
+  const spot = useRef<HTMLDivElement>(null)
+  // nothing to show (a link or Back reopened it after its view went): it closes
+  useEffect(() => {
+    if (!owner) setUI({ pane: null })
+  }, [owner])
+  // its place, measured every frame while it shows: the pane moves with the list, the sides' swap and a drag
+  useEffect(() => {
+    let raf = 0
+    const measure = () => {
+      const r = spot.current?.getBoundingClientRect()
+      place(r ? { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) } : null)
+      raf = requestAnimationFrame(measure)
+    }
+    measure()
+    return () => {
+      cancelAnimationFrame(raf)
+      // the pane went (another pane, Back): its view goes back to the chat. Not on a redraw that keeps it open.
+      queueMicrotask(() => getState().ui.pane !== PANE && closed())
+    }
+  }, [])
+  return (
+    <>
+      <Hd title={owner?.name ?? 'View'} pad={4}>
+        <IB icon="x" label="Close" onClick={() => owner?.back()} />
+      </Hd>
+      <div ref={spot} className="mcpd" />
+    </>
+  )
+}

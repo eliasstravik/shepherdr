@@ -27,6 +27,8 @@ export interface Host {
   message(text: string): Promise<void>
   /** the host shows the view in this mode now -> the mode it is in */
   setMode(mode: DisplayMode): DisplayMode
+  /** the person clicked in the view a moment ago: full screen only follows their click (none: always) */
+  gesture?(): boolean
   resize(height: number | undefined, width: number | undefined): void
   context(): Record<string, unknown>
   log?(params: unknown): void
@@ -142,8 +144,10 @@ export class Bridge {
       }
       case 'ui/request-display-mode': {
         const want = p?.mode as DisplayMode
-        // only a mode the view said it has, and the host has (inline, fullscreen); else the one it is in
-        const can = (want === 'inline' || want === 'fullscreen') && (!this.appModes || this.appModes.includes(want))
+        // only a mode the view said it has, and the host has (inline, fullscreen); else the one it is in. Full screen
+        // only right after a click in the view, as hosts ask (a view can't take the screen on its own); back to inline
+        // any time
+        const can = (want === 'inline' || want === 'fullscreen') && (!this.appModes || this.appModes.includes(want)) && (want !== 'fullscreen' || (this.host.gesture?.() ?? true))
         if (can && want !== this.mode) {
           this.mode = this.host.setMode(want)
           this.contextChanged({ displayMode: this.mode })

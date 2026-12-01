@@ -114,6 +114,8 @@ button.row:hover,.row[aria-current="true"],.rowx:has(>.row[aria-current="true"])
 /* SHEP-336: the chat swapped to the right of the pane; the list stays at the far left */
 .shell.swap.has-pane{grid-template-columns:var(--sidec) var(--pane-w,380px) minmax(0,1fr)}.shell.swap.noside.has-pane{grid-template-columns:var(--pane-w,380px) minmax(0,1fr)}
 .shell.swap .pane{border-left:0;border-right:1px solid var(--line)}
+/* a wide pane (an MCP App's view beside the chat) has its own width: half the shell until dragged */
+.shell.wide-pane{--pane-w:var(--app-w,50%)}
 .hd{display:flex;align-items:center;gap:4px;height:var(--hd);padding:0 12px;flex:none;min-width:0}
 .hd{border-bottom:1px solid transparent}.hd.sc{border-bottom-color:var(--line)}
 .ttl{flex:1;min-width:0;padding:0 4px}

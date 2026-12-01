@@ -96,6 +96,25 @@ test('fullscreen when the view has it: the host switches and tells the view', as
   expect(sent.at(-1)).toEqual({ jsonrpc: '2.0', id: 2, result: { mode: 'fullscreen' } })
 })
 
+test('full screen only right after a click in the view; back to inline any time', async () => {
+  const modes: string[] = []
+  let click = false
+  const { b, sent } = setup({}, { setMode: (m) => (modes.push(m), m), gesture: () => click })
+  await b.receive({ ...init, params: { ...init.params, appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] } } })
+  await b.receive({ jsonrpc: '2.0', method: 'ui/notifications/initialized' })
+  // on its own: refused, the answer is the mode it is in (spec)
+  await b.receive({ jsonrpc: '2.0', id: 3, method: 'ui/request-display-mode', params: { mode: 'fullscreen' } })
+  expect(modes).toEqual([])
+  expect(sent.at(-1)).toEqual({ jsonrpc: '2.0', id: 3, result: { mode: 'inline' } })
+  click = true
+  await b.receive({ jsonrpc: '2.0', id: 4, method: 'ui/request-display-mode', params: { mode: 'fullscreen' } })
+  expect(sent.at(-1)).toEqual({ jsonrpc: '2.0', id: 4, result: { mode: 'fullscreen' } })
+  click = false
+  await b.receive({ jsonrpc: '2.0', id: 5, method: 'ui/request-display-mode', params: { mode: 'inline' } })
+  expect(modes).toEqual(['fullscreen', 'inline'])
+  expect(sent.at(-1)).toEqual({ jsonrpc: '2.0', id: 5, result: { mode: 'inline' } })
+})
+
 test('teardown asks the view and waits for its answer', async () => {
   const { b, sent } = setup()
   await b.receive(init)
