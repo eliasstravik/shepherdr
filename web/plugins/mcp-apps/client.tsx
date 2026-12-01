@@ -374,6 +374,8 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
         },
       },
     )
+    // the person may have opened it full screen before its view was here: the view starts in that mode
+    b.mode = modeRef.current
     bridge.current = b
     const on = (e: MessageEvent) => {
       if (e.source && e.source === frame.current?.contentWindow) void b.receive(e.data)
