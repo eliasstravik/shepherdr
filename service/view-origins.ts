@@ -8,11 +8,17 @@
 // - with an origin of its own the view's frame may keep it (allow-same-origin): a site it embeds runs as itself;
 // - views that ask for neither stay in the sandbox with no origin at all (mcp-apps.ts), the safest.
 // The app can't be reached from there: a different origin, and the app's API wants its own header (no CORS).
+// Cookies don't keep to a port: a cookie one server's view sets, another server's view on this machine could read
+// (localStorage and the rest keep to the origin). Views that need neither a domain nor embedded sites never get here.
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import type { Me } from "./tailscale.ts";
 import { runCmd, SERVE_WAIT } from "./tailscale.ts";
+
+/** what a view at its server's own origin may do: as the plain sandbox, keeping its origin (no top navigation, no
+ *  modals, no downloads of its own) */
+export const OWN_FLAGS = "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox";
 
 export type Origin = { machine: string | null; server: string; https: number };
 export const FIRST_VIEW_PORT = 21000;
@@ -126,8 +132,8 @@ export class ViewOrigins {
     if (!s || s.server !== at.server) return plain("Not this server's.", 404);
     return new Response(s.page, { headers: {
       "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer",
-      "content-security-policy": `${s.csp}; frame-ancestors ${app}`, "x-content-type-options": "nosniff",
-      "cross-origin-resource-policy": "same-site",
+      // still a sandbox, its origin kept: it can't move the app's page, open dialogs or download on its own
+      "content-security-policy": `sandbox ${OWN_FLAGS}; ${s.csp}; frame-ancestors ${app}`, "x-content-type-options": "nosniff",
     } });
   }
 }

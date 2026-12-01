@@ -262,7 +262,7 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
   // a view that names a domain or embeds sites runs at its server's own origin (service/view-origins.ts); the rest,
   // or when that can't be had (no Tailscale here), in the sandbox with no origin
   const meta = call?.view?.meta
-  const own = !!meta && (!!meta.domain || (Array.isArray(meta.csp?.frameDomains) && meta.csp.frameDomains.length > 0))
+  const own = !!meta && ((typeof meta.domain === 'string' && /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i.test(meta.domain)) || (Array.isArray(meta.csp?.frameDomains) && meta.csp.frameDomains.length > 0))
   const [src, setSrc] = useState<string | null>(null)
   useEffect(() => {
     if (!sha || src) return
@@ -541,7 +541,7 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
         <div className="mcpv-e">The view couldn't be shown: {err}</div>
       ) : (
         <div ref={body} className={cx('mcpv-b', cardOnly && 'mcpv-card')} style={cardOnly ? { height: 0 } : bodyStyle}>
-          {near && sha && src && <iframe ref={frame} title={name} src={src} referrerPolicy="no-referrer" className={cx(!drawn && 'mcpv-wait')} />}
+          {near && sha && src && <iframe ref={frame} title={name} src={src} sandbox={`allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox${src.startsWith('https://') ? ' allow-same-origin' : ''}`} referrerPolicy="no-referrer" className={cx(!drawn && 'mcpv-wait')} />}
           {!drawn && (
             <div className="mcpv-sk" role="status" aria-label="Loading the view">
               <i />

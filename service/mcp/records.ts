@@ -214,7 +214,7 @@ export function frameOrigin(d: unknown): string | null {
 }
 
 /** whether a server's views want an origin of their own (view-origins.ts): they name a domain, or embed sites */
-export const wantsOrigin = (meta: ResourceMeta | undefined | null) => !!meta && (typeof meta.domain === "string" && meta.domain !== "" || (Array.isArray(meta.csp?.frameDomains) && meta.csp!.frameDomains!.some((d) => frameOrigin(d))));
+export const wantsOrigin = (meta: ResourceMeta | undefined | null) => !!meta && (typeof meta.domain === "string" && /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i.test(meta.domain) || (Array.isArray(meta.csp?.frameDomains) && meta.csp!.frameDomains!.some((d) => frameOrigin(d))));
 
 /** the CSP a view runs under, from its resource's _meta.ui.csp: the spec's restrictive default, opened only for the
  *  origins it declares (never wider) */

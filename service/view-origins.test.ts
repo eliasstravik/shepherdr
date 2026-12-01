@@ -15,6 +15,7 @@ test("sites a view may embed: https public hosts and the person's own tailnet; n
     expect([bad, frameOrigin(bad)]).toEqual([bad, null]);
   expect(cspOf({ frameDomains: ["https://editor.example.com", "https://10.0.0.4", "https://*.co.uk"] })).toContain("frame-src https://editor.example.com;");
   expect(wantsOrigin({ domain: "abc.claudemcpcontent.com" })).toBe(true);
+  expect(wantsOrigin({ domain: "a b'; script-src *" })).toBe(false);
   expect(wantsOrigin({ csp: { frameDomains: ["https://editor.example.com"] } })).toBe(true);
   expect(wantsOrigin({ csp: { frameDomains: ["https://10.0.0.4"] } })).toBe(false);
   expect(wantsOrigin({ csp: { connectDomains: ["https://api.example.com"] } })).toBe(false);
@@ -52,7 +53,7 @@ test("a server's origin is shared once on the tailnet, and serves only that serv
   expect(ts.filter((a) => a[0] === "serve" && a[1] === "--bg")).toEqual([["serve", "--bg", "--https=21000", "5555"]]);
   const r = await o.serve(ask("/sandbox?id=0123456789abcdef0123"), null);
   expect(r.status).toBe(200);
-  expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors https://mini.tail1.ts.net");
+  expect(r.headers.get("content-security-policy")).toBe("sandbox allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'none'; frame-ancestors https://mini.tail1.ts.net");
   expect((await o.serve(ask("/sandbox?id=0123456789abcdef0123", { "tailscale-user-login": "someone@else" }), null)).status).toBe(403);
   expect((await o.serve(ask("/sandbox?id=0123456789abcdef0123", { "sec-fetch-dest": "document" }), null)).status).toBe(403);
   expect((await o.serve(ask("/other"), null)).status).toBe(404);
