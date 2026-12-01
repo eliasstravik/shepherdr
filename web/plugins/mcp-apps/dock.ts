@@ -11,6 +11,10 @@ export type Owner = {
   name: string
   /** put the view back in the chat (another view took the panel, or the pane closed) */
   back: () => void
+  /** the server whose view it is: a new call of the same server's may replace it */
+  server?: string
+  /** the person closed it (the pane's X): back in the chat, and it won't open itself again in that chat */
+  shut?: () => void
 }
 
 let owner: Owner | null = null

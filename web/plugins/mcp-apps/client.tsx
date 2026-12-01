@@ -13,6 +13,7 @@ import { Btn, Hd, I, IB, cx } from '@client/ui.tsx'
 import type { Chat, Message } from '@shared/types.ts'
 import { Bridge, type DisplayMode, type Rpc } from './bridge.ts'
 import { closed, leave, ownerNow, place, rectNow, subscribe, take } from './dock.ts'
+import { filesOf, save, type File } from './downloads.ts'
 import './mcp-apps.css'
 
 type Call = {
@@ -43,6 +44,22 @@ export function answerAsks(asks: Ask[], ok: 'once' | 'always' | null): Ask[] {
 }
 
 const INLINE_MAX = 640
+/** chats where the person closed the panel: a view there no longer opens it on its own (Claude's rule) */
+const shutIn = new Set<string>()
+/** a call this new is one the agent just made (its view may open itself, or replace the panel's); older ones are history */
+const FRESH_MS = 120_000
+
+/** whether a view opens beside the chat on its own once it is up (preferredDisplayMode "fullscreen" in its resource's
+ *  _meta.ui, or a view that has no inline mode), as Claude does: only a call just made that didn't fail, on a wide
+ *  window, a view that has full screen, the panel free or showing the same server's view, and not after the person
+ *  closed the panel in this chat */
+export function opensItself(o: { prefers?: unknown; modes: string[] | null; state?: string; at?: number; now: number; wide: boolean; pane: string | null; panelServer: string | null; server: string; shut: boolean }): boolean {
+  const wants = o.prefers === 'fullscreen' || (!!o.modes && o.modes.includes('fullscreen') && !o.modes.includes('inline'))
+  if (!wants || o.state !== 'done' || !o.at || o.now - o.at > FRESH_MS || !o.wide || o.shut) return false
+  if (o.modes && !o.modes.includes('fullscreen')) return false
+  if (o.pane && o.pane !== PANE) return false
+  return o.pane !== PANE || o.panelServer === o.server
+}
 /** the right-hand pane a view opens in beside the chat */
 export const PANE = 'mcp-app'
 
@@ -152,6 +169,11 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
   const answer = (ok: 'once' | 'always' | null) => setAsks((l) => answerAsks(l, ok))
   const [link, setLink] = useState<string | null>(null)
   const [gone, setGone] = useState<string | null>(null)
+  // a view's files waiting for the person's Download
+  const [dl, setDl] = useState<{ files: File[]; answer: (yes: boolean) => void } | null>(null)
+  const saving = useRef(false)
+  // the display modes the view says it has (none said: both)
+  const [modes, setModes] = useState<string[] | null>(null)
   // app tools: the view's own tools the agent may use while it is open, and the ones the person said Always for
   const appTools = useRef<any[]>([])
   const always = useRef(new Set<string>())
@@ -173,7 +195,7 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
       const wide = sideBySide(getState().ui.phone, thread.where) && registry.panes.some((p) => p.id === PANE)
       setSide(wide)
       if (wide) {
-        take({ id: base, name, back: () => show('inline', true) })
+        take({ id: base, name, server: msg.app?.server, back: () => show('inline', true), shut: () => { shutIn.add(chat.key); show('inline', true) } })
         setUI({ pane: PANE, task: null, art: null, artWide: false })
       }
     } else if (ownerNow()?.id === base) {
@@ -308,10 +330,27 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
           if (h !== undefined && h >= 0) setHeight(Math.ceil(h))
           setDrawn(true)
         },
-        ready: () => setDrawn(true),
+        ready: () => {
+          setDrawn(true)
+          setModes(b.appModes)
+        },
         context,
         close: () => show('inline', true),
         toolsChanged: () => void toolsSync.current?.(),
+        async download(p) {
+          const files = filesOf(p)
+          if ('error' in files) throw { code: -32602, message: files.error }
+          if (saving.current) throw { code: -32000, message: 'Another download of this view is waiting.' }
+          saving.current = true
+          try {
+            const yes = await new Promise<boolean>((answer) => setDl({ files, answer }))
+            if (!yes) throw { code: -32000, message: 'The person said no.' }
+            save(files)
+          } finally {
+            saving.current = false
+            setDl(null)
+          }
+        },
       },
     )
     bridge.current = b
@@ -376,7 +415,7 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
       let ok: 'once' | 'always' | null = always.current.has(job.name) ? 'once' : null
       if (!ok) {
         // the card may be far up the chat: a notice says so, and takes the person to it
-        notice(`The agent wants to use ${job.title || job.name} in the ${msg.app?.server ?? ''} view`, { act: { label: 'Show', run: () => box.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }) } })
+        notice(`The agent wants to use ${job.name} in the ${msg.app?.server ?? ''} view`, { act: { label: 'Show', run: () => box.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }) } })
         ok = await new Promise<'once' | 'always' | null>((answer) => setAsks((l) => [...l, { tool: key, title: job.title || job.name, args: job.input, answer, agent: true }]))
       }
       if (!ok) return void post({ op: 'answer', rid: job.rid, error: 'The person said no: the tool did not run.' })
@@ -430,6 +469,17 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
 
   const full = mode === 'fullscreen'
   const docked = full && side
+  // a view that prefers full screen opens beside the chat on its own, once, as it comes up (opensItself)
+  const tried = useRef(false)
+  useEffect(() => {
+    if (tried.current || !drawn || !call || !bridge.current?.ready) return
+    tried.current = true
+    const u = getState().ui
+    const o = ownerNow()
+    if (opensItself({ prefers: call.view?.meta?.preferredDisplayMode, modes, state: call.state, at: (call as { at?: number }).at, now: Date.now(), wide: sideBySide(u.phone, thread.where), pane: u.pane, panelServer: o?.server ?? null, server: msg.app?.server ?? '', shut: shutIn.has(chat.key) }))
+      show('fullscreen', true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawn, call?.state, modes])
   // over the screen, Escape brings it back; beside the chat it stays (Escape there is the message box's)
   useEffect(() => {
     if (!full || side) return
@@ -445,8 +495,13 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
   if (!msg.app) return null
   const snap = full && !side ? getState().snap : null
   const err = fail ?? call?.view?.error ?? null
-  const empty = folded && !full && !err && height === 0 && !asks.length && !link && !gone
-  const toggle = () => show(full ? 'inline' : 'fullscreen', true)
+  const empty = folded && !full && !err && height === 0 && !asks.length && !link && !gone && !dl
+  const toggle = () => {
+    if (full) shutIn.add(chat.key)
+    show(full ? 'inline' : 'fullscreen', true)
+  }
+  // a view with no inline mode shows as a card in the chat: it opens when clicked
+  const cardOnly = !!modes && !modes.includes('inline') && modes.includes('fullscreen') && !full
   const Box = registry.views.box
   // beside the chat the frame stays where it is in the page (moving it reloads it) and is laid over the pane's place
   const bodyStyle = docked
@@ -467,7 +522,7 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
       {err ? (
         <div className="mcpv-e">The view couldn't be shown: {err}</div>
       ) : (
-        <div ref={body} className="mcpv-b" style={bodyStyle}>
+        <div ref={body} className={cx('mcpv-b', cardOnly && 'mcpv-card')} style={cardOnly ? { height: 0 } : bodyStyle}>
           {near && sha && <iframe ref={frame} title={name} src={`${base}/sandbox`} referrerPolicy="no-referrer" className={cx(!drawn && 'mcpv-wait')} />}
           {!drawn && (
             <div className="mcpv-sk" role="status" aria-label="Loading the view">
@@ -479,11 +534,11 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
         </div>
       )}
       {ask && (
-        <div className="mcpv-ask" role="alertdialog" aria-label={ask.agent ? `The agent wants to use ${ask.title} in the view` : `The view wants to use ${ask.tool}`}>
+        <div className="mcpv-ask" role="alertdialog" aria-label={ask.agent ? `The agent wants to use ${ask.tool.slice(5)} in the view` : `The view wants to use ${ask.tool}`}>
           <div className="mcpv-q">
             {ask.agent ? (
               <>
-                The agent wants to use <b>{ask.title}</b> in the {msg.app.server} view
+                The agent wants to use <b>{ask.tool.slice(5)}</b>{ask.title && ask.title !== ask.tool.slice(5) ? ` (“${ask.title}”, the view's words)` : ''} in the {msg.app.server} view
               </>
             ) : (
               <>
@@ -496,6 +551,24 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
             <Btn small onClick={() => answer(null)}>No</Btn>
             <Btn small onClick={() => answer('always')}>{ask.agent ? 'Always allow' : 'Always'}</Btn>
             <Btn small kind="pri" onClick={() => answer('once')}>Allow once</Btn>
+          </div>
+        </div>
+      )}
+      {cardOnly && !err && (
+        <button type="button" className="mcpv-open" onClick={toggle}>
+          <I n="expand" c="s16" />
+          Open {name}
+        </button>
+      )}
+      {dl && (
+        <div className="mcpv-ask" role="alertdialog" aria-label={dl.files.length === 1 ? 'Download file' : 'Download files'}>
+          <div className="mcpv-q">
+            The view wants to save {dl.files.length === 1 ? 'a file' : `${dl.files.length} files`}
+            <code>{dl.files.map((f) => `${f.name} · ${f.bytes.length < 1024 ? `${f.bytes.length} B` : `${Math.ceil(f.bytes.length / 1024)} KB`}`).join('\n')}</code>
+          </div>
+          <div className="acts">
+            <Btn small onClick={() => dl.answer(false)}>Cancel</Btn>
+            <Btn small kind="pri" onClick={() => dl.answer(true)}>Download</Btn>
           </div>
         </div>
       )}
@@ -561,7 +634,7 @@ function DockPane() {
   return (
     <>
       <Hd title={owner?.name ?? 'View'} pad={4}>
-        <IB icon="x" label="Close" onClick={() => owner?.back()} />
+        <IB icon="x" label="Close" onClick={() => (owner?.shut ?? owner?.back)?.()} />
       </Hd>
       <div ref={spot} className="mcpd" />
     </>

@@ -132,3 +132,22 @@ test("code for the view: told apart from the server's own, run as Code Mode runs
   // nothing of shepherdr-mcp's own is handed to it
   expect((await runCode("typeof process + typeof require", view)).value).toBe("undefinedundefined");
 });
+
+test("the agent's code reaches nothing of shepherdr-mcp's: no process, no require, no eval, through anything it is given", async () => {
+  const view = { search: async () => [{ name: "a" }], a: async (x: any) => ({ got: x }) };
+  const tries = [
+    `this.constructor.constructor("return process")()`,
+    `console.log.constructor("return process")()`,
+    `view.constructor.constructor("return process")()`,
+    `(await view.a({})).constructor.constructor("return process")()`,
+    `(await view.search()).constructor.constructor("return process")()`,
+    `Function("return process")()`,
+    `(async () => { try { await view.nope() } catch (e) { return e.constructor.constructor("return process")() } })()`,
+    `typeof require + typeof process + typeof __send`,
+  ];
+  for (const c of tries) {
+    const r = await runCode(c, view, 2000);
+    expect(JSON.stringify(r)).not.toMatch(/argv|execPath|pid/);
+    expect(r.value === undefined || r.value === "undefinedundefinedundefined").toBe(true);
+  }
+});

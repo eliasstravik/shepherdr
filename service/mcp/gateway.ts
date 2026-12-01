@@ -516,5 +516,8 @@ export async function main(argv = process.argv.slice(2)) {
   }).on("close", bye);
   process.on("SIGTERM", bye);
   process.on("SIGINT", bye);
+  // the agent's code for a view (app-tools.ts runCode) can leave a promise of its own failing with no one to hear it:
+  // said in the agent's MCP log, never the end of this link
+  process.on("unhandledRejection", (e) => { process.stderr.write(`shepherdr-mcp: ${String((e as Error)?.message ?? e)}\n`); });
 }
 

@@ -36,6 +36,8 @@ export interface Host {
   ready?(): void
   /** the view asks to be closed */
   close?(): void
+  /** the view's files for the person (ui/download-file): resolves once they are saved, throws when refused */
+  download?(params: unknown): Promise<void>
   /** the view has tools of its own (app tools), or they changed: the host lists them again (listTools) */
   toolsChanged?(): void
 }
@@ -109,6 +111,7 @@ export class Bridge {
       serverResources: {},
       logging: {},
       message: { text: {} },
+      ...(this.host.download ? { downloadFile: {} } : {}),
       sandbox: { csp: this.call.csp ?? {}, permissions: this.call.permissions ?? {} },
     }
   }
@@ -159,6 +162,11 @@ export class Bridge {
           this.contextChanged({ displayMode: this.mode })
         }
         return { mode: this.mode }
+      }
+      case 'ui/download-file': {
+        if (!this.host.download) throw err(-32601, 'Method not found: ui/download-file')
+        await this.host.download(p)
+        return {}
       }
       // kept by the view's own words, not given to the agent: the host doesn't say it can (hostCapabilities)
       case 'ui/update-model-context':

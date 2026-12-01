@@ -43,3 +43,7 @@
 .mcpv.docked .mcpv-h{border-bottom:0}
 .scroll:has(.mcpv.docked){mask:none!important;-webkit-mask:none!important}
 .mcpd{flex:1;min-height:0;border-top:1px solid var(--line)}
+/* a view with no inline mode: a card in the chat that opens it beside the chat */
+.mcpv-b.mcpv-card{overflow:hidden}
+.mcpv-open{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border:0;background:none;color:var(--fg);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+@media (hover:hover){.mcpv-open:hover{background:var(--well)}}

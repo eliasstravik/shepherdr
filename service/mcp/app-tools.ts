@@ -80,25 +80,65 @@ export function codeOf(args: any): string | null {
 
 const fmt = (v: unknown) => (typeof v === "string" ? v : (() => { try { return JSON.stringify(v); } catch { return String(v); } })());
 
+// what runs in the code's own context first: `view` and `console` made there, so the code holds nothing of
+// shepherdr-mcp's (a function or object from outside would lead back to its Function, and so to the process). The one
+// way out is `send` (a string, an id and a string in; nothing back), kept in a closure the code can't reach.
+const SETUP = `"use strict";
+(() => {
+  const send = globalThis.__send; delete globalThis.__send;
+  const waiting = new Map(); let n = 0;
+  const text = (v) => { try { return typeof v === "string" ? v : JSON.stringify(v); } catch { return String(v); } };
+  const log = (...a) => { send("log", 0, a.map(text).join(" ")); };
+  globalThis.console = Object.freeze({ log, info: log, warn: log, error: log });
+  globalThis.view = new Proxy({}, { get(_o, k) {
+    if (typeof k !== "string" || k === "then") return undefined;
+    return (input) => new Promise((ok, no) => { const id = ++n; waiting.set(id, { ok, no }); send(k, id, JSON.stringify(input === undefined ? {} : input)); });
+  } });
+  return (id, good, json) => { const w = waiting.get(id); if (!w) return; waiting.delete(id); if (good) w.ok(JSON.parse(json)); else w.no(new Error(json)); };
+})()`;
+
 /** Runs the agent's code with `view` (and `console`), as Code Mode's execute does: an expression, an async arrow
- *  function, or a body with `return`. -> what it returned, what it logged, or the error it threw. Not a jail: the code
- *  is the agent's own, run on its own machine; it just has nothing but `view` handed to it. */
+ *  function, or a body with `return`. -> what it returned, what it logged, or the error it threw. The code runs in a
+ *  context of its own that only strings and numbers cross into (SETUP), with eval and new Function off; the code is the
+ *  agent's own, but a sandboxed agent mustn't reach more through it than `view`. */
 export async function runCode(code: string, view: object, timeout = 600_000): Promise<{ value?: unknown; logs: string[]; error?: string }> {
   const logs: string[] = [];
-  const say = (...a: unknown[]) => void logs.push(a.map(fmt).join(" "));
-  const ctx = createContext({ view, console: { log: say, info: say, warn: say, error: say } });
-  let script: Script;
-  try { script = new Script(`(async () => (\n${code}\n))()`); } catch {
-    try { script = new Script(`(async () => {\n${code}\n})()`); } catch (e) { return { logs, error: `The code doesn't parse: ${(e as Error).message}` }; }
+  let end: (r: { value?: unknown; error?: string }) => void = () => {};
+  const ended = new Promise<{ value?: unknown; error?: string }>((r) => (end = r));
+  let back: ((id: number, good: boolean, json: string) => void) | null = null;
+  const reply = (id: number, good: boolean, json: string) => { try { back?.(id, good, json); } catch {} };
+  // never throws, never hands anything back: only what comes in is used, as strings
+  const send = (what: unknown, id: unknown, json: unknown) => {
+    try {
+      const k = String(what), n = Number(id), body = String(json);
+      if (k === "log") return void logs.push(body);
+      if (k === "\u0000done") return void end(n ? { error: body } : { value: body === "\u0000none" ? undefined : JSON.parse(body) });
+      const fn = (view as any)[k];
+      if (typeof fn !== "function") return void reply(n, false, `view.${k} isn't a tool of the open view.`);
+      let input: unknown = {};
+      try { input = JSON.parse(body); } catch {}
+      Promise.resolve().then(() => fn.call(view, input)).then(
+        (v: unknown) => reply(n, true, JSON.stringify(v === undefined ? null : v)),
+        (e: unknown) => reply(n, false, String((e as Error)?.message ?? e)),
+      ).catch(() => {});
+    } catch {}
+  };
+  const box: Record<string, unknown> = Object.create(null);
+  box.__send = send;
+  const ctx = createContext(box, { codeGeneration: { strings: false, wasm: false } });
+  let run: Script;
+  const wrap = (inner: string) => `"use strict"; (async () => ${inner})().then((v) => typeof v === "function" ? v() : v).then((v) => { let j; try { j = v === undefined ? "\u0000none" : JSON.stringify(v); } catch { j = JSON.stringify(String(v)); } __end(0, j === undefined ? "\u0000none" : j); }, (e) => __end(1, String(e && e.message || e)));`;
+  try { run = new Script(wrap(`(\n${code}\n)`)); } catch {
+    try { run = new Script(wrap(`{\n${code}\n}`)); } catch (e) { return { logs, error: `The code doesn't parse: ${(e as Error).message}` }; }
   }
   let t: ReturnType<typeof setTimeout> | undefined;
   try {
-    let v = await Promise.race([
-      script.runInContext(ctx, { timeout: 5000 }) as Promise<unknown>,
-      new Promise((_, no) => { t = setTimeout(() => no(new Error("The code ran out of time.")), timeout); }),
-    ]);
-    if (typeof v === "function") v = await Promise.race([(v as () => unknown)(), new Promise((_, no) => { t = setTimeout(() => no(new Error("The code ran out of time.")), timeout); })]);
-    return { value: v, logs };
+    back = new Script(SETUP).runInContext(ctx, { timeout: 1000 });
+    // the end goes out by the same one way, under a name the code can't see before it runs
+    new Script(`"use strict"; globalThis.__end = ((s) => (bad, j) => s("\u0000done", bad, j))(globalThis.__send2); delete globalThis.__send2;`).runInContext(Object.assign(ctx, { __send2: send }), { timeout: 1000 });
+    run.runInContext(ctx, { timeout: 5000 });
+    const r = await Promise.race([ended, new Promise<{ error: string }>((ok) => { t = setTimeout(() => ok({ error: "The code ran out of time." }), timeout); })]);
+    return { ...r, logs };
   } catch (e) {
     return { logs, error: String((e as Error)?.message ?? e) };
   } finally { clearTimeout(t); }
