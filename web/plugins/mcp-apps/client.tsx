@@ -7,7 +7,7 @@
 // (dock.ts); on a phone, or in a task's thread already in that pane, it takes the screen with the message box at its
 // foot, so the person can still write to the agent.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { definePlugin, getDraft, getState, registry, setDraft, setUI, type Thread } from '@client/kernel.ts'
+import { definePlugin, getDraft, getState, notice, registry, setDraft, setUI, type Thread } from '@client/kernel.ts'
 import { placeholderOf } from '@client/App.tsx'
 import { Btn, Hd, I, IB, cx } from '@client/ui.tsx'
 import type { Chat, Message } from '@shared/types.ts'
@@ -28,7 +28,9 @@ type Call = {
   live: boolean
 }
 
-type Ask = { tool: string; args: unknown; answer: (ok: 'once' | 'always' | null) => void }
+/** a yes the person is asked for: a view's call to its server's tool, or the agent's call to the view's own tool
+ *  (app tools: `tool` is then "view:<name>", `title` its title) */
+type Ask = { tool: string; args: unknown; answer: (ok: 'once' | 'always' | null) => void; agent?: boolean; title?: string }
 
 /** the asks waiting, first shown: Always or No answers every one for that tool, Allow once only the first */
 export function answerAsks(asks: Ask[], ok: 'once' | 'always' | null): Ask[] {
@@ -150,10 +152,14 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
   const answer = (ok: 'once' | 'always' | null) => setAsks((l) => answerAsks(l, ok))
   const [link, setLink] = useState<string | null>(null)
   const [gone, setGone] = useState<string | null>(null)
+  // app tools: the view's own tools the agent may use while it is open, and the ones the person said Always for
+  const appTools = useRef<any[]>([])
+  const always = useRef(new Set<string>())
   const box = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const bridge = useRef<Bridge | null>(null)
+  const toolsSync = useRef<(() => Promise<void>) | null>(null)
   const modeRef = useRef(mode)
   modeRef.current = mode
   const name = msg.app ? `${msg.app.server} · ${msg.app.tool}` : ''
@@ -305,6 +311,7 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
         ready: () => setDrawn(true),
         context,
         close: () => show('inline', true),
+        toolsChanged: () => void toolsSync.current?.(),
       },
     )
     bridge.current = b
@@ -352,6 +359,66 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
   useEffect(() => {
     if (call) bridge.current?.update({ state: call.state, result: call.result, error: call.error })
   }, [call?.state, call?.result, call?.error])
+
+  // app tools: while the view is open here and has tools of its own, the agent may use them (through its server's
+  // search and execute, service/mcp/app-tools.ts). This page tells the agent's gateway which there are, waits for the
+  // agent's calls, asks the person (unless Always), has the view run them and answers.
+  const live = !!call?.live
+  for (const t of (call as { always?: string[] } | null)?.always ?? []) if (t.startsWith('view:')) always.current.add(t.slice(5))
+  useEffect(() => {
+    if (!live || html === null || !id) return
+    let stop = false
+    let polling = false
+    const post = (b: unknown) =>
+      fetch(`${base}/app`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-shepherdr': '1' }, body: JSON.stringify(b) }).then(async (r) => ({ status: r.status, j: await r.json().catch(() => ({})) }))
+    const run = async (job: { rid: string; name: string; title?: string; input: unknown }) => {
+      const key = `view:${job.name}`
+      let ok: 'once' | 'always' | null = always.current.has(job.name) ? 'once' : null
+      if (!ok) {
+        // the card may be far up the chat: a notice says so, and takes the person to it
+        notice(`The agent wants to use ${job.title || job.name} in the ${msg.app?.server ?? ''} view`, { act: { label: 'Show', run: () => box.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }) } })
+        ok = await new Promise<'once' | 'always' | null>((answer) => setAsks((l) => [...l, { tool: key, title: job.title || job.name, args: job.input, answer, agent: true }]))
+      }
+      if (!ok) return void post({ op: 'answer', rid: job.rid, error: 'The person said no: the tool did not run.' })
+      if (ok === 'always') always.current.add(job.name)
+      try {
+        const result = await bridge.current!.callTool(job.name, job.input)
+        await post({ op: 'answer', rid: job.rid, result, ...(ok === 'always' ? { always: job.name } : {}) })
+      } catch (e) {
+        await post({ op: 'answer', rid: job.rid, error: String((e as Error)?.message ?? e), ...(ok === 'always' ? { always: job.name } : {}) })
+      }
+    }
+    const poll = async () => {
+      if (polling) return
+      polling = true
+      while (!stop && appTools.current.length) {
+        const r = await post({ op: 'next' }).catch(() => null)
+        if (stop) break
+        if (!r || r.status >= 500) await new Promise((w) => setTimeout(w, 3000))
+        else if (r.status === 410 || r.j?.error) break
+        else if (r.j?.result?.job) void run(r.j.result.job)
+      }
+      polling = false
+    }
+    const sync = async () => {
+      const b = bridge.current
+      if (!b || stop) return
+      const tools = await b.listTools().catch(() => [])
+      if (stop) return
+      appTools.current = tools
+      await post({ op: 'tools', label: name, tools }).catch(() => null)
+      if (tools.length) void poll()
+    }
+    toolsSync.current = sync
+    if (bridge.current?.appTools && bridge.current.ready) void sync()
+    return () => {
+      stop = true
+      toolsSync.current = null
+      if (appTools.current.length) void post({ op: 'tools', tools: [] }).catch(() => null)
+      appTools.current = []
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, html, id])
 
   const done = call?.state !== undefined && call.state !== 'running'
   useEffect(() => {
@@ -412,14 +479,22 @@ function AppView({ msg, chat, thread }: { msg: Message; chat: Chat; thread: Thre
         </div>
       )}
       {ask && (
-        <div className="mcpv-ask" role="alertdialog" aria-label={`The view wants to use ${ask.tool}`}>
+        <div className="mcpv-ask" role="alertdialog" aria-label={ask.agent ? `The agent wants to use ${ask.title} in the view` : `The view wants to use ${ask.tool}`}>
           <div className="mcpv-q">
-            The view wants to use <b>{ask.tool}</b> on {msg.app.server}
+            {ask.agent ? (
+              <>
+                The agent wants to use <b>{ask.title}</b> in the {msg.app.server} view
+              </>
+            ) : (
+              <>
+                The view wants to use <b>{ask.tool}</b> on {msg.app.server}
+              </>
+            )}
             <code>{brief(ask.args)}</code>
           </div>
           <div className="acts">
             <Btn small onClick={() => answer(null)}>No</Btn>
-            <Btn small onClick={() => answer('always')}>Always</Btn>
+            <Btn small onClick={() => answer('always')}>{ask.agent ? 'Always allow' : 'Always'}</Btn>
             <Btn small kind="pri" onClick={() => answer('once')}>Allow once</Btn>
           </div>
         </div>

@@ -181,3 +181,37 @@ test('the HTML sent before the sandbox said ready, and again when it does: the s
   await b.receive({ jsonrpc: '2.0', method: 'ui/notifications/sandbox-proxy-ready', params: {} })
   expect(sent.map((m) => m.method)).toEqual(['ui/notifications/sandbox-resource-ready', 'ui/notifications/sandbox-resource-ready'])
 })
+
+test("app tools: a view that has tools is listed once it is up and again when it says they changed; the host runs them", async () => {
+  let changed = 0
+  const { b, sent } = setup({}, { toolsChanged: () => void changed++ })
+  await b.receive({ ...init, params: { ...init.params, appCapabilities: { tools: { listChanged: true } } } })
+  await b.receive({ jsonrpc: '2.0', method: 'ui/notifications/initialized' })
+  expect(changed).toBe(1)
+  const listing = b.listTools()
+  const ask = sent.at(-1)!
+  expect(ask.method).toBe('tools/list')
+  await b.receive({ jsonrpc: '2.0', id: ask.id, result: { tools: [{ name: 'add_card', inputSchema: { type: 'object' } }] } })
+  expect((await listing).map((t) => t.name)).toEqual(['add_card'])
+  const running = b.callTool('add_card', { text: 'hi' })
+  const c = sent.at(-1)!
+  expect(c).toMatchObject({ method: 'tools/call', params: { name: 'add_card', arguments: { text: 'hi' } } })
+  await b.receive({ jsonrpc: '2.0', id: c.id, result: { content: [{ type: 'text', text: 'added' }] } })
+  expect((await running).content[0].text).toBe('added')
+  // its error, and no answer in time
+  const failing = b.callTool('add_card', {})
+  await b.receive({ jsonrpc: '2.0', id: sent.at(-1)!.id, error: { code: -32000, message: 'full' } })
+  await expect(failing).rejects.toThrow('full')
+  await expect(b.callTool('add_card', {}, 10)).rejects.toThrow('in time')
+  await b.receive({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
+  expect(changed).toBe(2)
+})
+
+test('a view without tools is never asked for them', async () => {
+  const { b, sent } = setup()
+  await b.receive(init)
+  await b.receive({ jsonrpc: '2.0', method: 'ui/notifications/initialized' })
+  const n = sent.length
+  expect(await b.listTools()).toEqual([])
+  expect(sent.length).toBe(n)
+})
