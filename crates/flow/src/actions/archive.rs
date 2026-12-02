@@ -19,7 +19,7 @@ pub fn archive(id: &str) -> Res<Task> {
     let t = update(cur.s("id"), |t| {
         if t.b("archivedAt") { return Ok(Change::Keep); }
         if runner_alive(t) && t.at("runner").s("job") == "cleanup" { return Err(Error::busy(format!("{} is busy cleaning up after its merge. Try again in a moment.", t.s("id")))); }
-        if SLOT_STAGES.contains(&t.s("stage")) || ["queued", "attempts"].contains(&t.s("stage")) || runner_alive(t) || t.b("autoMerge") || t.b("mergeIntent") {
+        if SLOT_STAGES.contains(&t.s("stage")) || ["queued", "attempts"].contains(&t.s("stage")) || runner_alive(t) || merge_protected(t) {
             crate::fail!("{} is still active. Stop its agent first; an automatic merge must finish first.", t.s("id"));
         }
         t.put("archivedAt", crate::clock::now());
@@ -44,6 +44,16 @@ pub fn archive(id: &str) -> Res<Task> {
         Ok(Change::Write)
     })
 }
+fn merge_protected(t: &Task) -> bool {
+    t.s("stage") == "merging" || t.b("autoMerge") || t.b("mergeIntent")
+}
+
+/// A family archive may stop ordinary agent work, while a merge or its cleanup keeps the board's refusal.
+pub(crate) fn can_stop_to_archive(t: &Task) -> bool {
+    !t.b("archivedAt") && !merge_protected(t) && super::shared::is_agent_stage(t.s("stage"))
+        && !(runner_alive(t) && t.at("runner").s("job") == "cleanup")
+}
+
 /// Restore changes nothing in herdr and starts nothing.
 pub fn restore(id: &str) -> Res<Task> { let cur = find(id)?; update(cur.s("id"), |t| { t.put("archivedAt", Value::Null); Ok(Change::Write) }) }
 /// Clear: stop the agent, run teardown, end what it left running from its folders, remove the worktree without force,
@@ -66,4 +76,10 @@ pub fn clear(id: &str) -> Res<(String, Vec<String>, Ended)> {
     crate::leftovers::free(&t); // its temporary files, whatever was kept
     with_task_lock(&cid, 5000, || { remove(&cid); Ok(()) })?;
     Ok((cid, kept, ends))
+}
+
+/// The result of a clear, including the paths of checkouts it kept.
+pub fn clear_message(id: &str, kept: &[String], ends: &Ended) -> String {
+    let text = if kept.is_empty() { format!("{id}: removed") } else { format!("{id}: removed. Kept, so no work is lost: {}", kept.join(", ")) };
+    crate::leftovers::then_say(&text, &ends.said())
 }

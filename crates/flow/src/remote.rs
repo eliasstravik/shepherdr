@@ -13,6 +13,7 @@ pub mod automations;
 pub mod carry;
 pub mod check;
 pub mod control;
+mod family;
 pub mod lookup;
 pub mod own_names;
 pub mod pins;
@@ -224,7 +225,8 @@ pub fn door_with(what: &str, req: &Value, bytes: &[u8]) -> Res<Value> {
                     }
                     Ok(a)
                 }
-                "clear" => { let (cid, kept, ends) = archive::clear(&id)?; ok(crate::leftovers::then_say(&if kept.is_empty() { format!("{cid}: removed") } else { format!("{cid}: removed. Kept, so no work is lost: {}", kept.join(", ")) }, &ends.said())) }
+                "clear" => { let (cid, kept, ends) = archive::clear(&id)?; ok(archive::clear_message(&cid, &kept, &ends)) }
+                "guarded-clear" | "guarded-archive" => family::act(&id, req),
                 other => Ok(json!({ "ok": false, "msg": format!("Unknown action {other}") })),
             }
         }

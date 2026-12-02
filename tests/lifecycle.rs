@@ -83,3 +83,56 @@ fn a_merge_conflict_is_rolled_back_sent_to_the_agent_and_lands_after_repair() {
     assert_eq!(read(&w.root.join("a.txt")), "merged\n");
 }
 fn worktree_merge(tree: &std::path::Path, target: &str) -> Result<String, String> { common::worktrees::git(tree, &["merge", "-q", target]) }
+
+#[test]
+fn guarded_family_clear_checks_parent_before_removing_the_child() {
+    let w = world();
+    let (parent, child, other) = (w.add("Parent"), w.add("Child"), w.add("Other"));
+    let request = json!({ "action": "guarded-clear", "id": child, "parent": parent });
+    sw::actions::filing::describe(&child, &format!("Parent: {other}")).unwrap();
+    let refused = sw::remote::door("do", &request).unwrap();
+    assert_eq!(refused.s("code"), "board_task_moved");
+    assert_eq!(task(&child).s("description"), format!("Parent: {other}"));
+
+    let alias = sw::store::keys::say_id(&parent, &sw::store::keys::repo_keys());
+    sw::actions::filing::describe(&child, &format!("Parent: {alias}.\nChild scope.")).unwrap();
+    let cleared = sw::remote::door("do", &request).unwrap();
+    assert!(cleared.b("ok"), "{cleared}");
+    assert_eq!(cleared.s("msg"), format!("{child}: removed"));
+    assert!(sw::store::tasks::get(&child).is_none());
+    assert!(sw::store::tasks::get(&parent).is_some());
+}
+
+#[test]
+fn guarded_family_archive_never_stops_an_approved_merge() {
+    use sw::store::tasks::{update, Change};
+    let w = world();
+    let (parent, child) = (w.add("Parent"), w.add("Child"));
+    sw::actions::filing::describe(&child, &format!("Parent: {parent}")).unwrap();
+    let intent = json!({"head": "approved-head", "auto": false});
+    update(&child, |task| {
+        task.put("stage", "reviewing");
+        task.put("mergeIntent", intent.clone());
+        Ok(Change::Write)
+    }).unwrap();
+
+    let request = json!({ "action": "guarded-archive", "id": child, "parent": parent, "stop": true });
+    let mut invalid = request.clone();
+    invalid["stop"] = json!("false");
+    assert!(sw::remote::door("do", &invalid).unwrap_err().msg.contains("boolean stop choice"));
+    let refused = sw::remote::door("do", &request).unwrap();
+    assert!(!refused.b("ok") && refused.s("msg").contains("automatic merge"), "{refused}");
+    let after = task(&child);
+    assert_eq!(after.s("stage"), "reviewing");
+    assert_eq!(after.at("mergeIntent"), &intent);
+    assert!(!after.b("archivedAt") && !after.b("requireApproval"));
+
+    update(&child, |task| {
+        task.put("stage", "working");
+        task.put("mergeIntent", Value::Null);
+        Ok(Change::Write)
+    }).unwrap();
+    let archived = sw::remote::door("do", &request).unwrap();
+    assert!(archived.b("ok") && archived.s("stopped").contains("stopped"), "{archived}");
+    assert!(task(&child).b("archivedAt"));
+}
