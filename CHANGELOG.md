@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.2.32
+
+### What you will notice first
+
+- An app's view in the chat (an MCP App) opens beside the chat with Expand, and you keep chatting: on a wide screen it
+  sits in a panel you can resize, keeps its state, and X puts it back; on a phone it takes the screen with the message
+  box and the agent's newest reply.
+- Agents can use a view's own tools, after you say yes in the chat (or Always allow).
+
+### Also
+
+- Views that ask for full screen open that way by themselves, and a new call replaces the open panel.
+- Views can show embedded sites and offer downloads, and each app's views get their own private origin.
+
+### Updating
+
+Run `shepherdr update`. Nothing else to do.
+
 ## 3.2.31
 
 ### What you will notice first
