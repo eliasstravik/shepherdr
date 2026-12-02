@@ -136,3 +136,31 @@ fn guarded_family_archive_never_stops_an_approved_merge() {
     assert!(archived.b("ok") && archived.s("stopped").contains("stopped"), "{archived}");
     assert!(task(&child).b("archivedAt"));
 }
+
+#[test]
+fn guarded_family_parent_clear_refuses_late_children_and_serializes_attachments() {
+    let w = world();
+    let (parent, child) = (w.add("Parent"), w.add("Late child"));
+    let request = json!({ "action": "guarded-clear", "id": parent, "parent": null });
+    let description = format!("Parent: {parent}");
+    sw::actions::filing::describe(&child, &description).unwrap();
+    let refused = sw::remote::door("do", &request).unwrap();
+    assert_eq!(refused.s("code"), "board_task_moved");
+    assert!(refused.s("msg").contains(&child), "{refused}");
+    assert_eq!(task(&child).s("description"), description);
+    assert!(sw::store::tasks::get(&parent).is_some());
+
+    sw::actions::archive::archive(&child).unwrap();
+    let refused = sw::remote::door("do", &request).unwrap();
+    assert_eq!(refused.s("code"), "board_task_moved", "{refused}");
+    sw::actions::archive::restore(&child).unwrap();
+    sw::actions::filing::describe(&child, "No parent").unwrap();
+
+    let cleared = sw::remote::door("do", &request).unwrap();
+    assert!(cleared.b("ok"), "{cleared}");
+    assert!(sw::actions::filing::describe(&child, &description).is_err());
+    assert_eq!(task(&child).s("description"), "No parent");
+    let late_add = sw::actions::filing::add(&w.root, "Created too late", sw::actions::filing::AddOpts { description, ..Default::default() });
+    assert!(late_add.is_err());
+    assert!(sw::store::tasks::get(&parent).is_none());
+}
