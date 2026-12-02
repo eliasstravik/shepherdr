@@ -1,7 +1,7 @@
 //! Tasks on disk: reading, listing, changing, creating, and finding one by what it is called (its id, its number,
 //! its repo's key).
 use super::files::*;
-use super::{attempts, keys, old_research, repos, task_cache, titles};
+use super::{attempts, keys, old_research, repos, task_cache, task_parent, titles};
 use super::settings::migrate;
 use crate::clock::now;
 use crate::err::{Error, Res};
@@ -92,6 +92,7 @@ pub fn update_wait(id: &str, wait_ms: i64, f: impl FnOnce(&mut Task) -> Res<Chan
     with_task_lock(id, wait_ms, || {
         let mut t = get(id).ok_or_else(|| Error::new(format!("No task {id}")))?;
         let before = t.s("stage").to_string();
+        let parent_before = task_parent::reference(t.s("description")).map(str::to_owned);
         // The Watcher's sentence about the agent's work outlives the guess it came with: whatever this change does to
         // `watch` (every new run drops it), the sentence is kept with its time (status_kept.rs).
         if t.at("watch").s("role") == "agent" && !t.at("watch").s("msg").is_empty() {
@@ -103,7 +104,7 @@ pub fn update_wait(id: &str, wait_ms: i64, f: impl FnOnce(&mut Task) -> Res<Chan
             t.put("at", now());
             if !STAGES.contains(&t.s("stage")) { crate::fail!("Unknown stage {}", t.s("stage")); }
         }
-        write_json(&task_file(id), &Value::Object(t.clone()))?;
+        write_task(id, &t, parent_before.as_deref())?;
         Ok(t)
     })
 }
@@ -113,7 +114,18 @@ pub fn patch(id: &str, f: impl FnOnce(&mut Task)) -> Res<Task> { update(id, |t| 
 /// Fields set on a task, as one change.
 pub fn set(id: &str, fields: Value) -> Res<Task> { patch(id, |t| { if let Value::Object(o) = fields { for (k, v) in o { t.insert(k, v); } } }) }
 /// Writes a task as it is, under its lock (an attempt made, a record carried from another machine).
-pub fn save(t: &Task) -> Res<()> { write_json(&task_file(t.s("id")), &Value::Object(t.clone())) }
+pub fn save(t: &Task) -> Res<()> {
+    let id = t.s("id");
+    with_task_lock(id, 2000, || {
+        let before = get(id);
+        write_task(id, t, before.as_ref().and_then(|task| task_parent::reference(task.s("description"))))
+    })
+}
+
+fn write_task(id: &str, t: &Task, parent_before: Option<&str>) -> Res<()> {
+    let parent_after = task_parent::reference(t.s("description"));
+    task_parent::publish(id, parent_before, parent_after, || write_json(&task_file(id), &Value::Object(t.clone())))
+}
 
 /// A new task in the repo of `folder`, as to do.
 pub fn create(folder: &Path, title: &str, description: &str, owner: Option<&str>) -> Res<Task> {
