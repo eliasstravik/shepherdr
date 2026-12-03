@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.2.33
+
+### What you will notice first
+
+- On the Mac, Codex replies and suggested replies show up again in Assistant and task chats.
+
+### Updating
+
+On a machine with a checkout, run `git pull --ff-only` in the checkout Shepherdr was installed from, then run
+`shepherdr update`. For machines installed from another machine, update that machine first, then run
+`shepherdr web install-on <machine>` from it.
+
 ## 3.2.32
 
 ### What you will notice first
