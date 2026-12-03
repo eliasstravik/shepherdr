@@ -7997,10 +7997,14 @@ class CodexGuardianRollout(unittest.TestCase):
         from types import SimpleNamespace
         out = "p4242\n" + "".join(f"f{i}\nn{f}\n" for i, f in enumerate([self.guardian, self.helper, self.own]))
         real_isdir = os.path.isdir
-        with mock.patch.object(self.sessions.os.path, "isdir", lambda p: False if p.startswith("/proc") else real_isdir(p)), \
-                mock.patch.object(self.sessions.shutil, "which", lambda n: "/usr/sbin/" + n), \
-                mock.patch.object(self.sessions, "run", lambda args, **kw: SimpleNamespace(stdout=out if args[0] == "lsof" else "")):
-            self.assertEqual(self.sessions.session_of(4242), (self.OWN, self.own))
+        for on_path in (True, False):
+            with self.subTest(on_path=on_path):
+                lsof = "/custom/bin/lsof" if on_path else "/usr/sbin/lsof"
+                tools = {"/usr/sbin/lsof": "/usr/sbin/lsof", **({"lsof": lsof} if on_path else {})}
+                with mock.patch.object(self.sessions.os.path, "isdir", lambda p: False if p.startswith("/proc") else real_isdir(p)), \
+                        mock.patch.object(self.sessions.shutil, "which", tools.get), \
+                        mock.patch.object(self.sessions, "run", lambda args, **kw: SimpleNamespace(stdout=out if args[0] == lsof else "")):
+                    self.assertEqual(self.sessions.session_of(4242), (self.OWN, self.own))
 
     @unittest.skipUnless(os.path.isdir("/proc/self/fd"), "reads /proc")
     def test_the_assistants_resume_record_names_its_own_session(self):

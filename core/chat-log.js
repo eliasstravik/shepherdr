@@ -37,7 +37,10 @@ for p in "$pid" $(kids "$pid"); do
     if [ -d "/proc/$p/fd" ]; then
       f=$(for d in /proc/$p/fd/*; do readlink "$d"; done 2>/dev/null | grep '/rollout-.*\\.jsonl$' | main)
     else
-      f=$(lsof -p "$p" -Fn 2>/dev/null | sed -n 's/^n//p' | grep '/rollout-.*\\.jsonl$' | main)
+      # On macOS herdr-core can run commands with no /usr/sbin on PATH.
+      lsof=lsof
+      command -v lsof >/dev/null 2>&1 || lsof=/usr/sbin/lsof
+      f=$("$lsof" -p "$p" -Fn 2>/dev/null | sed -n 's/^n//p' | grep '/rollout-.*\\.jsonl$' | main)
     fi
     [ -n "$f" ] && { echo "$f"; exit 0; }
   fi
