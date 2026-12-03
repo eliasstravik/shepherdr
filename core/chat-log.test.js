@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LOG, Conversation, records, sendsOf } from "./chat-log.js";
@@ -17,6 +17,15 @@ async function read(lines, kind = "claude") {
   return c;
 }
 const said = (c) => c.items.filter((x) => x.kind === "agent").map((x) => x.text);
+const codex172 = readFileSync(new URL("./fixtures/codex-0.172.jsonl", import.meta.url), "utf8");
+
+test("Codex 0.172 shows the reply and suggestions once", async () => {
+  const c = await read(codex172.trim().split("\n").map((line) => JSON.parse(line)), "codex");
+  expect(c.items.map(({ kind, text, suggests }) => [kind, text, suggests])).toEqual([
+    ["user", "Hello!", undefined],
+    ["agent", "Hi! What can I help with?", ["Show me the changes"]],
+  ]);
+});
 
 test("Codex's queued questions open independently and close by native answer or turn end", async () => {
   const event = (payload) => ({ timestamp: "2026-11-27T09:42:42Z", type: "event_msg", payload });
@@ -369,6 +378,21 @@ test("FIND: the same through lsof, as on macOS (#1201)", async () => {
   chmodSync(join(bin, "lsof"), 0o755);
   expect(await find(999999, `${bin}:${process.env.PATH}`, "bash")).toBe(r.own);
   rmSync(r.dir, { recursive: true });
+});
+
+test.skipIf(process.platform !== "darwin")("FIND: macOS finds a live Codex rollout without sbin on PATH", async () => {
+  const r = rollouts();
+  writeFileSync(r.own, codex172);
+  const code = "import sys,time\nf=open(sys.argv[1])\nprint(1,flush=True)\ntime.sleep(30)";
+  const p = Bun.spawn(["python3", "-c", code, r.own], { stdout: "pipe" });
+  try {
+    await p.stdout.getReader().read();
+    expect(await find(p.pid, "/usr/bin:/bin")).toBe(realpathSync(r.own));
+  } finally {
+    p.kill();
+    await p.exited;
+    rmSync(r.dir, { recursive: true });
+  }
 });
 
 // GitHub #1120: a Claude Code run with its own CLAUDE_CONFIG_DIR (a profile, a dev container's /app/claude) keeps its
