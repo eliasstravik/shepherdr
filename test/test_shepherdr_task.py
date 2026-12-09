@@ -2320,6 +2320,102 @@ class DoneWorktreesGo(unittest.TestCase):
         self.assertFalse(self.auto_merge("idle"))                # as before: nothing mid-turn, gone at once
 
 
+class BaseCatchesUp(unittest.TestCase):
+    """SHEP-580: after a merge on GitHub the folder's own base branch fast-forwards to the remote's, only when that is
+    safe; never a lost change. Throwaway repos (a bare origin and two clones); hc and gh are never run."""
+
+    def setUp(self):
+        import shutil
+        sys.path.insert(0, BIN)
+        import shepherdr_task.github as github
+        self.github = github
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.origin, self.main, self.other = (os.path.join(self.root, x) for x in ("origin.git", "repo", "other"))
+        self.git(self.root, "init", "-q", "--bare", "-b", "main", self.origin)
+        self.git(self.root, "clone", "-q", self.origin, self.main)
+        self.commit(self.main, "first")
+        self.git(self.main, "push", "-q", "origin", "main")
+        self.git(self.root, "clone", "-q", self.origin, self.other)
+        self.store = Store([])
+        self.store.loc["folder"] = self.main
+        self.t = {"id": 1, "title": "Merged", "mode": "worktree", "state": "ready", "base": "main", "merged": True}
+        self.store.data["tasks"].append(self.t)
+
+    def git(self, cwd, *args):
+        return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(self, cwd, words, path=None):
+        if path:
+            with open(os.path.join(cwd, path), "w") as f:
+                f.write(words)
+            self.git(cwd, "add", path)
+        self.git(cwd, "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                 "commit", "-q", "--allow-empty", "-m", words)
+        return self.git(cwd, "rev-parse", "HEAD")
+
+    def merged_on_github(self, n=2):
+        for i in range(n):
+            self.commit(self.other, f"merged {i}", "f.txt")
+        self.git(self.other, "push", "-q", "origin", "main")
+        return self.git(self.other, "rev-parse", "HEAD")
+
+    def test_a_clean_checkout_fast_forwards(self):
+        theirs = self.merged_on_github()
+        self.assertEqual(self.github.catch_up_base(self.store, self.t), "moved")
+        self.assertEqual(self.git(self.main, "rev-parse", "HEAD"), theirs)
+        self.assertEqual(self.git(self.main, "status", "--porcelain"), "")
+        self.assertNotIn("base_kept", self.t)
+        self.assertEqual(self.github.catch_up_base(self.store, self.t), "current")  # again: nothing to do
+
+    def test_finish_after_a_merge_catches_up(self):
+        from unittest import mock
+        theirs = self.merged_on_github()
+        with mock.patch.object(self.github, "after_accept", lambda s, t: None):
+            self.github.finish(self.store, self.t)
+        self.assertEqual(self.git(self.main, "rev-parse", "main"), theirs)
+
+    def test_not_checked_out_only_its_ref_moves(self):
+        self.git(self.main, "checkout", "-q", "-b", "elsewhere")
+        theirs = self.merged_on_github()
+        self.assertEqual(self.github.catch_up_base(self.store, self.t), "moved")
+        self.assertEqual(self.git(self.main, "rev-parse", "main"), theirs)
+        self.assertEqual(self.git(self.main, "rev-parse", "--abbrev-ref", "HEAD"), "elsewhere")
+
+    def test_uncommitted_changes_stay_and_nothing_moves(self):
+        self.commit(self.main, "tracked", "f.txt")
+        self.git(self.main, "push", "-q", "origin", "main")
+        self.git(self.other, "pull", "-q", "origin", "main")
+        before = self.git(self.main, "rev-parse", "main")
+        self.merged_on_github()
+        with open(os.path.join(self.main, "f.txt"), "w") as f:
+            f.write("someone's work in progress")
+        self.assertIsNone(self.github.catch_up_base(self.store, self.t))
+        self.assertEqual(self.git(self.main, "rev-parse", "main"), before)
+        with open(os.path.join(self.main, "f.txt")) as f:
+            self.assertEqual(f.read(), "someone's work in progress")
+        self.assertIn("uncommitted", self.t["base_kept"]["why"])
+
+    def test_a_base_gone_its_own_way_is_left_alone(self):
+        mine = self.commit(self.main, "a local commit, never pushed")
+        self.merged_on_github()
+        self.assertIsNone(self.github.catch_up_base(self.store, self.t))
+        self.assertEqual(self.git(self.main, "rev-parse", "main"), mine)
+        self.assertIn("commits origin/main doesn't", self.t["base_kept"]["why"])
+
+    def test_checked_out_in_another_worktree_is_left_alone(self):
+        self.git(self.main, "checkout", "-q", "-b", "elsewhere")
+        self.git(self.main, "worktree", "add", "-q", os.path.join(self.root, "wt"), "main")
+        before = self.git(self.main, "rev-parse", "main")
+        self.merged_on_github()
+        self.assertIsNone(self.github.catch_up_base(self.store, self.t))
+        self.assertEqual(self.git(self.main, "rev-parse", "main"), before)
+
+    def test_no_remote_does_nothing(self):
+        self.git(self.main, "remote", "remove", "origin")
+        self.assertIsNone(self.github.catch_up_base(self.store, self.t))
+
+
 class NewWorktrees(unittest.TestCase):
     """SHEP-74: a new task's worktree starts from its base fetched first (#574), on its own branch
     name or its folder's Branch names pattern (#570). Throwaway repos (a bare origin and a clone)
@@ -2382,6 +2478,54 @@ class NewWorktrees(unittest.TestCase):
         mine = self.commit(self.main, "merged here, not pushed")
         _, path = self.new_worktree()
         self.assertEqual(self.git(path, "rev-parse", "HEAD"), mine)
+
+    def test_starts_from_the_remote_base_when_the_folder_went_its_own_way(self):
+        """SHEP-580: the folder's main 58 merges behind with an unpushed commit of its own (an Assistant's AGENTS.md
+        note): a new task starts at origin's tip, records it as its start, and its diff is against that tip."""
+        for i in range(3):
+            self.commit(self.other, f"merged on GitHub {i}")
+        theirs = self.git(self.other, "rev-parse", "HEAD")
+        self.git(self.other, "push", "-q", "origin", "main")
+        stale = self.commit(self.main, "AGENTS.md: a note, never pushed")
+        t, path = self.new_worktree()
+        self.assertEqual(self.git(path, "rev-parse", "HEAD"), theirs)
+        self.assertEqual(t["start"], theirs)
+        self.assertEqual(self.git(self.main, "rev-parse", "main"), stale)  # the folder's own checkout stays as it was
+        # nothing "behind": the fork point with the newest base is its start, so the diff holds only its own work
+        self.assertEqual(self.git(path, "merge-base", "HEAD", "main", "refs/remotes/origin/main"), theirs)
+
+    def test_a_worktree_already_there_records_the_fresh_start(self):
+        """SHEP-580: a task whose worktree is already registered (#1023) takes its start from the newest base, never
+        the folder's stale main."""
+        self.git(self.other, "push", "-q", "origin", "main")
+        theirs = self.commit(self.other, "merged on GitHub")
+        self.git(self.other, "push", "-q", "origin", "main")
+        self.git(self.main, "fetch", "-q", "origin")
+        t = self.task("Already there", branch="task/already-there")
+        path = os.path.join(self.root, "wt", os.path.basename(self.main), "task-already-there")
+        self.git(self.main, "worktree", "add", "-q", "-b", "task/already-there", path, "origin/main")
+        self.commit(path, "its own work")
+        self.assertEqual(self.launch.folder_for(self.store, t), path)
+        self.assertEqual(t["start"], theirs)
+
+    def test_its_own_base_starts_from_the_remote_when_that_is_newer(self):
+        """SHEP-580: --base (a stacked task's base, a release branch): the remote's tip when it is newer, the local one
+        when that is ahead (not pushed yet)."""
+        self.git(self.main, "branch", "release")
+        self.git(self.main, "push", "-q", "origin", "release")
+        self.git(self.other, "fetch", "-q", "origin")
+        self.git(self.other, "checkout", "-q", "-b", "release", "origin/release")
+        theirs = self.commit(self.other, "merged into release on GitHub")
+        self.git(self.other, "push", "-q", "origin", "release")
+        t, path = self.new_worktree(self.task("On release", base="release", base_set=True))
+        self.assertEqual((self.git(path, "rev-parse", "HEAD"), t["start"], t["base"]), (theirs, theirs, "release"))
+        self.git(self.main, "fetch", "-q", "origin")
+        self.git(self.main, "branch", "-f", "release", "origin/release")
+        mine = self.git(self.main, "rev-parse", "release")
+        self.git(self.main, "worktree", "add", "-q", os.path.join(self.root, "rel"), "release")
+        mine = self.commit(os.path.join(self.root, "rel"), "stacked parent's work, not pushed")
+        t2, path2 = self.new_worktree(self.task("Stacked", base="release", base_set=True))
+        self.assertEqual(self.git(path2, "rev-parse", "HEAD"), mine)
 
     def test_offline_starts_from_the_local_base(self):
         self.git(self.main, "remote", "set-url", "origin", os.path.join(self.root, "gone.git"))

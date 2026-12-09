@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { VIEW_WORDS, CHECK_WORDS, PR_STATES, dirEntries, markOf, noChanges, againstLine, filesCount } from "./worktree.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { VIEW_WORDS, CHECK_WORDS, PR_STATES, against, dirEntries, markOf, noChanges, againstLine, filesCount } from "./worktree.js";
 
 // A task's Files, Changes and Pull request, in these words.
 const PR_WORDS = ["askingGitHub", "noPr", "noBranch", "openOnGitHub", "copyLink", "copied", "checks", "noChecks"];
@@ -25,5 +28,41 @@ describe("Files lists a folder", () => {
   });
   test("a change's letter", () => {
     expect(["??", "A ", "UU", " D", " M"].map(markOf)).toEqual(["A", "A", "U", "D", "M"]);
+  });
+});
+
+// SHEP-580: the folder's own main far behind origin's (tasks merge on GitHub), with a commit of its own: a task
+// started from origin's tip shows only its own work, never every merge since as "changes".
+describe("what a task changed, against its base", () => {
+  test("the newer of the local base and origin's", async () => {
+    const root = mkdtempSync(join(tmpdir(), "against-"));
+    try {
+      const run = (cwd, ...args) => {
+        const r = Bun.spawnSync(["git", "-C", cwd, "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args]);
+        if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+        return r.stdout.toString().trim();
+      };
+      const origin = join(root, "origin.git"), main = join(root, "repo"), other = join(root, "other"), wt = join(root, "wt");
+      run(root, "init", "-q", "--bare", "-b", "main", origin);
+      run(root, "clone", "-q", origin, main);
+      run(main, "commit", "-q", "--allow-empty", "-m", "first");
+      run(main, "push", "-q", "origin", "main");
+      run(root, "clone", "-q", origin, other);
+      for (const i of [1, 2, 3]) run(other, "commit", "-q", "--allow-empty", "-m", `merged ${i}`);
+      run(other, "push", "-q", "origin", "main");
+      const tip = run(other, "rev-parse", "HEAD");
+      run(main, "commit", "-q", "--allow-empty", "-m", "a local note, never pushed");
+      run(main, "fetch", "-q", "origin");
+      run(main, "worktree", "add", "-q", "-b", "task/x", wt, "origin/main");
+      run(wt, "commit", "-q", "--allow-empty", "-m", "its own work");
+      const git = async (args) => { try { return { code: 0, stdout: run(wt, ...args) }; } catch { return { code: 1, stdout: "" }; } };
+      expect(await against(git, { base: "main", start: tip })).toEqual({ rev: tip, label: "main" });
+      // no origin copy of the base (a stacked task's unpushed base): the local one, as before
+      const local = run(main, "rev-parse", "main");
+      run(main, "branch", "stack", local);
+      expect((await against(git, { base: "stack", start: null })).rev).toBe(run(wt, "merge-base", "HEAD", "stack"));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -1045,6 +1045,7 @@ def finish(s, task, even_if_busy=False, quiet=False):
     s.dirty = True
     if task.get("merged"):
         base_moved(s, task)
+        catch_up_base(s, task)
     # The space's "When a task is accepted" command, in the background (after_accept.py): never waited on.
     # quiet: a schedule's run that ended with nothing to review (ready --nothing / --told): nothing was accepted.
     if not quiet:
@@ -1052,6 +1053,52 @@ def finish(s, task, even_if_busy=False, quiet=False):
     if not task.get("worktree") or mid_turn(s, task) or (not even_if_busy and any(agent_running(k) for k in live_agents(s.key(task)))):
         return
     remove_worktree(s, task)
+
+
+def catch_up_base(s, task):
+    """SHEP-580: after a merge on GitHub the folder's own base branch moves forward to the remote's (fetched first),
+    so it never falls dozens of merges behind. Only a fast-forward: checked out in the folder, only when nothing there
+    is uncommitted and no merge or rebase is under way; not checked out anywhere, only its ref moves. Behind no more,
+    ahead, gone its own way (a commit of its own), dirty, or checked out in another worktree: left as it is, and why is
+    kept on the task (base_kept). Returns what it did: "moved", "current", or None."""
+    from .launch import checked_out, git_quick
+    main, base = s.loc["folder"], task.get("base") or "main"
+    remote = remote_of(main)
+    if remote not in git(main, "remote")[1].split():
+        return None  # merged here (ff_merge): the base is already there
+    with released(s):
+        git_quick(main, "fetch", "--quiet", "--no-tags", remote, f"+refs/heads/{base}:refs/remotes/{remote}/{base}")
+    theirs, here = f"refs/remotes/{remote}/{base}", f"refs/heads/{base}"
+    ok_t, new, _ = git(main, "rev-parse", "--verify", "--quiet", theirs)
+    ok_h, old, _ = git(main, "rev-parse", "--verify", "--quiet", here)
+    if not (ok_t and ok_h and new and old):
+        return None
+    if git(main, "merge-base", "--is-ancestor", theirs, here)[0]:
+        return "current"
+
+    def kept(why):
+        task["base_kept"] = {"at": now(), "branch": base, "why": why}
+        s.dirty = True
+        return None
+
+    if not git(main, "merge-base", "--is-ancestor", here, theirs)[0]:
+        return kept(f"{base} here has commits {remote}/{base} doesn't: not moved")
+    tree = checked_out(main, base)
+    if tree is None:
+        ok, _, err = git(main, "update-ref", "-m", "shepherdr: caught up after a merge", here, new, old)
+    elif os.path.realpath(tree["path"]) != os.path.realpath(main):
+        return kept(f"{base} is checked out in {tree['path']}: not moved")
+    else:
+        busy = any(os.path.exists(os.path.join(main, git(main, "rev-parse", "--git-path", d)[1] or d))
+                   for d in ("MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD"))
+        if busy or git(main, "status", "--porcelain", "--untracked-files=no")[1]:
+            return kept(f"{base} has uncommitted changes or a merge under way in {main}: not moved")
+        ok, _, err = git(main, "merge", "--ff-only", "--quiet", new)
+    if not ok:
+        return kept(f"{base} couldn't move forward: {(err or 'git refused').splitlines()[-1]}")
+    task.pop("base_kept", None)
+    s.dirty = True
+    return "moved"
 
 
 def remove_worktree(s, task):
