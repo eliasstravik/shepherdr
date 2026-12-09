@@ -9,12 +9,14 @@ export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", 
 
 // Where the task left its base: the fork point with its base branch, unless the base already holds all of it
 // (merged), then the commit it started from. Neither: its last commit (only what isn't committed shows, as Herdr's
-// Changes). git(args) -> { code, stdout }.
+// Changes). SHEP-580: the base is the newer of the folder's own branch and origin's (tasks merge on GitHub and the
+// local one may lag far behind): the fork point with either, the newest. git(args) -> { code, stdout }.
 export async function against(git, { base, start }) {
   const head = (await git(["rev-parse", "--verify", "HEAD"])).stdout?.trim();
   if (!head) return null;
   if (base) {
-    const mb = await git(["merge-base", "HEAD", base]);
+    let mb = await git(["merge-base", "HEAD", base, `refs/remotes/origin/${base}`]);
+    if (mb.code !== 0) mb = await git(["merge-base", "HEAD", base]);
     const at = mb.code === 0 ? mb.stdout.trim() : null;
     if (at && at !== head) return { rev: at, label: base };
   }

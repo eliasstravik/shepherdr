@@ -777,19 +777,28 @@ def git_quick(cwd, *args, timeout=15):
 
 
 def fresh_start(main, base):
-    """Where a new worktree on `base` starts (#574): the base fetched from the remote first, so a
-    task branches from the latest even when others merge on GitHub. The remote's when it holds
-    everything the local branch has (the local one is only behind); else the local branch (it has
-    work of its own, or the fetch failed: offline, no remote, no such branch there). The folder's
-    own checkout is never moved."""
+    """Where a new worktree on `base` starts (#574): the base fetched from the remote first, so a task branches from
+    the latest even when others merge on GitHub and nothing moves the folder's own branch. See freshest() for which
+    one; the folder's own checkout is never moved."""
     remote = remote_of(main)
-    if remote not in git(main, "remote")[1].split() or not git(main, "show-ref", "--verify", "--quiet", f"refs/heads/{base}")[0]:
+    if remote in git(main, "remote")[1].split() and git(main, "show-ref", "--verify", "--quiet", f"refs/heads/{base}")[0]:
+        git_quick(main, "fetch", "--quiet", "--no-tags", remote, f"+refs/heads/{base}:refs/remotes/{remote}/{base}")
+    return freshest(main, base)
+
+
+def freshest(main, base):
+    """The newest of the base branch here and on its remote, as last fetched: the remote's (it is where tasks merge),
+    unless the local branch is strictly ahead of it (a repo merging here, or a stacked task's base not pushed yet).
+    SHEP-580: a local branch that is behind, or that went its own way (an unpushed commit of its own), never holds a
+    new task back on an old base: the remote's tip wins. No remote, or no such branch there: the local one."""
+    remote = remote_of(main)
+    theirs, here = f"refs/remotes/{remote}/{base}", f"refs/heads/{base}"
+    if not git(main, "show-ref", "--verify", "--quiet", theirs)[0]:
         return base
-    git_quick(main, "fetch", "--quiet", "--no-tags", remote, f"+refs/heads/{base}:refs/remotes/{remote}/{base}")
-    theirs = f"refs/remotes/{remote}/{base}"
-    if git(main, "show-ref", "--verify", "--quiet", theirs)[0] and git(main, "merge-base", "--is-ancestor", f"refs/heads/{base}", theirs)[0]:
-        return f"{remote}/{base}"
-    return base
+    if git(main, "show-ref", "--verify", "--quiet", here)[0] and git(main, "merge-base", "--is-ancestor", theirs, here)[0] \
+            and git(main, "rev-parse", here)[1] != git(main, "rev-parse", theirs)[1]:
+        return base
+    return f"{remote}/{base}"
 
 
 def branch_problem(main, name):
@@ -900,7 +909,7 @@ def folder_for(s, task):
         # checked out now, never a failed "already exists".
         br = have.get("branch") or branch
         base = task.get("base") or base
-        start = task.get("start") or git(main, "merge-base", base, have.get("head") or br)[1] or have.get("head")
+        start = task.get("start") or git(main, "merge-base", freshest(main, base), have.get("head") or br)[1] or have.get("head")
         task.update(worktree=path, branch=br, base=base, start=start)
         return path
     if not own and not task.get("base") and not (task.get("pr") or {}).get("taken") \
@@ -1043,7 +1052,7 @@ def adopt_branch(s, t, name):
     else:
         t.pop("worktree", None)
         folder_for(s, t)  # its branch exists: a worktree on it
-    t["start"] = git(main, "merge-base", base, name)[1] or t.get("start") or git(main, "rev-parse", name)[1]
+    t["start"] = git(main, "merge-base", freshest(main, base), name)[1] or t.get("start") or git(main, "rev-parse", name)[1]
     s.dirty = True
 
 
