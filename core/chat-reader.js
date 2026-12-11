@@ -9,7 +9,7 @@ import { BgJobs } from "./bg-jobs.js";
 import { starting } from "./screens.js";
 
 export const PAGE = 200;
-// The newest page, read first: small, so the chat draws at once. 50 messages read in ~0.4 s on a 13 MB log, 200 in ~2 s.
+// The newest page, read first: small, so the chat draws at once. On a 14.7 MB log, 200 messages take ~1.3 s to read, 50 ~0.1 s.
 // Older pages are read on demand (earlier()), as the person scrolls up.
 export const FIRST_PAGE = 50;
 export const KEEP = 2000;
