@@ -9,6 +9,9 @@ import { BgJobs } from "./bg-jobs.js";
 import { starting } from "./screens.js";
 
 export const PAGE = 200;
+// The newest page, read first: small, so the chat draws at once. 50 messages read in ~0.4 s on a 13 MB log, 200 in ~2 s.
+// Older pages are read on demand (earlier()), as the person scrolls up.
+export const FIRST_PAGE = 50;
 export const KEEP = 2000;
 export const KINDS = { "claude-code": "claude", claude: "claude", codex: "codex" };
 
@@ -126,7 +129,7 @@ export class ChatReader {
     if (!this.path) return false;
     const path = this.path;
     if (this.start === null) {
-      const r = await this.log(["page", path, "999999999999999", String(PAGE)]);
+      const r = await this.log(["page", path, "999999999999999", String(FIRST_PAGE)]);
       if (path !== this.path) return false;
       if (String(r.stdout).startsWith("missing")) { this.path = null; this.state = "missing"; return true; }
       const { head, records: recs } = records(r.stdout);
