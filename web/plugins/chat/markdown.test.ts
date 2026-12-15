@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { Marked } from 'marked'
+import { readFileSync } from 'node:fs'
 // its own copy of the rule: other tests replace markdown.tsx's module, but keep its real exports
 const { rawHtmlAsText } = (await import('./markdown.tsx' + '?own')) as typeof import('./markdown.tsx')
 const marked = new Marked({ gfm: true, breaks: false }).use(rawHtmlAsText)
@@ -19,4 +20,13 @@ test('a block of raw HTML stays text, a line break still breaks', () => {
 
 test('markdown code is still code', () => {
   expect(marked.parse('run `<id>` now', { async: false })).toContain('<code>&lt;id&gt;</code>')
+})
+
+// #1671: a code block in a chat wraps its long lines instead of scrolling sideways; its copy button stays
+test('a code block in a chat wraps long lines', () => {
+  const css = readFileSync(new URL('../../src/styles.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const pre = css.match(/(?:^|\})\s*\.md pre\{([^}]*)\}/)?.[1] ?? ''
+  expect(pre).toContain('white-space:pre-wrap')
+  expect(pre).toContain('overflow-wrap:anywhere')
+  expect(pre).not.toContain('overflow-x:auto')
 })
