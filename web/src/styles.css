@@ -45,7 +45,9 @@ div.b[data-menu]{cursor:pointer}
 .md code[data-copied]{background:var(--control2)}
 /* code or a file path that is a link: the link's blue, on a faint tint of it */
 .md a code{color:inherit;background:color-mix(in srgb,var(--link) 12%,transparent)}
-.md pre{margin:0;flex:1;min-width:0;overflow-x:auto;font:13px/20px ui-monospace,SFMono-Regular,Menlo,monospace}
+/* a code block in a chat wraps its long lines (#1671): an email draft reads without sideways scrolling, and its copy
+   button still copies the text as written */
+.md pre{margin:0;flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/20px ui-monospace,SFMono-Regular,Menlo,monospace}
 .md pre code{padding:0;background:none;cursor:text}
 .md .code.block{align-items:flex-start;padding:8px 4px 8px 12px}
 .md .code.block .ib[data-copied]{color:var(--green)}
