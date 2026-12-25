@@ -22,7 +22,7 @@ from .agents import (
 )
 from .sessions import refresh_sessions
 from .github import (already_merged, checks_missing, collision, collision_reason, collision_words, github_unreachable, note_queued, pr_for_branch, checks_since, drop_branch, expected_checks, finish, gh, github, landed, merged_here, needs_approval, note_checks, own_work, pr_adopt, pr_merged, pr_open,
-                     merge_checks, merge_method, mid_turn, pr_pending, pr_problem, pr_view, queue_refusal, remote_of, update_main, watch_main)
+                     merge_checks, merge_method, mid_turn, failing_checks, pr_pending, pr_problem, pr_view, queue_refusal, remote_of, update_main, watch_main)
 from .github import CHECKS_RUNNING as PR_CHECKS_RUNNING
 from .launch import (
     base_ref, brief, caller_labels, DETACHED, caller_space, current_base, default_branch, default_space, folder_for, handoff, launch,
@@ -1033,12 +1033,17 @@ def base_merges_only(s, t, wt, reviewed, head):
         lines = tree.splitlines()
         if not lines:
             return False
-        if lines[0] != git(wt, "rev-parse", f"{c}^{{tree}}")[1]:
-            # #1732: a conflict solved by taking the base's own version of the file is nothing of the task's either
+        if ok:
+            if lines[0] != git(wt, "rev-parse", f"{c}^{{tree}}")[1]:
+                return False
+        else:
+            # #1732: a conflict solved by taking the base's own version of every file in it is nothing of the task's
+            # either. Every one is looked at, also one committed as git left it (its conflict marks still in)
+            clash = set(lines[1:])
             changed = git(wt, "diff", "--name-only", "--no-renames", lines[0], c)
             at = lambda ref, f: git(wt, "rev-parse", "--verify", "--quiet", f"{ref}:{f}")[1]
-            if ok or not changed[0] or not set(changed[1].splitlines()) <= set(lines[1:]) \
-                    or any(at(c, f) != at(other, f) for f in changed[1].splitlines()):
+            if not clash or not changed[0] or not set(changed[1].splitlines()) <= clash \
+                    or any(f.startswith('"') or at(c, f) != at(other, f) for f in clash):
                 return False
         c = first
     return False
@@ -1953,6 +1958,11 @@ ANYWAY = "Merge anyway? A check failed that GitHub doesn't require: "  # #1824: 
 IN_QUEUE = "It is in GitHub's merge queue."  # #802: merging, done once GitHub merged it
 
 
+def covers(said, asked):
+    """Whether what was said (or asked) before holds for this commit and its failed checks ({head, checks})."""
+    return bool(said and asked["head"] and said.get("head") == asked["head"] and set(asked["checks"]) <= set(said.get("checks") or []))
+
+
 def merge_now(s, t, accept=False, anyway=False):
     """Merges the task's pull request on GitHub and tidies up here. Returns why it
     couldn't, or None when it's merged (and the task done). A base branch with GitHub's merge
@@ -1980,10 +1990,18 @@ def merge_now(s, t, accept=False, anyway=False):
         # only the base branch's required checks hold a merge (#1221); merge "on its own" (also a merge by hand) none
         # beyond them
         required = merge_checks(t, v, now_=True)
-        v = required if anyway or t.get("merge_anyway") else merge_checks(t, v, now_=(t.get("auto_merge") or merge_policy(s, t)) == "auto")
+        v = merge_checks(t, v, now_=(t.get("auto_merge") or merge_policy(s, t)) == "auto")
         failing = pr_problem(v) or ""
-        if (accept or t.get("merge_asked")) and failing.startswith("Checks failing") and not pr_problem(required):
-            return ANYWAY + failing[len("Checks failing: "):].rstrip(".") + "."
+        if failing.startswith("Checks failing") and not pr_problem(required):
+            # the yes is for the commit and the failed checks the question named: a new commit, or another check, asks again
+            asked = {"head": v.get("headRefOid"), "checks": failing_checks(v)}
+            if anyway and covers(t.get("anyway_asked"), asked):
+                t["merge_anyway"] = t["anyway_asked"]
+            if covers(t.get("merge_anyway"), asked):
+                v = required
+            elif accept or t.get("merge_asked"):
+                t["anyway_asked"] = asked
+                return ANYWAY + failing[len("Checks failing: "):].rstrip(".") + "."
         problem = pr_problem(v) or queue_refusal(t, v)
         if problem:
             # #1174: never into GitHub's merge queue while it conflicts, nor again at the commit whose
@@ -2079,9 +2097,7 @@ def cmd_merge(args):
             how = "github"
             # SHEP-320: asked once; a failed try fixed by its agent merges at its next ready without a second ask
             t["merge_asked"] = now()
-            if getattr(args, "anyway", False):
-                t["merge_anyway"] = True
-            error = merge_now(s, t)
+            error = merge_now(s, t, anyway=getattr(args, "anyway", False))
             if error == IN_QUEUE:
                 how, error = "queue", None
             elif error and error.startswith(ANYWAY):
@@ -2213,9 +2229,7 @@ def cmd_accept(args):
         elif t.get("pr") or own_open_pr(s, t):
             how = "github"
             t["merge_asked"] = now()  # SHEP-320: as cmd_merge
-            if getattr(args, "anyway", False):
-                t["merge_anyway"] = True
-            error = merge_now(s, t, accept=True)
+            error = merge_now(s, t, accept=True, anyway=getattr(args, "anyway", False))
             if error and error.startswith(ANYWAY):
                 for k in ("accepted_at", "merge_asked"):
                     t.pop(k, None)

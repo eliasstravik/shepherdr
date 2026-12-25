@@ -220,12 +220,26 @@ class TheMergeQueue(Flow):
         self.assertNotIn("attention", self.task)
 
     def test_a_drop_belongs_to_the_commit_that_was_queued(self):
+        self.task.update(head="b", merge_asked=1)
         self.look({"reason": "merge_conflict"}, headRefOid="b")
         self.assertNotIn("queue_out", self.task)
         self.assertNotIn("attention", self.task)
         self.assertEqual(self.task["auto_merge"], "checks")
         self.look({"reason": "merge_conflict"})
         self.assertEqual(self.task["queue_out"]["head"], "a")
+
+    def test_only_a_handed_in_commit_goes_back_by_itself(self):
+        """A commit pushed after ready, one somebody took out, or a merge nobody asked for: the person's call."""
+        import shepherdr_task.tick as tick
+        self.patch(tick, "merge_policy", lambda s, t: "ask")
+        for facts, why in (({"head": "a", "merge_asked": 1}, "merge_conflict"), ({"head": "b", "merge_asked": 1}, "manual"),
+                           ({"head": "b"}, "merge_conflict")):
+            for k in ("merge_asked", "auto_merge", "attention", "head"):
+                self.task.pop(k, None)
+            self.task.update(facts)
+            self.look({"reason": why}, headRefOid="b")
+            self.assertNotIn("auto_merge", self.task, (facts, why))
+            self.assertIn("attention", self.task, (facts, why))
 
     def test_an_earlier_removal_is_not_this_one(self):
         import json
@@ -260,8 +274,8 @@ class ChecksThatDecide(Flow):
         import shepherdr_task.github as github
         self.no_helpers()
         self.merged = []
-        view = {"state": "OPEN", "mergeable": "MERGEABLE", "headRefOid": "a", "statusCheckRollup": [{"name": "lint", "conclusion": "FAILURE"}]}
-        self.patch(self.commands, "pr_view", lambda t: view)
+        self.view = {"state": "OPEN", "mergeable": "MERGEABLE", "headRefOid": "a", "statusCheckRollup": [{"name": "lint", "conclusion": "FAILURE"}]}
+        self.patch(self.commands, "pr_view", lambda t: dict(self.view))
         self.patch(github, "required_checks", lambda t: required)
         self.patch(self.commands, "merge_method", lambda repo: "--squash")
         for name in ("note_checks", "checks_since", "expected_checks"):
@@ -280,6 +294,14 @@ class ChecksThatDecide(Flow):
         self.assertNotIn("merge_failed", self.task)
         self.commands.cmd_accept(self.args(anyway=True))
         self.assertEqual(self.merged, [("pr", "merge")])
+
+    def test_the_yes_is_for_that_commit_and_those_checks(self):
+        self.failing(set())
+        for commit, checks in (("b", ["lint"]), ("b", ["lint", "types"])):
+            self.view.update(headRefOid=commit, statusCheckRollup=[{"name": n, "conclusion": "FAILURE"} for n in checks])
+            with self.assertRaises(SystemExit):  # never asked about this one: asked now, though the flag is there
+                self.commands.cmd_accept(self.args(anyway=True))
+            self.assertEqual(self.merged, [])
 
     def test_a_required_one_still_stops_it(self):
         self.failing({"lint"})
@@ -426,6 +448,14 @@ class ReviewStillHolds(Flow):
     def test_one_solved_another_way_is_reviewed(self):
         wt, was, head = self.branch("theirs\n", "mine\n", "both\n")
         self.assertFalse(self.commands.base_merges_only(self.store, self.task, wt, {was}, head))
+
+    def test_one_committed_with_its_marks_is_reviewed(self):
+        """Committed exactly as git left it, conflict marks and all."""
+        wt, was, head = self.branch("theirs\n", "mine\n", "both\n")
+        first, other = self.git(wt, "rev-parse", f"{head}^1"), self.git(wt, "rev-parse", f"{head}^2")
+        tree = self.commands.git(wt, "merge-tree", "--write-tree", "--name-only", "--no-messages", first, other)[1].splitlines()[0]
+        marked = self.git(wt, "commit-tree", tree, "-p", first, "-p", other, "-m", "merge")
+        self.assertFalse(self.commands.base_merges_only(self.store, self.task, wt, {was}, marked))
 
     def test_a_fix_of_its_own_is_never_a_base_merge(self):
         """#1821: a line moved within a file adds and takes away the same lines as before."""

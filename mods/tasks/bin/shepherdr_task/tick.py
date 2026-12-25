@@ -9,7 +9,7 @@ import subprocess
 import time
 
 from .base import Fail, git, guard, hc_json, now, PR_EVERY, run, SHELLS, STORE, stop_note
-from .settings import check_automatic_agent, machine_name, worker_argv
+from .settings import check_automatic_agent, machine_name, merge_policy, worker_argv
 from .agents import (
     agent_log, agent_running, busy_again, carried_on, clear_stopped, detail, error_words, GONE, held_ask, last_question, live_agents,
     mid_turn_agents, own_work, ready_turns, starting, status_word,
@@ -97,8 +97,11 @@ def queue_pass(s, t, v, report):
     why = (q.get("reason") or "").strip().rstrip(".")
     head = v.get("headRefOid")
     was = t.pop("queued_head", None) or head
-    if head and was != head and not pr_problem(v):
-        # #1849: it left the queue at an older commit; its newest one was never tried there: it goes in once it may
+    if head and was != head and head == t.get("head") and not pr_problem(v) and queue_dropped_why(q.get("reason")) \
+            and (t.get("merge_asked") or merge_policy(s, t) in ("auto", "checks")):
+        # #1849: it left the queue at an older commit; its newest one, handed in since, was never tried there: it goes in
+        # once it may. Only a commit the task handed in, only when the queue's own checks dropped the older one (never
+        # when somebody took it out), and only when its merge was asked for or is the setting
         t["auto_merge"] = t.get("auto_merge") or "checks"
         report.setdefault("requeued", []).append(s.ref(t))
         return
@@ -106,7 +109,7 @@ def queue_pass(s, t, v, report):
     # because its base fails the same check (held until it is green again, the Assistant told once).
     if "failed_checks" in why.lower().replace(" ", "_") and dropped(s, t, v, since, report):
         return
-    if "timed_out" in why.lower().replace(" ", "_") and head and t.get("requeued") != head and not pr_problem(v):
+    if "timed_out" in why.lower().replace(" ", "_") and head and was == head and t.get("requeued") != head and not pr_problem(v):
         ok, err = queue_merge(t, head)
         if ok:
             t["requeued"] = head

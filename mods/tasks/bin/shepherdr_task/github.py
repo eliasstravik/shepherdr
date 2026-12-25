@@ -587,15 +587,19 @@ BEHIND = "It is behind its base branch, which must be up to date to merge."
 PR_CLOSED = "The pull request was closed. Accept closes the task without merging, or reopen it on GitHub."
 
 
+def failing_checks(v):
+    """The names of a pull request's failed checks."""
+    return [c.get("name") or c.get("context") or "a check" for c in v.get("statusCheckRollup") or []
+            if (c.get("conclusion") or c.get("state") or "").upper() in BAD]
+
+
 def pr_problem(v):
     """What keeps a pull request from merging, for the person; None when nothing does."""
     if v.get("state") == "CLOSED":
         return PR_CLOSED
     if v.get("mergeable") == "CONFLICTING":
         return "It conflicts with the base branch."
-    checks = v.get("statusCheckRollup") or []
-    bad = [c.get("name") or c.get("context") or "a check" for c in checks
-           if (c.get("conclusion") or c.get("state") or "").upper() in BAD]
+    bad = failing_checks(v)
     if bad:
         return "Checks failing: " + ", ".join(bad[:3]) + (" and more." if len(bad) > 3 else ".")
     # #743: the base requires it up to date with itself (GitHub says BEHIND only under that rule).
