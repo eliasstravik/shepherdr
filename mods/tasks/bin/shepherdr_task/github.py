@@ -1,10 +1,13 @@
 """GitHub and merging: pull requests, checks, and finishing a merged task."""
 
+import calendar
 import contextlib
 import json
 import os
 import re
 import shutil
+import subprocess
+import time
 
 from .base import Fail, GH, git, hc_json, now, run, STORE
 from .agents import agent_running, detail, live_agents, live_helpers, mid_turn_agents, unknown
@@ -13,10 +16,38 @@ from .after_accept import start as after_accept
 
 # ---- GitHub ---------------------------------------------------------------------------------
 
+GH_WAIT_S = 60  # one question to GitHub; held the task list for good when the network dropped (#1617)
+_shell_gh = []
+
+
+def shell_gh():
+    """#1739: the gh the person's own shell runs, when that is another one than ours: a wrapper of theirs that signs it
+    in, on a PATH only their shell's startup files set. Asked once, only after gh said it isn't signed in."""
+    if not _shell_gh:
+        found = None
+        sh = os.environ.get("SHELL") or ""
+        if os.path.basename(sh) in ("bash", "zsh") and not os.environ.get("SHEPHERDR_TASK_GH"):
+            try:
+                out = run([sh, "-lic", "command -v gh"], stdin=subprocess.DEVNULL, timeout=10,
+                          env={**os.environ, "DISABLE_AUTO_UPDATE": "true"}).stdout.split("\n")
+            except OSError:
+                out = []
+            found = next((p.strip() for p in reversed(out) if p.strip().startswith("/") and p.strip().endswith("/gh")), None)
+            ours = shutil.which(GH)
+            if not found or not os.access(found, os.X_OK) or (ours and os.path.realpath(found) == os.path.realpath(ours)):
+                found = None
+        _shell_gh.append(found)
+    return _shell_gh[0]
+
+
 def gh(*args, cwd=None):
     # gh not installed (or not on this caller's PATH, as a background service's): it doesn't work here, said plainly
     try:
-        r = run([GH, *args], cwd=cwd or STORE)
+        r = run([GH, *args], cwd=cwd or STORE, timeout=GH_WAIT_S)
+        if r.returncode != 0 and "gh auth login" in (r.stderr or ""):
+            other = shell_gh()
+            if other:
+                r = run([other, *args], cwd=cwd or STORE, timeout=GH_WAIT_S)
     except FileNotFoundError:
         return False, "", "gh isn't installed here (GitHub CLI)"
     return r.returncode == 0, r.stdout.strip(), (r.stderr or r.stdout).strip()
@@ -532,7 +563,21 @@ def latest_checks(rows):
         when = c.get("startedAt") or c.get("completedAt") or ""
         if key not in newest or when >= newest[key][0]:
             newest[key] = (when, c)
-    return [c for _, c in newest.values()]
+    # #1845: a job CANCELLED in a run that a newer run of the same workflow replaced says nothing, also while the newer
+    # run hasn't got to that job yet (it needs another one first): that run's own checks say whether it still goes.
+    runs = {}
+    for c in rows:
+        at, run_id = c.get("startedAt") or c.get("completedAt") or "", run_of(c)
+        if c.get("workflowName") and run_id:
+            runs[c["workflowName"]] = max(runs.get(c["workflowName"], ("", "")), (at, run_id))
+    return [c for _, c in newest.values() if not ((c.get("conclusion") or "").upper() == "CANCELLED" and run_of(c)
+                                                  and runs.get(c.get("workflowName"), ("", run_of(c)))[1] != run_of(c))]
+
+
+def run_of(c):
+    """The id of the workflow run a check belongs to (from its link), or None."""
+    m = re.search(r"/actions/runs/(\d+)", c.get("detailsUrl") or "")
+    return m.group(1) if m else None
 
 
 BEHIND = "It is behind its base branch, which must be up to date to merge."
@@ -640,7 +685,20 @@ def needs_approval(v):
 
 QUEUE_QUERY = """query($owner: String!, $name: String!, $n: Int!) { repository(owner: $owner, name: $name) {
   pullRequest(number: $n) { id state mergeable isInMergeQueue autoMergeRequest { enabledAt }
-    timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes { ... on RemovedFromMergeQueueEvent { reason } } } } } }"""
+    timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes { ... on RemovedFromMergeQueueEvent { reason createdAt } } } } } }"""
+
+
+def gh_ms(stamp):
+    """GitHub's time ("2026-12-01T10:00:00Z") as ms, or None."""
+    try:
+        return int(calendar.timegm(time.strptime(stamp or "", "%Y-%m-%dT%H:%M:%SZ")) * 1000)
+    except ValueError:
+        return None
+
+
+def note_queued(task, head):
+    """Its pull request is in GitHub's merge queue from now, at this commit (#1849: what a later removal is about)."""
+    task["merge_queued"], task["queued_head"] = now(), head
 
 
 def queue_entry(task):
@@ -658,6 +716,9 @@ def queue_entry(task):
     if not isinstance(p, dict):
         return None
     removed = ((p.get("timelineItems") or {}).get("nodes") or [{}])[-1] or {}
+    at = gh_ms(removed.get("createdAt"))
+    if at and at < (task.get("merge_queued") or 0) - 60000:
+        removed = {}  # #1692: why it left an earlier time says nothing about this one
     return {"in": bool(p.get("isInMergeQueue")), "auto": bool(p.get("autoMergeRequest")),
             "reason": removed.get("reason"), "state": p.get("state"), "id": p.get("id"), "mergeable": p.get("mergeable")}
 

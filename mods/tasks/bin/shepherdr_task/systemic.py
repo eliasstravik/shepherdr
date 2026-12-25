@@ -8,7 +8,7 @@ import json
 import re
 
 from .base import now
-from .github import BAD, check_rows, gh, pr_problem, queue_entry, queue_merge
+from .github import BAD, check_rows, gh, note_queued, pr_problem, queue_entry, queue_merge
 from .ghnews import attr, base_history, esc, RED, verdict, when
 from .launch import coordinator_in
 from .news import news_send
@@ -168,7 +168,8 @@ def dropped(s, t, v, since, report):
     if others and head and t.get("requeued") != head and not pr_problem(v):
         ok, _ = queue_merge(t, head)
         if ok:
-            t["requeued"], t["merge_queued"] = head, now()
+            t["requeued"] = head
+            note_queued(t, head)
             s.dirty = True
             report.setdefault("requeued", []).append(s.ref(t))
             return True
@@ -261,13 +262,14 @@ def let_go(s, base, ep, held, green, report):
         err = None
         q = queue_entry(t) if head and t.get("pr") else None
         if q and (q["in"] or q["auto"]):
-            t["merge_queued"] = now()  # queued again by hand meanwhile
+            note_queued(t, head)  # queued again by hand meanwhile
             continue
         if green and head and t["state"] == "ready" and t.get("requeued") != head and (q or {}).get("mergeable") != "CONFLICTING":
             # #1174: never back in the queue while it conflicts with its base (Needs you below; its agent hears).
             ok, err = queue_merge(t, head)
             if ok:
-                t["requeued"], t["merge_queued"] = head, now()
+                t["requeued"] = head
+                note_queued(t, head)
                 back.append(s.ref(t))
                 continue
         if head and (t.get("pr") or {}).get("number"):

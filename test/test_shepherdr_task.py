@@ -740,7 +740,7 @@ class BackToWork(unittest.TestCase):
     def test_fix_takes_it_back_to_work(self):
         t = self.ready(mode="worktree", worktree="/w", branch="b", merge_requested=5)
         self.store.loc["folder"] = "/main"
-        with self.mock.patch.object(self.commands, "tell", lambda s, t, msg, args: ("t1", False)):
+        with self.mock.patch.object(self.commands, "tell", lambda s, t, msg, args, **k: ("t1", False)):
             self.commands.cmd_fix(self.args(reason="Checks failing: test."))
         self.assertEqual(t["state"], "running")
         self.assertEqual(t["back"]["why"], "asked to fix: Checks failing: test.")
@@ -755,7 +755,7 @@ class BackToWork(unittest.TestCase):
                        pr={"number": 3, "repo": "o/r", "checked": 0, "news": {"text": "x", "at": 1, "since": 1}},
                        attention="Checks failing: check.", attention_head="a", attention_at=1)
         self.store.loc["folder"] = "/main"
-        with self.mock.patch.object(self.commands, "tell", lambda s, t, msg, args: ("t1", False)):
+        with self.mock.patch.object(self.commands, "tell", lambda s, t, msg, args, **k: ("t1", False)):
             self.commands.cmd_fix(self.args(reason=None))
         self.assertEqual(t["state"], "running")
         self.live = [self.agent({"address": "t1", "status": "idle", "turn": 7, "role": "worker"})]
@@ -954,7 +954,8 @@ class BackToWork(unittest.TestCase):
             self.assertIn(templates.MUST_RULE.replace(templates.ROUNDS_MUST_OLD, templates.ROUNDS_MUST_RULE), words)
             self.assertNotIn("the diff against the base branch and", words)
         for words in (templates.REVIEWER_MD, reviewer):
-            self.assertIn(templates.REVIEWER_DELTA_RULE.replace(templates.REVIEWER_FIXCHECK_OLD, templates.REVIEWER_FIXCHECK_RULE), words)
+            self.assertIn(templates.REVIEWER_FIXCHECK_RULE, words)
+            self.assertIn("Don't run tests, builds or linters", words)
             self.assertIn(templates.REVIEWER_MUST_RULE, words)
             self.assertNotIn(templates.REVIEWER_DELTA_OLD, words)
         self.assertIn(templates.WORKER_MD_BEFORE_DELTA, templates.OLD_WORKERS)
@@ -1030,7 +1031,7 @@ class BackToWork(unittest.TestCase):
         conflict = {"state": "OPEN", "mergeable": "CONFLICTING", "statusCheckRollup": [], "headRefOid": "abc"}
         self.merging([conflict], [])
         told = []
-        with self.mock.patch.object(self.commands, "tell", lambda s, task, msg, args: (told.append(msg), ("t9", False))[1]), \
+        with self.mock.patch.object(self.commands, "tell", lambda s, task, msg, args, **k: (told.append(msg), ("t9", False))[1]), \
                 self.assertRaises(SystemExit):
             self.commands.cmd_accept(self.args())
         self.assertEqual(t["state"], "running")
@@ -3304,7 +3305,7 @@ class ReviewAsAHelperAgent(unittest.TestCase):
         with open(os.path.join(ROOT, "templates", "reviewer.md")) as f:
             words = f.read()
         for w in (words, templates.REVIEWER_MD):
-            self.assertIn("`shepherdr-artifact publish` can't write its page there", w)
+            self.assertIn("You can only read: the task's folder, the repo's main folder", w)
             self.assertIn("Not run in my sandbox:", w)
         d = tempfile.mkdtemp()
         with open(os.path.join(d, "reviewer.md"), "w") as f:
@@ -3989,6 +3990,9 @@ class Store:
     def __init__(self, tasks):
         self.data, self.loc, self.dirty, self.write = {"tasks": tasks}, {"folder": "/f", "kind": "repo", "name": "f"}, False, True
         self.prefix, self.slug = "SHEP", "f"
+
+    def save(self):
+        pass
 
     def __enter__(self):
         return self
@@ -7211,7 +7215,7 @@ class TaskFlow(unittest.TestCase):
         other = self.commit(wt, "theirs only", "b.txt")
         self.git(wt, "push", "-q", "-f", "origin", "task/1:refs/heads/ahead")
         self.git(wt, "reset", "-q", "--hard", "HEAD~1")
-        for n, said in ((1, "is closed"), (2, "from a fork"), (3, "merges into dev"), (77, "Couldn't find"), ("x", "number")):
+        for n, said in ((1, "is closed"), (2, "from a fork"), (77, "Couldn't find"), ("x", "number")):
             with self.assertRaises(Exception) as e:
                 self.commands.take_pr(self.store, self.task, str(n))
             self.assertIn(said, str(e.exception))
@@ -9311,7 +9315,7 @@ class CodexBatch278(unittest.TestCase):
         self.assertFalse(self.news.news_send("t9", "SHEP-1 is ready"))
         self.assertEqual(sent, [])
         held = []
-        self.patch(self.news, "hold", lambda *a: held.append(a))
+        self.patch(self.news, "hold", lambda *a, **k: held.append(a))
         self.assertEqual(self.news.send_or_hold("t9", "SHEP-1 is ready", how="news"), "held")
         self.assertEqual(held, [("t9", "SHEP-1 is ready", "news")])
         # idle: herdr-core's send alone, no key after it
@@ -9324,7 +9328,7 @@ class CodexBatch278(unittest.TestCase):
         sent = self.fake_hc(self.CODEX, [""])
         self.assertFalse(self.news.news_send("t9", "Change of plan: stop"))
         held = []
-        self.patch(self.news, "hold", lambda *a: held.append(a))
+        self.patch(self.news, "hold", lambda *a, **k: held.append(a))
         self.assertEqual(self.news.send_or_hold("t9", "Change of plan: stop"), "held")
         self.assertEqual(sent, [])
         self.assertEqual(held, [("t9", "Change of plan: stop", "send")])
@@ -9345,7 +9349,7 @@ class CodexBatch278(unittest.TestCase):
 
     def test_the_persons_reply_goes_to_a_working_codex_now(self):
         held = []
-        self.patch(self.news, "hold", lambda *a: held.append(a))
+        self.patch(self.news, "hold", lambda *a, **k: held.append(a))
         sent = self.fake_hc(self.CODEX, ["› hange of plan: stop\n  tab to queue message"])
         self.assertEqual(self.news.person_send("t9", "Change of plan: stop"), "sent")
         self.assertEqual(held, [])
@@ -9355,7 +9359,7 @@ class CodexBatch278(unittest.TestCase):
         held = []
         self.fake_hc(self.CLAUDE, [self.WORKING])
         self.patch(self.news, "typing", lambda *a, **kw: "its box")
-        self.patch(self.news, "hold", lambda *a: held.append(a))
+        self.patch(self.news, "hold", lambda *a, **k: held.append(a))
         self.assertEqual(self.news.person_send("t9", "Change of plan: stop"), "held")
         self.assertEqual(held, [("t9", "Change of plan: stop")])
 
@@ -9416,10 +9420,10 @@ class CodexBatch278(unittest.TestCase):
         task = {"id": 1, "agents": [{"address": "t1", "log": log}]}
         k = {"address": "t1", "foreground": {"pid": 100}}
         self.patch(self.agents, "agent_log", lambda t, a=None: log)
-        self.patch(self.agents, "codex_working", lambda k: True)
+        self.patch(self.agents, "codex_processes", lambda k: ["/bin/zsh -lc python3 -m http.server 8000", "python3 -m http.server 8000"])
         jobs, _ = self.agents.own_jobs(task, k)
         self.assertEqual(self.agents.job_names(log, list(jobs)), ["`python3 -m http.server 8000`"])
-        self.patch(self.agents, "codex_working", lambda k: False)  # nothing of its own runs under it any more
+        self.patch(self.agents, "codex_processes", lambda k: [])  # nothing of its own runs under it any more
         self.assertEqual(self.agents.own_jobs(task, k)[0], {})
 
 
@@ -9764,7 +9768,7 @@ class ReadyAndPrFlow(unittest.TestCase):
         self.patch(self.commands, "workers", lambda s, t: [{"address": "t9"}])
         for r, word in (("held", "held"), ("sent", "told t9"), (None, "couldn't send it")):
             self.task.pop("review_rounds_added", None)
-            self.patch(news, "send_or_hold", lambda address, text, how="send", r=r: r)
+            self.patch(news, "send_or_hold", lambda address, text, how="send", r=r, **k: r)
             self.said.clear()
             self.commands.cmd_review_more(self.args())
             self.assertIn(word, self.said[-1])
@@ -10988,7 +10992,7 @@ class ParallelCollisions(unittest.TestCase):
         self.patch(commands, "live_agents", lambda key: [])
         self.patch(commands, "refresh_sessions", lambda *a: None)
         self.said, self.told = [], []
-        self.patch(commands, "tell", lambda s, t, msg, args: (self.told.append(msg), ("t9", False))[1])
+        self.patch(commands, "tell", lambda s, t, msg, args, **k: (self.told.append(msg), ("t9", False))[1])
 
     def patch(self, mod, name, value):
         p = self.mock.patch.object(mod, name, value)
@@ -11155,7 +11159,7 @@ class ParallelCollisions(unittest.TestCase):
         self.assertEqual(d["pr"]["checked"], 0)  # a Ready one's pull request is read at the next tick
         sent = []
         import shepherdr_task.news as news
-        self.patch(news, "send_or_hold", lambda address, text, how="send": (sent.append((address, text)), True)[1])
+        self.patch(news, "send_or_hold", lambda address, text, how="send", **k: (sent.append((address, text)), True)[1])
         self.patch(self.tick, "workers", lambda s, t: [{"address": f"t{t['id']}"}])
         report = {}
         for t in (b, c):
@@ -11333,7 +11337,7 @@ class NeverTypedIntoAShell(unittest.TestCase):
         started = []
         t = {"id": 7, "state": "running"}
         with mock.patch.object(self.commands, "workers", lambda s, t: [{"address": "t5"}]), \
-                mock.patch.object(self.news, "send_or_hold", lambda a, m, how="send": self.news.NO_AGENT), \
+                mock.patch.object(self.news, "send_or_hold", lambda a, m, how="send", **k: self.news.NO_AGENT), \
                 mock.patch.object(self.commands, "start_again", lambda s, t, space, *a, message=None, **k: (started.append(message), ({"address": "t9"}, True))[1]):
             got = self.commands.tell(types.SimpleNamespace(dirty=False), t, "the reply", types.SimpleNamespace(space="sp1"))
         self.assertEqual(got, ("t9", True))
@@ -11669,7 +11673,7 @@ class ReviewerThatNeverAnswers(unittest.TestCase):
             return subprocess.CompletedProcess([], 0)
         for target, name, value in ((reviewers, "STATE", os.path.join(self.tmp, ".reviewers.json")), (reviewers, "STORE", self.tmp),
                                     (reviewers, "hc_json", hc_json), (reviewers, "now", lambda: self.clock[0]),
-                                    (tick, "quiet_hc", kill), (news, "send_or_hold", lambda a, m: self.sent.append((a, m)) or "sent"),
+                                    (tick, "quiet_hc", kill), (news, "send_or_hold", lambda a, m, **k: self.sent.append((a, m)) or "sent"),
                                     (reviewers.shutil, "which", lambda name: "/usr/bin/" + name)):
             p = mock.patch.object(target, name, value)
             p.start()
@@ -11787,7 +11791,7 @@ class StackedTasks(unittest.TestCase):
         self.patch(self.github, "queue_entry", lambda t: None)
         self.patch(self.commands, "mid_turn", lambda s, t: False)
         self.patch(self.commands, "workers", lambda s, t: [{"address": f"t{t['id']}"}])
-        self.patch(news, "send_or_hold", lambda address, text, how="send": (self.sent.append((address, text)), True)[1])
+        self.patch(news, "send_or_hold", lambda address, text, how="send", **k: (self.sent.append((address, text)), True)[1])
 
         def gh(*args, cwd=None):
             self.asked.append(args)

@@ -1409,10 +1409,12 @@ def _deliver(names, hows, address, text):
                                          universal_newlines=True, timeout=20)
     # Not into words the person is writing to it (HERD-71): half a minute for them to finish (all of it within TELL_WAIT).
     for i in range(6):
-        if not typing(address, there=there):
+        why = typing(address, there=there)
+        if not why:
             break
         if i == 5:
-            raise Fail("not sent: the person is writing in that chat right now; try again in a few minutes")
+            raise Fail("not sent: that agent waits for an answer to its question; try again once it's answered" if why == "question"
+                       else "not sent: the person is writing in that chat right now; try again in a few minutes")
         time.sleep(5)
     # SHEP-324: never into a terminal whose agent isn't in front (a plain shell would run it), checked last thing
     try:
@@ -1747,5 +1749,5 @@ def cmd_tell(args):
         return
     say(args, r, ("Not delivered yet, held for" if r.get("held") else "Delivered to") + f" {r['to']}" + (f" ({r['space']})" if r.get("space") else "") +
         (f": its agent had stopped, so it started again ({r['restarted']}) with this as its first message" if r.get("restarted") else "") +
-        (": the person is writing to it; it goes once they've sent or cleared that" if r.get("held") else "") +
+        (": the person is writing to it, or it waits for an answer to its question; it goes once that is done" if r.get("held") else "") +
         ("." if r["can_reply"] else ". This message has no reply address."))

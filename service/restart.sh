@@ -57,7 +57,7 @@ fi
 space=$(get '.labels["shepherdr.space"]') tab=$(get '.labels["shepherdr.tab"]') role=$(get '.labels["shepherdr.role"]')
 # Assistants start from the assistant template (earlier ones from "coordinator").
 case $(get .template) in assistant|coordinator) role=coordinator ;; esac
-cwd=$(get .cwd) app=$(get .status.app) pid=$(get .foreground.pid) created=$(get .created_ms)
+cwd=$(get .cwd) app=$(get .status.app) pid=$(get .foreground.pid)
 # A parked agent (behind a chat) has no tab labels: the chat names where it goes instead.
 # A coordinator in Chat mode says where it lives in its own labels (its workers name that tab).
 [ -n "$tab" ] || tab=$(get '.labels["shepherdr.coordinator.tab"]')
@@ -84,14 +84,15 @@ if [ -z "${SHEPHERDR_RESTART_FRESH:-}" ] && [ "$app" = claude-code ] && [ -n "$p
   sid=$(jq -r '.sessionId // empty' "$cfg/sessions/$pid.json" 2>/dev/null)
   [ -n "$sid" ] && log=$(find "$cfg/projects" -name "$sid.jsonl" 2>/dev/null | head -1)
 fi
-if [ -z "${SHEPHERDR_RESTART_FRESH:-}" ] && [ -z "$log" ] && [ -n "$created" ]; then
-  log=$(find "$HOME/.claude/projects" "$HOME/.codex/sessions" "$HOME/.pi/agent/sessions" "$HOME/.local/share/opencode" \
-      -type f \( -name '*.jsonl' -o -name '*.json' \) -newermt "@$((created / 1000))" 2>/dev/null \
-    | xargs -r grep -l -F "\"$cwd\"" 2>/dev/null | xargs -r ls -t 2>/dev/null | head -1)
+if [ -z "${SHEPHERDR_RESTART_FRESH:-}" ] && [ -z "$log" ]; then
+  # #1783: only the log its own terminal names, never the newest one here that mentions this folder (another agent's)
+  log=$(get '.labels["shepherdr.resume"]' | jq -r '.log // empty' 2>/dev/null)
+  [ -f "$log" ] || log=""
 fi
 was=${app:-the previous agent}
 handoff="You are taking over this tab from $was ($old), which was restarted."
 [ -n "$log" ] && handoff+=" Its session log is $log: read the recent part to pick up where it left off."
+[ -z "$log" ] && handoff+=" It left no session log here: it may never have started a conversation."
 handoff+=" Its last screen is saved in $screen."
 [ -n "${SHEPHERDR_RESTART_FRESH:-}" ] && handoff=""
 

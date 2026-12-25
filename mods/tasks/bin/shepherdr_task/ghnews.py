@@ -158,6 +158,11 @@ def pr_news(s, t, v, report):
     out = t.get("queue_out") or {}
     if not conflict and out.get("head") and out["head"] == head:
         conflict = f"{head}:queue"
+    if not conflict and (pr.get("news") or {}).get("conflict"):
+        # #1757, #1826: solved while its notice waited: never sent; what else it said is read again below
+        pr.pop("news")
+        w.update(seen=[], failed=None, checked=0)
+        s.dirty = True
     # A new failure or conflict goes to its agent at once: the task stays Working, never Needs you first.
     new = (mark and mark != w.get("failed")) or (conflict and conflict != w.get("conflict"))
     if (now() - (w.get("checked") or 0) < PR_NEWS_EVERY and not new) or not resting(s, t):
@@ -224,7 +229,7 @@ def pr_news(s, t, v, report):
                  "as Needs you; only without one, end your message with one full question). After a fix, commit and run your "
                  "ready command again.")
     pr["news"] = {"text": f'<shepherdr-github task="{attr(s.ref(t))}" pr="{pr["number"]}">' + esc("\n".join(lines)) + "</shepherdr-github>",
-                  "at": now(), "since": since}
+                  "at": now(), "since": since, **({"conflict": True} if news_conflict else {})}
     report.setdefault("github", []).append({"task": s.ref(t), "checks": len(news_checks), "comments": len(fresh),
                                             **({"conflict": True} if news_conflict else {})})
 

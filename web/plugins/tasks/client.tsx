@@ -304,6 +304,7 @@ export function ReviewCard({ t, ctx }: { t: Task; ctx: 'chat' | 'thread' }) {
   const Tile = registry.views.tile
   // its buttons answer at once and wait together (pending.ts): Mark as done holds until the server's state moves on
   const acts = useCardActs(`review:${t.id}`, `${tstate(t)}|${t.status ?? ''}|${t.mergeFailed ?? ''}`)
+  const anyway = !!acts.now?.error?.startsWith('Merge anyway?')  // #1824: shepherdr-task's question (commands.py ANYWAY)
   if (!snap) return null
   const s = tstate(t)
   if (s === 'done' || s === 'archived') return <DoneRow>{statusWord(t).word} · {t.name}</DoneRow>
@@ -360,8 +361,8 @@ export function ReviewCard({ t, ctx }: { t: Task; ctx: 'chat' | 'thread' }) {
             {merging ? (
               <Btn kind={ctx === 'chat' ? 'str' : 'pri'} className="busy" aria-disabled aria-busy><I n="working" c="s16" />Merging…</Btn>
             ) : (
-              <ActBtn acts={acts} id="accept" kind={ctx === 'chat' ? 'str' : 'pri'} busy={branch ? 'Merging…' : 'Marking as done…'} run={() => attempt({ type: 'accept', task: t.id })}>
-                {branch ? 'Mark as done and merge' : 'Mark as done'}
+              <ActBtn acts={acts} id="accept" kind={ctx === 'chat' ? 'str' : 'pri'} busy={branch ? 'Merging…' : 'Marking as done…'} run={() => attempt({ type: 'accept', task: t.id, ...(anyway ? { anyway: true } : {}) })}>
+                {anyway ? 'Merge anyway' : branch ? 'Mark as done and merge' : 'Mark as done'}
               </ActBtn>
             )}
           </div>

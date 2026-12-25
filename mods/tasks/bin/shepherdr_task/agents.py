@@ -393,10 +393,13 @@ def prompted(task, k):
     """Someone wrote to this agent since its task said ready (its session log): the person, its Assistant,
     news, a fix. True when its log can't be read (as before #1082)."""
     log = agent_log(task, k.get("address"))
+    since = task.get("ready_at") or 0
     rows = log_tail(log, 131072) if log else None
+    if rows and (_ms(rows[0].get("timestamp")) or since + 1) > since:
+        # #1830: it wrote a lot since: the message is further up than that
+        rows = log_tail(log, 8 * 1048576)
     if not rows:
         return True
-    since = task.get("ready_at") or 0
     for d in reversed(rows):
         when = _ms(d.get("timestamp")) if d.get("timestamp") else None
         if when is not None and when < since:
@@ -1179,9 +1182,27 @@ def own_jobs(task, k):
     address = k.get("address")
     log = agent_log(task, address) or agent_log(task)
     jobs = background_jobs(log)[0] if log else {}
-    if any(i.startswith("codex:") for i in jobs) and not codex_working(k):
-        jobs = {i: t for i, t in jobs.items() if not i.startswith("codex:")}
+    # #1721: a job of the agent before it (a restart, a resumed session's log) ended with that agent
+    born = max([a.get("at") or 0 for a in task.get("agents") or [] if a.get("address") == address] or [0])
+    jobs = {i: t for i, t in jobs.items() if t >= born}
+    codex = [i for i in jobs if i.startswith("codex:")]
+    if codex:
+        procs = codex_processes(k)
+        what = (_bg_cache.get(log) or {}).get("what") or {}
+        for i in codex if procs is not None else []:
+            if not still_runs(what.get(i), procs):
+                jobs.pop(i)
     return jobs, log
+
+
+def still_runs(cmd, procs):
+    """#1743, #1844: whether one of these processes (their command lines) is this job. Its command unknown: any is."""
+    line = " ".join(next((ln for ln in str(cmd or "").splitlines() if ln.strip()), "").split())
+    if not line or not procs:
+        return bool(procs)
+    seen = [" ".join(p.split()) for p in procs]
+    # the shell running it holds its first line; a shell that became its one command is named by that command
+    return any(line[:60] in p or (len(p) > 3 and p in line) for p in seen)
 
 
 def _codex_results(output):
@@ -1281,16 +1302,22 @@ def _ps_started(stamp):
 
 
 def codex_working(k):
-    """Whether a Codex agent has a process of its own running under it: a background terminal or a
+    """Whether a Codex agent has a process of its own running under it (codex_processes()). Unknown: True."""
+    procs = codex_processes(k)
+    return procs is None or bool(procs)
+
+
+def codex_processes(k):
+    """The command lines of a Codex agent's own processes running under it: a background terminal or a
     command of its code mode, but not its code-mode host (SHEP-207), nor what it started with itself:
     its MCP servers and runtime helpers and all under them (#946: they kept finished jobs counting).
-    Its pid unknown: True, so its log decides as before. One `ps` for all processes, so it works on
+    Its pid unknown: None, so its log decides as before. One `ps` for all processes, so it works on
     macOS too."""
     fg = k.get("foreground") or {}
     if not fg.get("pid") and k.get("address"):
         fg = detail(k).get("foreground") or {}
     if not fg.get("pid"):
-        return True
+        return None
     children, started, parent = {}, {}, {}
     out = run(["ps", "-axo", "pid=,ppid=,lstart=,args="], env=dict(os.environ, LC_ALL="C", LANG="C")).stdout
     for line in out.splitlines():
@@ -1306,9 +1333,10 @@ def codex_working(k):
     while me in parent and me not in mine and me != root:
         mine.add(me)
         me = parent[me]
-    todo, seen_pids = [root], set()
+    todo, seen_pids, found, own = [root], set(), [], set()
     while todo:
-        for pid, args in children.get(todo.pop(), []):
+        up = todo.pop()
+        for pid, args in children.get(up, []):
             if pid in seen_pids:
                 continue
             seen_pids.add(pid)
@@ -1318,10 +1346,12 @@ def codex_working(k):
                 todo.append(pid)  # its code mode's commands run under it
                 continue
             at = started.get(pid)
-            if born is not None and at is not None and at - born <= CODEX_STARTUP_S:
+            if up not in own and born is not None and at is not None and at - born <= CODEX_STARTUP_S:
                 continue  # started with Codex itself: a tool server, never a job (nor anything under it)
-            return True
-    return False
+            found.append(args)
+            own.add(pid)
+            todo.append(pid)  # what it runs in turn
+    return found
 
 
 def own_work(task, live, ready=False, background_only=False):
