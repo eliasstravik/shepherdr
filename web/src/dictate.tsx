@@ -8,7 +8,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { canDictate, clock, dictate, dictSample, SAY, warmMic, type Dictation } from './dictation.ts'
 import { IDLE, insertAt, step, type DictEvent, type DictState } from './dictstate.ts'
-import { getState, has, holdReload, openSettings, useUI } from './kernel.ts'
+import { stayAwake } from './awake.ts'
+import { getState, has, holdReload, notice, openSettings, useUI } from './kernel.ts'
 import { escapeFirst } from './overlay.tsx'
 import { cx, I } from './ui.tsx'
 import { Wave } from './wave.tsx'
@@ -83,6 +84,7 @@ export function useDictation(setText: (value: string) => void, scope: string | u
   const active = s.k !== 'idle'
   // dictating: a newer web app waits (SHEP-337); a call can't start
   useEffect(() => (active ? holdReload() : undefined), [active])
+  useEffect(() => (active ? stayAwake() : undefined), [active])
   useEffect(() => {
     if (!active) return
     dictating(true)
@@ -117,7 +119,10 @@ export function useDictation(setText: (value: string) => void, scope: string | u
         dispatch({ t: 'fail', why })
       },
       undefined,
-      (p) => dispatch({ t: 'phase', p, at: Date.now() }),
+      (p) => {
+        if (p === 'cut') notice(SAY.cut, 8000)
+        dispatch({ t: 'phase', p, at: Date.now() })
+      },
       ownWords(),
     )
     live.current = d

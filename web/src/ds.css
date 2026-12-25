@@ -225,7 +225,16 @@ button.b{cursor:pointer}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .chip{height:var(--chip);padding:0 12px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line2);font-size:14px;line-height:20px;font-weight:500}
 .oth{flex-basis:100%;display:grid;gap:8px}
-.chip:hover{background:var(--control)}
+/* only where something can hover: a finger's last tap kept the look, as if that one were picked (#1710) */
+@media(hover:hover){.chip:hover{background:var(--control)}}
+.chip[aria-pressed="true"]{display:inline-flex;align-items:center;gap:6px;background:var(--control2);box-shadow:inset 0 0 0 1px var(--fg)}
+/* a card's own two ways out keep their words' width */
+.card>.chip{justify-self:start}
+/* answers the agent explains: each with its words under it */
+.opts{display:grid;gap:12px;min-width:0}.opt{display:grid;gap:4px;justify-items:start;min-width:0}
+.opt .chip{height:auto;min-height:var(--chip);padding-block:4px;border-radius:16px;text-align:start}
+.opt details{max-width:100%;min-width:0}.opt summary{cursor:pointer}
+.optp{max-width:100%;max-height:50vh;overflow:auto;margin:4px 0 0;padding:8px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font:13px/20px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .card{display:grid;gap:8px;width:min(82%,560px);padding:12px 16px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line2);font-size:var(--ui);line-height:var(--uil)}
 .pane .card,.pane .b{max-width:92%}.pane .card{width:92%}
 .card .t{font-weight:600}.card .s{color:var(--muted);font-size:var(--sec);line-height:var(--secl)}
@@ -494,13 +503,15 @@ html,body{height:100%}body{padding:0;overflow:hidden}
 .shell{height:100%;min-height:0;align-items:stretch}
 .side{overflow-y:auto}.col{height:100%;min-height:0}.scroll{overflow-y:auto}
 .side>*,.drawer>*{flex:none}.side .foot,.drawer .foot{margin-top:auto}
-.msgs{min-height:100%}
+/* --fill: the scroller's height as a length (client.tsx). A percentage laid out every message again on each key (#1772) */
+.msgs{min-height:var(--fill,100%)}
 .layer{position:fixed}
 .win{position:fixed;inset:max(16px,calc((100dvh - 640px)/2)) max(16px,calc((100% - 880px)/2));margin:0}
 .win .nav,.win .pg{overflow-y:auto;min-height:0}
 .app.phone .win{inset:0;display:block;overflow-y:auto}.app.phone .win .nav,.app.phone .win .pg{overflow:visible}
-.dlg{position:fixed;top:14dvh;max-height:80dvh;overflow-y:auto}
-.sheet{position:fixed;top:auto!important;bottom:0;max-height:85dvh;overflow-y:auto;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+/* both stay over the on-screen keyboard: --app-h is what shows above it on iOS (viewport.ts), where the page keeps its height */
+.dlg{position:fixed;top:calc(var(--app-h,100dvh) * .14);max-height:calc(var(--app-h,100dvh) * .8);overflow-y:auto}
+.sheet{position:fixed;top:auto!important;bottom:calc(100dvh - var(--app-h,100dvh));max-height:calc(var(--app-h,100dvh) * .85);overflow-y:auto;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 .sheet.in{animation:up .2s ease-out}
 .pop.in:not(.sheet),.dlg.in,.win.in,.lbox.in{animation:fade .12s ease-out}
 .drawer{position:fixed;border-radius:0;overflow-y:auto}.drawer.in{animation:in .2s ease-out}

@@ -1960,8 +1960,10 @@ IN_QUEUE = "It is in GitHub's merge queue."  # #802: merging, done once GitHub m
 
 def anyway_question(head, checks):
     """The whole question, naming the commit and every failed check. The person's yes comes back with it (--anyway), so
-    it can only be a yes to what they saw: another commit or another failed check makes another question."""
-    return f"{ANYWAY}Checks that GitHub doesn't require failed at {str(head)[:12]}: {', '.join(sorted(set(checks)))}."
+    it can only be a yes to what they saw: another commit (its whole id) or another failed check (each name quoted, so
+    two never read as one) makes another question."""
+    names = ", ".join(json.dumps(str(c), ensure_ascii=False) for c in sorted(set(checks)))
+    return f"{ANYWAY}Checks that GitHub doesn't require failed at {head}: {names}."
 
 
 def merge_now(s, t, accept=False, anyway=None):

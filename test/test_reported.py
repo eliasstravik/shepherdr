@@ -302,6 +302,9 @@ class ChecksThatDecide(Flow):
 
     def test_the_yes_is_for_what_the_person_saw(self):
         """A new commit, or another failed check, since the question was shown: asked again."""
+        ask = self.commands.anyway_question
+        self.assertNotEqual(ask("a" * 39 + "1", ["lint"]), ask("a" * 39 + "2", ["lint"]))
+        self.assertNotEqual(ask("a", ["lint, types"]), ask("a", ["lint", "types"]))
         self.failing(set())
         yes = self.commands.anyway_question("a", ["lint"])
         for commit, checks in (("b", ["lint"]), ("a", ["lint", "types"])):

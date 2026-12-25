@@ -160,7 +160,8 @@ compat.queued = (a) => live.chats?.queued(a) ?? [];
 compat.refreshQuestions = async (a) => { await live.chats?.refresh(a); };
 compat.questionScreen = async (a) => (await live.chats?.screen(a)) ?? null;
 live.chats.onQuestions = () => model.rebuild();
-// the chat scrolled to its top: the page before
+// the chat scrolled to its top: what was read already, else the page before
+(compat as any).older = (k: string) => live.older(k);
 (compat as any).earlier = (a: string) => live.chats?.earlier(a);
 const push = new Push(() => (me ? webOrigin(me.dns, hp) : "https://herdr.dev"));
 // only the machine that serves the web app sends push alerts (its pages subscribed there): never two of one alert
@@ -775,7 +776,9 @@ async function doAction(body: any): Promise<Response> {
     try {
       let check: any = {};
       try { check = JSON.parse(readFileSync(where()["cli-check"], "utf8"))?.machines?.[machine ?? ""] ?? {}; } catch {}
-      return json({ ok: true, catalog: catalogOf(machine ?? me?.host ?? "", (await compat.agents!.choices(machine)) as any[], { claude: check.claude !== "missing", codex: check.codex !== "missing" }) });
+      // the machine itself says so now; the daily check's word only when it can't be asked
+      const have = await (compat.agents as any).have(machine) as Set<string> | null;
+      return json({ ok: true, catalog: catalogOf(machine ?? me?.host ?? "", (await compat.agents!.choices(machine)) as any[], { claude: have ? have.has("claude") : check.claude !== "missing", codex: have ? have.has("codex") : check.codex !== "missing" }) });
     } catch (err) { return json({ ok: false, error: (err as Error).message }); }
   }
   // a screen's own actions: Take over, Hand back (or "I'm done"), Skip, a screenshot kept, Open on the desktop instead

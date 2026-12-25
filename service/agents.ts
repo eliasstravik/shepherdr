@@ -13,6 +13,7 @@ import { kindOf } from "../core/chat-reader.js";
 import { inFront } from "../core/send.js";
 import { settle } from "../core/pending.js";
 import * as SC from "../core/settings.js";
+import { AGENT_PATH } from "../core/clean-env.js";
 import { spawn } from "./spawn.ts";
 import { readSettings } from "./settings.ts";
 
@@ -141,8 +142,9 @@ export class Agents {
   }
 
   /** which of the CLIs are installed on a machine (null: it couldn't be asked, so both are offered) */
-  private have(machine: string | null): Promise<Set<string> | null> {
-    return sh(this.hub, 'for c in "$@"; do command -v "$c" >/dev/null 2>&1 && echo "$c"; done', ["agents", "claude", "codex"], machine)
+  have(machine: string | null): Promise<Set<string> | null> {
+    // looked for where a start finds them too: an agent in ~/.local/bin or Homebrew's folder was "Not installed"
+    return sh(this.hub, `${AGENT_PATH} ` + 'for c in "$@"; do command -v "$c" >/dev/null 2>&1 && echo "$c"; done', ["agents", "claude", "codex"], machine)
       .then((r: any) => new Set(String(r?.stdout ?? "").split("\n").filter(Boolean)), () => null);
   }
 

@@ -30,3 +30,14 @@ test("Codex permission: set for every space, Auto back to Shepherdr's default, n
     expect(() => setConfig("sp1", "codexPerm", "full", { id: "sp1", name: "shop", machine: null })).toThrow();
   });
 });
+
+test("a pick saved over a hand-set command line is refused, so neither is lost or ignored quietly (#1745)", () => {
+  const worker = { agent: "claude", argv: ["my-claude", "--flag"] };
+  withFile({ everywhere: { worker } }, (path) => {
+    expect(() => setConfig("all", "agents.Tasks", { agent: "claude", model: "opus", perm: "plan" })).toThrow(/own command line/);
+    expect(read(path).everywhere.worker).toEqual(worker);
+    // Reset is the person's word that it goes
+    setConfig("all", "agents.Tasks", null);
+    expect(read(path).everywhere?.worker).toBeUndefined();
+  });
+});

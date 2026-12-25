@@ -22,7 +22,7 @@ afterAll(() => {
   delete (navigator as any).wakeLock
 })
 
-const { canKeepAwake, setAwake } = (await import('./awake.ts' + '?fresh')) as typeof import('./awake.ts') // its own copy: another test may have loaded it on another page
+const { canKeepAwake, setAwake, stayAwake } = (await import('./awake.ts' + '?fresh')) as typeof import('./awake.ts') // its own copy: another test may have loaded it on another page
 const tick = () => new Promise((r) => setTimeout(r, 0))
 
 test('off by default; on holds a lock, off lets it go', async () => {
@@ -44,5 +44,20 @@ test('asked again when the app comes back on screen', async () => {
   events.get('visibilitychange')?.()
   await tick()
   expect(asked.length).toBe(n + 1)
+  setAwake(false)
+})
+
+test('a recording holds the screen on with the switch off, and leaves the switch as it was', async () => {
+  const n = asked.length
+  const done = stayAwake()
+  await tick()
+  expect(asked.length).toBe(n + 1)
+  done()
+  done()
+  expect(asked.at(-1)!.released).toBe(true)
+  setAwake(true)
+  await tick()
+  stayAwake()()
+  expect(asked.at(-1)!.released).toBe(false)
   setAwake(false)
 })

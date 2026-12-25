@@ -36,7 +36,7 @@ import { openSendTo } from './sendto.tsx'
 import { ReplyPress, repliesHidden, suggestionOf, suggestionsOn } from './suggest.ts'
 import { UpdateHint, updateRows } from './update.tsx'
 import { endRows, resetRows, restartRows } from './restart.tsx'
-import { BoxThumb, openPreview, SentThumb, sourcesOf } from './thumbs.tsx'
+import { BoxThumb, openPreview, SentThumb, sourcesOf, posterOf } from './thumbs.tsx'
 import { heldStep, signOf } from './typing.ts'
 import { Jobs } from './jobs.tsx'
 import { newsRow, type NewsRow } from './news.ts'
@@ -44,6 +44,7 @@ import { cardsAfter, cardsNow, stillLoading, TRIES, wantsEarlier } from './hold.
 import { onPageReturn } from '@client/viewport.ts'
 import { keepAtEnd, rowEdges } from './stick.ts'
 import { OFF_PX, asksBelow, isOffEnd, newSince, onAsk, onEnd, questionsBelow, setOffEnd, toAsk, toEnd, useOffEnd } from './newest.ts'
+import { enterSends, useEnterAddsLine } from '@client/enter.ts'
 import { editedDraft, heldOf, isHeld, ownAsk } from './queued.ts'
 import { commandMode, commandOf, commandWord, type CommandState } from './command.ts'
 import { toggleSpaceTerm, toggleTaskTerm } from '@plugins/terminal/menu.ts'
@@ -692,6 +693,16 @@ function Messages({ thread }: { thread: Thread }) {
       }
     }
     sc.addEventListener('scroll', on, { passive: true })
+    // the list's least height as a length (ds.css .msgs): as a percentage, every key laid out the whole chat again
+    const fill = () => {
+      const c = getComputedStyle(sc)
+      box.style.setProperty('--fill', `${Math.max(0, sc.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom))}px`)
+    }
+    const filling = new ResizeObserver(fill)
+    if (box.parentElement === sc) {
+      fill()
+      filling.observe(sc)
+    }
     const stopKeeping = keepAtEnd(sc, box, () => stuck.current, () => { edge.current = sc.scrollHeight - sc.clientHeight })
     const stopReturning = onPageReturn(reopen)
     const off = onEnd(thread.chat, reopen)
@@ -701,6 +712,7 @@ function Messages({ thread }: { thread: Thread }) {
     })
     return () => {
       sc.removeEventListener('scroll', on)
+      filling.disconnect()
       stopKeeping()
       stopReturning()
       offAsk()
@@ -1094,6 +1106,13 @@ function Box({ thread, placeholder }: { thread: Thread; placeholder: string }) {
   // a finger (a phone, a tablet): + opens a menu with Photos and Files
   const finger = useMemo(touch, [])
   const shared = useLanded() === key
+  // The box keeps its own text while you type; the draft is written into it only where the two differ (a chat's draft,
+  // cleared by Send, dictated words). React writing every key back restyled the whole page each time (#1772).
+  const start = useRef(text)
+  useLayoutEffect(() => {
+    if (ref.current && ref.current.value !== text) ref.current.value = text
+  }, [text, key])
+  const adds = useEnterAddsLine()
   useGrow(ref, text)
   // #1550: on a desktop, a chat switched to takes the keyboard, its draft kept, unless you're typing somewhere else (a
   // dialog, another box); never on a phone or tablet, where it would bring up the keyboard
@@ -1259,13 +1278,14 @@ function Box({ thread, placeholder }: { thread: Thread; placeholder: string }) {
           data-box={key}
           aria-label={hint}
           placeholder={hint}
-          enterKeyHint="send"
+          enterKeyHint={adds ? 'enter' : 'send'}
           autoComplete="off"
-          value={text}
+          defaultValue={start.current}
           onChange={(e) => {
             const echo = isEcho(sentRef.current, text, e.target.value, Date.now())
             sentRef.current = null
-            if (!echo) setText(e.target.value)
+            if (echo) e.target.value = text
+            else setText(e.target.value)
           }}
           onCompositionStart={() => (composing.current = true)}
           onCompositionEnd={() => (composing.current = false)}
@@ -1287,8 +1307,8 @@ function Box({ thread, placeholder }: { thread: Thread; placeholder: string }) {
             if (ment.onKey(e)) return
             // the / list the same way
             if (slash.onKey(e)) return
-            // Enter sends and Shift+Enter makes a new line, the same on phone and desktop
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+            // Enter sends and Shift+Enter makes a new line; a phone can have its Enter make one too (enter.ts)
+            if (enterSends({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode }, adds, getState().ui.keyboard)) {
               e.preventDefault()
               go(e.ctrlKey || e.metaKey)
             }

@@ -18,6 +18,8 @@ const MARGIN = 8
 export interface LinkLayer {
   /** the link under this point of the page, if any */
   at(x: number, y: number): Link | null
+  /** the character cell under this point (the nearest one, outside the screen): its column, and its row in the buffer */
+  cell(x: number, y: number): { col: number; row: number }
   /** the link the mouse is over: underlined */
   hover(link: Link | null): void
   /** a link's place on the page (its first cell), for a menu to open at */
@@ -114,6 +116,12 @@ export function linkLayer(term: Terminal, quiet: () => boolean): LinkLayer {
       const { width, height } = cell()
       if (x < r.left || y < r.top || x >= r.right || y >= r.bottom) return null
       return linkAt(links, Math.floor((y - r.top) / height) + term.buffer.active.viewportY, Math.floor((x - r.left) / width))
+    },
+    cell(x, y) {
+      const r = screen.getBoundingClientRect()
+      const { width, height } = cell()
+      const within = (n: number, max: number) => Math.max(0, Math.min(max - 1, Math.floor(n)))
+      return { col: within((x - r.left) / width, term.cols), row: within((y - r.top) / height, term.rows) + term.buffer.active.viewportY }
     },
     hover(l) {
       if (l?.url === hovered?.url) return

@@ -257,6 +257,7 @@ describe('the wave shows only once the microphone really hears', () => {
   /** a phone's microphone: zeros until `talk()`, then sound; MediaRecorder and the audio graph faked */
   function phone(perm: PermissionState = 'granted') {
     let live = false
+    let last: any = null
     const g = globalThis as any
     const saved = { md: g.navigator?.mediaDevices, MR: g.MediaRecorder, AC: g.AudioContext, WS: g.WebSocket, perm: g.navigator?.permissions }
     const node = () => ({ connect: (n: any) => n ?? node(), gain: { value: 1 } })
@@ -275,10 +276,10 @@ describe('the wave shows only once the microphone really hears', () => {
       mimeType = 'audio/webm'
       ondataavailable: any = null
       onstop: any = null
-      start() { this.state = 'recording' }
+      start() { this.state = 'recording'; last = this }
       stop() { this.state = 'inactive'; this.onstop?.() }
     }
-    const track = { stop: () => undefined }
+    const track: any = { stop: () => undefined }
     Object.defineProperty(g.navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [track] }) } })
     Object.defineProperty(g.navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: perm }) } })
     g.MediaRecorder = MR
@@ -286,6 +287,8 @@ describe('the wave shows only once the microphone really hears', () => {
     g.WebSocket = undefined
     return {
       talk: () => { live = true },
+      track,
+      rec: () => last,
       restore: () => {
         Object.defineProperty(g.navigator, 'mediaDevices', { configurable: true, value: saved.md })
         Object.defineProperty(g.navigator, 'permissions', { configurable: true, value: saved.perm })
@@ -296,6 +299,32 @@ describe('the wave shows only once the microphone really hears', () => {
     }
   }
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+  test('the phone took the microphone away (locked): what was heard is written down, and said (#1644)', async () => {
+    const p = phone()
+    const phases: Phase[] = []
+    const said: (string | null)[] = []
+    const was = globalThis.fetch
+    const sizes: number[] = []
+    globalThis.fetch = (async (_u: string, o: any) => { sizes.push(o.body.size); return new Response(JSON.stringify({ text: 'the first half' })) }) as any
+    try {
+      p.talk()
+      dictate((t) => said.push(t), () => undefined, undefined, (x) => phases.push(x))
+      await wait(120)
+      const rec = p.rec()
+      rec.ondataavailable({ data: new Blob(['sound']) })
+      // the browser ends the recording itself once its microphone is gone
+      rec.state = 'inactive'
+      p.track.onended()
+      await wait(400)
+      expect(phases).toContain('cut')
+      expect(sizes).toEqual([5])
+      expect(said).toEqual(['The first half.'])
+    } finally {
+      globalThis.fetch = was
+      p.restore()
+    }
+  })
 
   test('the microphone handed over but still silent: no wave; the first real sound shows it', async () => {
     const p = phone()
