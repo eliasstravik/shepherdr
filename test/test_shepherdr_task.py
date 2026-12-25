@@ -11797,7 +11797,8 @@ class PullRequestRepo(unittest.TestCase):
     def test_ssh_and_https_urls(self):
         self.remote("add", "origin", "https://github.com/me/shop")
         for url in ("https://github.com/me/shop", "https://github.com/me/shop.git/", "git@github.com:me/shop.git",
-                    "ssh://git@github.com/me/shop.git", "ssh://git@ssh.github.com:443/me/shop.git"):
+                    "ssh://git@github.com/me/shop.git", "ssh://git@ssh.github.com:443/me/shop.git",
+                    "ssh://git@github.com:22/me/shop.git"):
             self.remote("set-url", "origin", url)
             self.store.data = {}
             self.assertEqual(self.github.github(self.store), "me/shop", url)
