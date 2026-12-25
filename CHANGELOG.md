@@ -1,5 +1,49 @@
 # Changelog
 
+## 3.2.34
+
+Fixes for what people reported. Thank you to everyone who wrote in.
+
+### What you will notice first
+
+- An agent that doesn't answer for a moment is no longer shown as stopped, and never gets a second agent beside it.
+- Reviewers can read what they need (the task's folder, the repo's main folder, read-only git) and no longer stop on a
+  trust question. They don't run tests: the task's agent runs them and hands over the results.
+- Question cards show what each answer means and what you picked. Typing in a long chat is light again.
+- Several agents can use a space's browser at once without closing each other's Chrome.
+
+### What works differently
+
+- Comments on a pull request reach the agent only from people who can push to the repo. Name the bots you trust in
+  `tasks.trusted_bots`; none is trusted until you do.
+- When a check that GitHub doesn't require fails, Mark as done asks "Merge anyway?" and names it.
+- A draft pull request never merges by itself.
+- Settings no longer replaces a command line you set by hand; it says why instead.
+
+### Also
+
+- Alerts: conflicts are told once, messages that waited are dropped when they no longer apply, merged tasks settle, and
+  finished background jobs no longer hold a task.
+- Merge queue: a drop counts only for the commit that was in the queue, and a cancelled check that a newer run replaced
+  no longer counts.
+- Accept says when work isn't merged yet, and `ready` never pushes over commits it didn't have.
+- New tasks start from the newest main on the remote.
+- Busy machines: git and GitHub calls have a time limit, starting a task no longer blocks other commands, and very long
+  task lists arrive whole from other machines.
+- Settings are never saved over a file that couldn't be read, and the last version is kept beside it.
+- Schedules: windows over midnight work, and runs a provider error cut off no longer pile up.
+- Chat and phone: code wraps, videos play in place, dictation keeps the screen on, forms stay above the keyboard, a
+  first message brings its files, and Settings › General has "Enter sends the message" for phones.
+- Terminal: select text by dragging and copy it. One that can't load says so.
+- Secret boxes stay after a task is handed in. Artifacts open by themselves only over their own chat.
+- Installs with Nix, nvm and Bun, and tasks whose folder was deleted.
+
+### Updating
+
+On a machine with a checkout, run `git pull --ff-only` in the checkout Shepherdr was installed from, then run
+`shepherdr update`. For machines installed from another machine, update that machine first, then run
+`shepherdr web install-on <machine>` from it.
+
 ## 3.2.33
 
 ### What you will notice first
