@@ -9,7 +9,7 @@ import { switchView } from '../terminal/menu.ts'
 import { Term } from '../terminal/client.tsx'
 import { press, waiting } from '@client/pending.ts'
 import { ActBtn, ActError, Btn, I, IB, Seg, useCardActs } from '@client/ui.tsx'
-import type { Question, SecretAsk, Snapshot } from '@shared/types.ts'
+import type { Choice, Question, SecretAsk, Snapshot } from '@shared/types.ts'
 import { terminalQuestion } from '@shared/alerts.ts'
 import { machineLabel, placeDown, placeOf, spaceLabel } from '@shared/view.ts'
 import { SignInCard } from './sign-in.tsx'
@@ -71,6 +71,34 @@ function TerminalCard({ q, chat }: { q: Question; chat: string }) {
   )
 }
 
+/** One answer of a question that explains its answers (#1702): its button, and under it what the agent wrote about it:
+ *  the description, and what it drew to compare them (a draft, a mockup), a long one folded. */
+function Explained({ c, children }: { c: Choice; children: React.ReactNode }) {
+  const long = (c.preview?.split('\n').length ?? 0) > 12 || (c.preview?.length ?? 0) > 900
+  const pre = c.preview && <pre className="optp">{c.preview}</pre>
+  return (
+    <div className="opt">
+      {children}
+      {c.description && <span className="s">{c.description}</span>}
+      {pre && (long ? <details><summary className="s">Show all of it</summary>{pre}</details> : pre)}
+    </div>
+  )
+}
+const explains = (l: Choice[]) => l.some((c) => c.description || c.preview)
+/** a question's answers: buttons in a row, or one under the other with what the agent wrote about each */
+function Answers({ choices, multi, button, children }: { choices: Choice[]; multi?: boolean; button: (c: Choice, i: number) => React.ReactNode; children?: React.ReactNode }) {
+  const wide = explains(choices)
+  return (
+    <>
+      {multi && <span className="s">Pick one or more</span>}
+      <div className={wide ? 'opts' : 'chips'} style={{ marginTop: 0 }}>
+        {choices.map((c, i) => (wide ? <Explained key={c.label} c={c}>{button(c, i)}</Explained> : button(c, i)))}
+        {children}
+      </div>
+    </>
+  )
+}
+
 /** A question, a permission or a plan from an agent. `place`: the space its task is in (for "On vm, in garden-app"). */
 export function QuestionCard({ q, chat, place }: { q: Question; chat: string; place?: string }) {
   const snap = useSnap()
@@ -120,6 +148,13 @@ export function QuestionCard({ q, chat, place }: { q: Question; chat: string; pl
         button={body ? say('other', body(other.trim()), 'Send', { kind: 'pri', off: !other.trim() }) : <Btn kind="pri" disabled={!other.trim()} onClick={() => onward?.(other.trim())}>Next</Btn>}
       />
     )
+  /** a pick of a question that takes several: a check shows it is on (#1710) */
+  const pickBtn = (c: Choice, i: number) => (
+    <button type="button" key={c.label} className="chip" aria-pressed={picked.includes(i)} disabled={busy} onClick={() => setPicked(picked.includes(i) ? picked.filter((x) => x !== i) : [...picked, i])}>
+      {picked.includes(i) && <I n="check" c="s16" />}
+      {c.label}
+    </button>
+  )
   // a permission: the command, Decline, Allow once
   if (q.command !== undefined) {
     const p = snap && place ? placeOf(snap, place) ?? snap.places.find((x) => x.id === place) : undefined
@@ -165,17 +200,10 @@ export function QuestionCard({ q, chat, place }: { q: Question; chat: string; pl
       <div className="card" data-card={q.id} data-ask="">
         <span className="s">{part + 1} of {q.parts.length}</span>
         <span className="t">{cur.title}</span>
-        <div className="chips" style={{ marginTop: 0 }}>
-          {cur.choices.map((c, i) => (
-            last && !cur.multi ? (
-              say(`p${i}`, { answers: [...answers, { choice: i }] }, c.label, { chip: true })
-            ) : (
-              <button type="button" key={c.label} className="chip" aria-pressed={cur.multi ? picked.includes(i) : undefined} disabled={busy} onClick={() => (cur.multi ? setPicked(picked.includes(i) ? picked.filter((x) => x !== i) : [...picked, i]) : next({ choice: i }))}>
-                {c.label}
-              </button>
-            )
-          ))}
-        </div>
+        <Answers choices={cur.choices} multi={cur.multi} button={(c, i) =>
+          cur.multi ? pickBtn(c, i)
+            : last ? say(`p${i}`, { answers: [...answers, { choice: i }] }, c.label, { chip: true })
+              : <button type="button" key={c.label} className="chip" disabled={busy} onClick={() => next({ choice: i })}>{c.label}</button>} />
         {ways(last ? (o) => ({ answers: [...answers, { other: o }] }) : null, (o) => next({ other: o }))}
         {cur.multi && other === null && (
           <div className="acts">
@@ -194,19 +222,21 @@ export function QuestionCard({ q, chat, place }: { q: Question; chat: string; pl
   if (q.multi)
     return (
       <div className="card" data-card={q.id} data-ask="">
-        <div className="chips" style={{ marginTop: 0 }}>
-          {q.choices.map((c, i) => (
-            <button type="button" key={c.label} className="chip" aria-pressed={picked.includes(i)} disabled={busy} onClick={() => setPicked(picked.includes(i) ? picked.filter((x) => x !== i) : [...picked, i])}>
-              {c.label}
-            </button>
-          ))}
-        </div>
+        <Answers choices={q.choices} multi button={pickBtn} />
         {ways((o) => ({ other: o }))}
         {other === null && (
           <div className="acts">
             {say('send', { choices: picked }, 'Send', { kind: 'pri', off: !picked.length })}
           </div>
         )}
+        <ActError acts={acts} />
+      </div>
+    )
+  if (explains(q.choices))
+    return (
+      <div className="card" data-card={q.id} data-ask="">
+        {other === null && <Answers choices={q.choices} button={(c, i) => say(`c${i}`, { choice: i }, c.label, { chip: true })} />}
+        <div className="chips" style={{ marginTop: 0 }}>{ways((o) => ({ other: o }))}</div>
         <ActError acts={acts} />
       </div>
     )

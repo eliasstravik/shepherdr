@@ -169,7 +169,8 @@ export function configOf(input: { defaults: Defaults; spaces: string[]; secrets:
  *  null puts a row back to Everything's value (Reset). A task's setting asked of a space (a voice call) goes to the repo
  *  it sits on (scope.repo); on a repo, `scope` is a space sitting on it, if any (what a file not moved yet carries). */
 export function setConfig(place: string, key: string, value: unknown, scope?: { id: string; name: string; machine: string | null; folder?: string | null; repo?: string | null } | null) {
-  const next = structuredClone(file());
+  // never from file(): a failed read there is {}, and saving that would throw every other setting away (#1731)
+  const next = structuredClone(readSettings());
   if (key.startsWith("plugin.")) {
     const id = key.slice(7);
     if (!PLUGINS.some((p) => p.id === id && !p.always)) throw new Error("That plugin is always on.");
@@ -231,6 +232,9 @@ export function setConfig(place: string, key: string, value: unknown, scope?: { 
     const role = ROLE[m[1] as keyof typeof ROLE];
     // the reviewers' list (reviewBoth) stays when the pick changes
     const several = role === "reviewer" && Array.isArray(layer.reviewer?.agents) ? { agents: layer.reviewer.agents } : null;
+    // a hand-set command line (argv, only in the settings file) is what starts, whatever is picked here: a pick saved
+    // over it would lose it quietly (#1745), and one saved beside it would show a mode that isn't the one in use
+    if (p && Array.isArray(layer[role]?.argv)) throw new Error("This agent starts with its own command line (argv in Shepherdr's settings file). Change it there, or take it out first.");
     if (p) layer[role] = { ...p, ...several }; else if (several) layer[role] = several; else delete layer[role];
   } else if (key === "reviewBoth") {
     // on: Claude Code and Codex both review (reviewer.agents); off: one ([] says so over a level below); null: inherit

@@ -136,6 +136,42 @@ class BrowserAnswers(unittest.TestCase):
         self.assertEqual(p.returncode, 1)
         self.assertEqual(self.calls(), 1)
 
+    def test_no_answer_in_time_looks_again_but_never_acts_twice(self):
+        """#1735, #1807: "os error 35" came back raw, and nobody knew whether the click ran."""
+        self.fake('[ "$n" = 1 ] && { echo "Resource temporarily unavailable (os error 35)" >&2; exit 1; }; echo tree')
+        p = self.run_it("snapshot")
+        self.assertEqual((p.returncode, self.calls()), (0, 2), p.stderr)
+        os.unlink(self.count)
+        self.fake('echo "Resource temporarily unavailable (os error 11)" >&2; exit 1')
+        p = self.run_it("click", "@e2")
+        self.assertEqual((p.returncode, self.calls()), (1, 1))
+        self.assertIn("click may have run: look first", p.stderr)
+
+    def test_a_browser_started_meanwhile_is_used_not_closed(self):
+        """#1756, #1789, #1838: two commands at once: the second one closed the Chrome the first had just started."""
+        log = os.path.join(self.home, "log")
+        root = os.path.join(self.home, ".herdr", "browser", "spaces")
+        os.makedirs(os.path.join(root, "sp1.lock"))
+        with open(self.bin, "w") as f:
+            f.write(fake_ab.script("echo ok").replace('case "$sess:$1 ${2-}" in', f'''echo "$sess $*" >> {log}
+[ "$1 $2" = "session list" ] && [ -f {self.home}/up ] && {{ echo shepherdr-s-sp1; exit 0; }}
+case "$sess:$1 ${{2-}}" in''', 1))
+        os.chmod(self.bin, 0o755)
+        import threading
+
+        def other():  # the first command: starts the browser, then lets go of its turn
+            open(os.path.join(self.home, "up"), "w").close()
+            os.rmdir(os.path.join(root, "sp1.lock"))
+        t = threading.Timer(1.5, other)
+        t.start()
+        p = self.run_it("snapshot")
+        t.join()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        said = open(log).read()
+        self.assertNotIn("shepherdr-s-sp1 close", said)
+        self.assertNotIn("shepherdr-s-sp1 open", said)
+        self.assertIn("tab keep live T1", said)
+
     def test_an_open_that_never_comes_back_is_cut_off_with_why(self):
         self.fake('exec sleep 30')
         p = self.run_it("open", "about:blank", SHEPHERDR_BROWSER_OPEN_WAIT="2")

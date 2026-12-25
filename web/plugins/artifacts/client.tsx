@@ -12,7 +12,7 @@ import { copyText } from '@client/copy.ts'
 import { appLink } from '@client/applink.ts'
 import { useDark } from '@client/prefs.ts'
 import type { Artifact, Chat, Message } from '@shared/types.ts'
-import { agoShort, artifactsIn, isEverything, spaceLabel } from '@shared/view.ts'
+import { agoShort, agoWords, artifactsIn, isEverything, spaceLabel } from '@shared/view.ts'
 import { failed, firstLines, loaded, startShot, type Shot } from './preview.ts'
 
 const on = (a: Artifact) => (a.machine ? `&on=${encodeURIComponent(a.machine)}` : '')
@@ -109,7 +109,7 @@ function versions(a: Artifact) {
             const shown = (getState().ui.artV ?? a.v) === v.n
             return (
               <div className="rowx" key={v.n}>
-                <Row icon="clock" label={`Version ${v.n}`} sub={`${shown ? 'Now showing · ' : ''}${v.at ? `${agoShort(v.at)} ago` : v.when}`} onClick={() => { close(); setUI({ artV: v.n === a.v ? null : v.n }) }} />
+                <Row icon="clock" label={`Version ${v.n}`} sub={`${shown ? 'Now showing · ' : ''}${v.at ? agoWords(v.at) : v.when}`} onClick={() => { close(); setUI({ artV: v.n === a.v ? null : v.n }) }} />
                 {v.n !== a.v && <Btn small onClick={() => { close(); void tryAct({ type: 'artifact-restore', place: a.place, artifact: a.id, v: v.n }, `Version ${v.n} is the newest again`).then((ok) => ok && setUI({ artV: null })) }}>Restore</Btn>}
               </div>
             )
@@ -270,7 +270,7 @@ function Open({ a, where }: { a: Artifact; where: 'pane' | 'middle' }) {
     <PaneFrame
       flush
       head={(sc) => (
-        <Hd back={back} title={a.title} sub={`Version ${v} · ${spaceLabel(snap, a.place)} · ${agoShort(a.versions.find((x) => x.n === v)?.at ?? a.at)} ago`} scrolled={sc}>
+        <Hd back={back} title={a.title} sub={`Version ${v} · ${spaceLabel(snap, a.place)} · ${agoWords(a.versions.find((x) => x.n === v)?.at ?? a.at)}`} scrolled={sc}>
           <IB icon="chat" label="Mark up" pressed={markup} onClick={() => setMarkup(!markup)} />
           <IB icon="dots" label="More" aria-haspopup="menu" onClick={(e) => menu(e.currentTarget, a, v)} />
           {where === 'pane' && !ui.phone && <IB icon="x" label="Close" onClick={() => togglePane(null)} />}

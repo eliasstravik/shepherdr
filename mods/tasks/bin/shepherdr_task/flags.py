@@ -161,7 +161,7 @@ def parse(agent, given):
             continue
         for v in vals:
             if agent == "codex" and name == "--config":
-                key = re.split(r"[=.]", v, 1)[0].strip()
+                key = re.split(r"[=.]", v, maxsplit=1)[0].strip()
                 if "=" not in v or not key:
                     raise Fail("--config takes key=value, like -c model_verbosity=\"high\".")
                 if key in CODEX_KEYS:
@@ -199,7 +199,7 @@ def extra(agent, argv):
             if agent == "codex" and name == "--config" and "=" not in str(w).partition("=")[2]:
                 continue
             if agent == "codex" and name == "--config":
-                key = re.split(r"[=.]", str(w).partition("=")[2], 1)[0]
+                key = re.split(r"[=.]", str(w).partition("=")[2], maxsplit=1)[0]
                 if key in CODEX_KEYS:
                     continue
             if known.get(name, N) == N or "=" in str(w) or known.get(name) == OPT:

@@ -14,7 +14,7 @@ from .base import guard, hc_json, now, run, STORE
 from .settings import bare
 from .agents import (
     agent_log, agent_running, asking, detail, from_person, front, live_agents, log_tail, said, starting, status_word,
-    STATUSES, startup_asked,
+    STATUSES, startup_asked, unknown,
 )
 from .sessions import session_of
 from .launch import coordinator_in, core_spaces, everything_of, tilde_of
@@ -33,6 +33,7 @@ from .output import line, minutes, view
 NEWS = os.path.join(STORE, ".news.json")
 NEWS_SETTLE_MS = 5000          # a line waits this long for others of the same moment
 NEWS_KEEP_MS = 6 * 3600000     # undelivered (no Assistant to tell) this long: dropped
+SETTLE_BACK_MS = 5 * 60000  # a Ready task's agent back at work by itself for less than this is no news yet
 QUIET_MS = 20 * 60000          # Working with nothing happening this long: stalled
 
 
@@ -149,7 +150,10 @@ def news_pass(report, folder=None):
             mine["_init"] = True
             for t in s.data["tasks"]:
                 key = f"{s.slug}#{t['id']}"
-                live = [k for k in map(detail, live_agents(s.key(t))) if agent_running(k)] if t["state"] in ("running", "ready") else []
+                live = live_agents(s.key(t)) if t["state"] in ("running", "ready") else []
+                if unknown(live):
+                    continue  # hc didn't answer: no news about an agent nobody could see
+                live = [k for k in map(detail, live) if agent_running(k)]
                 v, event, stall = news_state(s, t, live)
                 # The Tasks panel reads the store, not the log: why its agent waits (its own status
                 # line, its question, its last words), as `list` says it, it shows from here.
@@ -197,6 +201,12 @@ def news_pass(report, folder=None):
                 cur = {"status": v["status"], "why": v.get("why"), "stall": stall[0] if stall else None}
                 current[key] = cur
                 prev = mine.get(str(t["id"]))
+                b = t.get("back") or {}
+                if (prev or {}).get("status") in ("ready", "merging") and v["status"] == "working" and b.get("auto") \
+                        and now() - (b.get("at") or 0) < SETTLE_BACK_MS:
+                    # #1820, #1830: a short turn after ready, which changes nothing, is no news: neither "working again"
+                    # nor the same "ready" once more. Still at it later: said then.
+                    continue
                 mine[str(t["id"])] = {"status": cur["status"], "stall": cur["stall"] or (prev or {}).get("stall"),
                                       **({"needs": v["needs"]} if v.get("needs") else {})}
                 # Its "When a task is accepted" command failed (after_accept.py): told once, even on a first look.
@@ -489,6 +499,19 @@ def screen_rows(raw):
     return rows
 
 
+# A dialog's options (a question, a permission): the highlighted one has the same mark as an input line (#1647).
+OPTION_ON, OPTION = re.compile(r"^\s*[❯›>]\s+\d+\.\s"), re.compile(r"^\s+\d+\.\s")
+
+
+def dialog_open(raw):
+    """Whether an agent CLI's numbered question is what its screen shows now, its input line gone."""
+    rows = screen_rows(raw)
+    text = {r: "".join(ch for _, (ch, _) in sorted(line.items())).replace("\xa0", " ") for r, line in rows.items()}
+    marks = [r for r in sorted(rows) if PROMPT.match(text[r])]
+    return bool(marks) and bool(OPTION_ON.match(text[marks[-1]])) and any(
+        OPTION.match(text[r]) for r in text if r != marks[-1] and abs(r - marks[-1]) <= 12)
+
+
 def typed_input(raw):
     """What the person typed in an agent CLI's input line on this screen (Claude Code's ❯ box,
     Codex's ›): the bottom-most prompt line and the lines under it, without the CLI's dim
@@ -510,8 +533,8 @@ def typed_input(raw):
 
 
 def typing(address, k=None, there=None):
-    """Why the person is writing to this agent now, else None: "chat" (its chat box holds unsent
-    words) or "input" (its CLI's input line holds text they typed). k: its hc get, when at hand."""
+    """Why nothing may be typed to this agent now, else None: "chat" (its chat box holds the person's unsent
+    words), "input" (its CLI's input line holds text they typed) or "question" (it shows a question). k: its hc get, when at hand."""
     if k is None:
         if there:
             try:
@@ -528,7 +551,10 @@ def typing(address, k=None, there=None):
         at = 0
     if at and now() - at < TYPING_KEEP_MS:
         return "chat"
-    typed = typed_input(screen_raw(address, there))
+    raw = screen_raw(address, there)
+    if dialog_open(raw):
+        return "question"
+    typed = typed_input(raw)
     if not typed:
         return None
     # #1207: one of the agent's own suggested replies (<hc suggest="…"/>) sitting in its input is no one typing: held
@@ -587,13 +613,37 @@ def held_messages():
         os.replace(tmp, HELD)
 
 
-def hold(address, text, how="send", task=None):
+def hold(address, text, how="send", task=None, about=None):
     """Keeps a message for an agent the person is writing to, or one waiting on a question (a Mark up note, #1213);
     held_pass sends it once they've stopped, or it's answered. how: "send" (a plain hc send, as an agent's message)
     or "news" (news_send). task: the task whose agent it is for (its key), when that agent has stopped: kept for the
-    agent that restarts the task (take_kept), however long that takes (TASK_KEEP_MS)."""
+    agent that restarts the task (take_kept), however long that takes (TASK_KEEP_MS). about: what it asks for (asks()),
+    so it is dropped once that is done (outdated())."""
     with held_messages() as held:
-        held.setdefault(address, []).append({"text": text, "how": how, "at": now(), **({"task": task} if task else {})})
+        held.setdefault(address, []).append({"text": text, "how": how, "at": now(), **({"task": task} if task else {}),
+                                             **({"about": about} if about else {})})
+
+
+def asks(s, t, kind, **more):
+    """What a message to t's agent asks for, kept with it while it is held: "review" (its round `rounds`), or "fix" (its
+    failed merge)."""
+    return {"list": getattr(s, "path", None), "id": t["id"], "kind": kind, **more}
+
+
+def outdated(x):
+    """#1697, #1757, #1826: a held message whose ask was done meanwhile (that round recorded, the merge fixed and handed
+    in again, the task done): never sent."""
+    about = x.get("about") or {}
+    d = read_list(about["list"]) if about.get("list") else None
+    if not d:
+        return False
+    t = next((t for t in d.get("tasks") or [] if t.get("id") == about.get("id")), None)
+    if not t or t.get("state") == "done":
+        return True
+    if about.get("kind") == "review":
+        from .commands import rounds_used
+        return rounds_used(t) >= (about.get("rounds") or 0)
+    return about.get("kind") == "fix" and not t.get("merge_failed")
 
 
 # SHEP-324: a message for an agent that isn't in front of its terminal any more (it exited, or herdr-core lost it and
@@ -636,7 +686,7 @@ def take_kept(key, addresses=()):
             mine = [x for x in items if x.get("task") == key or addr in addresses]
             if not mine:
                 continue
-            out += mine
+            out += [x for x in mine if not outdated(x)]
             items[:] = [x for x in items if x not in mine]
             if not items:
                 held.pop(addr)
@@ -646,7 +696,16 @@ def take_kept(key, addresses=()):
     return KEPT_INTRO + "\n\n" + "\n\n".join(x["text"] for x in out)
 
 
-def send_or_hold(address, text, how="send"):
+def held_for(address):
+    """Whether a message to this agent still waits here (hold())."""
+    try:
+        with open(HELD) as f:
+            return bool((json.load(f) or {}).get(address))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def send_or_hold(address, text, how="send", about=None):
     """Sends it now, or holds it while the person is writing to that agent (or another program than its agent is in
     front). Returns "sent", "held", NO_AGENT (its agent isn't running: a plain shell is in front; nothing was typed or
     kept, the caller decides) or None when it couldn't go (hc refused it)."""
@@ -655,7 +714,7 @@ def send_or_hold(address, text, how="send"):
     if f == "shell":
         return NO_AGENT
     if f == "other" or typing(address, k) or codex_busy(k) or (how == "news" and waits_for_news(k)):
-        hold(address, text, how)
+        hold(address, text, how, about=about)
         return "held"
     if how == "news":
         return "sent" if news_send(address, text, check=False) else None
@@ -671,7 +730,8 @@ def held_pass(report):
     restart = []
     with held_messages() as held:
         for addr, items in list(held.items()):
-            items[:] = [x for x in items if now() - (x.get("at") or 0) < (TASK_KEEP_MS if x.get("task") else NEWS_KEEP_MS)]
+            items[:] = [x for x in items if now() - (x.get("at") or 0) < (TASK_KEEP_MS if x.get("task") else NEWS_KEEP_MS)
+                        and not outdated(x)]
             k = hc_json("get", addr) if items else None
             f = front(k)
             if f == "gone":

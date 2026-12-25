@@ -232,6 +232,9 @@ export function agoShort(ms: number, now = Date.now()): string {
   return d < 7 ? `${d}d` : `${Math.round(d / 7)}w`
 }
 
+/** agoShort as a phrase: "just now", "5m ago" */
+export const agoWords = (ms: number, now = Date.now()) => (agoShort(ms, now) === 'now' ? 'just now' : `${agoShort(ms, now)} ago`)
+
 /** "Fri 9:00" */
 export function dayTime(ms: number): string {
   const d = new Date(ms)

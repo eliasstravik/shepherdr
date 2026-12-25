@@ -224,7 +224,13 @@ def our_name(text):
     return text
 
 
-WORKER_MD = our_name(WORKER_MD_BEFORE_NAME)
+WORKER_MD_BEFORE_READS = our_name(WORKER_MD_BEFORE_NAME)
+# 3.2.34: a reviewer only reads (its worker runs the tests and copies in what else it needs); a process stopped by its id
+READS_ANCHOR = "It shows in your chat as a subagent and ends with you."
+READS_RULE = " It only reads: run the tests, build and linters yourself before the round and give it their results; it can read your folder and the repo's main folder, so copy anything else it needs (a file in your temp folder, another repo's diff) into your folder, uncommitted, and name it. Begin the prompt with your own words, never with the template's text: its first line, `---`, is read as an option."
+STOP_ANCHOR = "If the live one really needs it, ask the person."
+STOP_RULE = "\n- Stop a process of your own by its process id (`kill <pid>`), never `pkill -f` on words: they can sit on other agents' command lines, and it ends those too. A command that needs sudo or types a password: ask the person to run it in a real terminal on the machine (`!` in this chat has none)."
+WORKER_MD = WORKER_MD_BEFORE_READS.replace(READS_ANCHOR, READS_ANCHOR + READS_RULE).replace(STOP_ANCHOR, STOP_ANCHOR + STOP_RULE)
 
 REVIEWER_MD_BEFORE_SUBAGENT = """You review one Herdr task's work before it can merge. Read only: never edit files, commit or push.
 - Read the task, then the diff of its branch against its base, and run the project's checks.
@@ -270,7 +276,18 @@ REVIEWER_REAL_RULE = ("- Report only what could plausibly go wrong in this repo,
                       "most important first. Something that needs tampering, a hostile setup or contrived timing is minor at "
                       "most.\n- Report each finding with a level:")
 REVIEWER_MD_BEFORE_NAME = REVIEWER_MD_BEFORE_FIXCHECK.replace(REVIEWER_FIXCHECK_OLD, REVIEWER_FIXCHECK_RULE).replace(REVIEWER_REAL_OLD, REVIEWER_REAL_RULE)
-REVIEWER_MD = our_name(REVIEWER_MD_BEFORE_NAME)
+REVIEWER_MD_BEFORE_READS = our_name(REVIEWER_MD_BEFORE_NAME)
+REVIEWER_MD = REVIEWER_MD_BEFORE_READS
+for _old, _new in (
+        ("- Read the task, then the diff your worker gives you, and run the project's checks. A later round checks the fixes: its diff is only what changed since the last reviewed commit, with that round's findings. Say for each finding whether it is fixed, not fixed, or the fix broke something it touches; don't start a fresh hunt: anything else you notice is Follow-up, and code an earlier round passed isn't reviewed again.\n",
+         "- Read the task, then the diff your worker gives you. Don't run tests, builds or linters: your worker ran them and gives you the results, so judge whether they prove what they should. A later round checks the fixes: its diff is only what changed since the last reviewed commit, with that round's findings. Say for each finding whether it is fixed, not fixed, or the fix broke something it touches; don't start a fresh hunt: anything else you notice is Follow-up, and code an earlier round passed isn't reviewed again.\n"),
+        ('- A check that can\'t run in a read-only sandbox (Codex\'s, or Claude\'s don\'t-ask mode, which refuses any command that isn\'t read-only, tests too): `shepherdr-artifact publish` can\'t write its page there and `shepherdr doctor` can\'t reach the Shepherdr service, as with anything needing the network, a window or writes outside the folder. Don\'t run or wait on those: list them in your findings under "Not run in my sandbox:", and your worker runs them and checks the output.\n',
+         '- You can only read: the task\'s folder, the repo\'s main folder, and `git diff`, `log`, `show`, `status`, `blame` or `gh pr view`, `gh issue view` (each on its own, in the folder you started in: no `git -C`, `cd` or pipes). A command that is refused stays refused: don\'t try it another way. What you couldn\'t read or that needs running goes in your findings under "Not run in my sandbox:", and your worker does it and checks the output.\n'),
+):
+    REVIEWER_MD = REVIEWER_MD.replace(_old, _new)
+_ANCHOR = "- You run as the worker's helper agent"
+REVIEWER_PICTURES = '- Proof pictures: one and the same picture shown as two different things ("before" and "after", "local" and "live") proves neither: a blocker.\n'
+REVIEWER_MD = REVIEWER_MD.replace(_ANCHOR, REVIEWER_PICTURES + _ANCHOR)
 
 
 # Earlier worker defaults: a file still saying one, unedited, gets today's.
@@ -283,7 +300,7 @@ OLD_WORKER_READY = """You work on one Herdr task. Stay within the task's scope a
 - When the work is finished, run the `shepherdr-task ready` command given at the end of your brief, with a short summary. That puts the task in Ready for the person, who accepts it. Never mark a task done yourself.
 """
 OLD_WORKER_MD = OLD_WORKER_READY.split("- When the work is finished")[0]
-OLD_WORKERS = (WORKER_MD_BEFORE_NAME, WORKER_MD_BEFORE_STARTUP, WORKER_MD_BEFORE_TRUST,WORKER_MD_BEFORE_LIMIT_ROUNDS, WORKER_MD_BEFORE_TURN0, WORKER_MD_BEFORE_NOROUND, WORKER_MD_BEFORE_LIMIT, WORKER_MD_BEFORE_OPTIONS, WORKER_MD_BEFORE_REPLIES, WORKER_MD_BEFORE_DELTA, WORKER_MD_BEFORE_TESTS, WORKER_MD_BEFORE_ROW, WORKER_MD_BEFORE_CLOCK, WORKER_MD_BEFORE_LIVE, WORKER_MD_BEFORE_WAIT, WORKER_MD_BEFORE_ASK, WORKER_MD_BEFORE_OFTEN, WORKER_MD_BEFORE_SUGGEST, WORKER_MD_BEFORE_COMMAND, WORKER_MD_BEFORE_FEEDBACK, WORKER_MD_BEFORE_SUBAGENTS, WORKER_MD_BEFORE_LEFT, WORKER_MD_BEFORE_DETAILS, WORKER_MD_BEFORE_CUT, WORKER_MD_BEFORE_ESTIMATE, WORKER_MD_BEFORE_SUMMARY, WORKER_MD_BEFORE_GATE, WORKER_MD_BEFORE_TEMPLATES, WORKER_MD_BEFORE_NEWS, OLD_WORKER_READY, OLD_WORKER_MD, OLD_WORKER_MD.replace(OLD_WORKER_MD.split("\n")[0], OLD_WORKER_FIRST), OLD_WORKER_REVIEW)
+OLD_WORKERS = (WORKER_MD_BEFORE_READS, WORKER_MD_BEFORE_NAME, WORKER_MD_BEFORE_STARTUP, WORKER_MD_BEFORE_TRUST,WORKER_MD_BEFORE_LIMIT_ROUNDS, WORKER_MD_BEFORE_TURN0, WORKER_MD_BEFORE_NOROUND, WORKER_MD_BEFORE_LIMIT, WORKER_MD_BEFORE_OPTIONS, WORKER_MD_BEFORE_REPLIES, WORKER_MD_BEFORE_DELTA, WORKER_MD_BEFORE_TESTS, WORKER_MD_BEFORE_ROW, WORKER_MD_BEFORE_CLOCK, WORKER_MD_BEFORE_LIVE, WORKER_MD_BEFORE_WAIT, WORKER_MD_BEFORE_ASK, WORKER_MD_BEFORE_OFTEN, WORKER_MD_BEFORE_SUGGEST, WORKER_MD_BEFORE_COMMAND, WORKER_MD_BEFORE_FEEDBACK, WORKER_MD_BEFORE_SUBAGENTS, WORKER_MD_BEFORE_LEFT, WORKER_MD_BEFORE_DETAILS, WORKER_MD_BEFORE_CUT, WORKER_MD_BEFORE_ESTIMATE, WORKER_MD_BEFORE_SUMMARY, WORKER_MD_BEFORE_GATE, WORKER_MD_BEFORE_TEMPLATES, WORKER_MD_BEFORE_NEWS, OLD_WORKER_READY, OLD_WORKER_MD, OLD_WORKER_MD.replace(OLD_WORKER_MD.split("\n")[0], OLD_WORKER_FIRST), OLD_WORKER_REVIEW)
 
 
 TEMPLATE_HEADS = {
@@ -319,7 +336,7 @@ def instructions(role):
             or (role == "reviewer" and body.strip() in (REVIEWER_MD_BEFORE_SUBAGENT.strip(), REVIEWER_MD_BEFORE_FEEDBACK.strip(),
                                                     REVIEWER_MD_BEFORE_SANDBOX.strip(), REVIEWER_MD_BEFORE_CLAUDE.strip(),
                                                     REVIEWER_MD_BEFORE_PAGES.strip(), REVIEWER_MD_BEFORE_DELTA.strip(),
-                                                    REVIEWER_MD_BEFORE_FIXCHECK.strip(), REVIEWER_MD_BEFORE_NAME.strip())):
+                                                    REVIEWER_MD_BEFORE_FIXCHECK.strip(), REVIEWER_MD_BEFORE_NAME.strip(), REVIEWER_MD_BEFORE_READS.strip())):
         body = WORKER_MD if role == "worker" else REVIEWER_MD
     new = head + body.strip() + "\n"
     if text is None or new.strip() != text.strip():

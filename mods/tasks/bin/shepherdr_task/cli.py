@@ -276,7 +276,7 @@ def main():
     g = c.add_mutually_exclusive_group()
     g.add_argument("--here", action="store_true", help="work in the folder itself")
     g.add_argument("--worktree", action="store_true", help="work in a git worktree (default in repos)")
-    c.add_argument("--after", help="start only once these tasks are done: 3,5; another folder's by its id (WEB-2), another "
+    c.add_argument("--after", action="append", help="start only once these tasks are done: 3,5; another folder's by its id (WEB-2), another "
                                    "machine's with the machine first (vm-b:HAT-12). Only for a task that needs their result "
                                    "(or a release): with worktrees, tasks on the same files still run in parallel")
     c.add_argument("--space", help="the space it's for, whose settings it takes (default: yours)")
@@ -368,6 +368,7 @@ def main():
     c.add_argument("--space")
     cmd("archive", cmd_archive, "take a task out of its list without deleting it (the person's call; unarchive brings it back)")
     c = cmd("accept", cmd_accept, "the person's Accept on a Ready task: merges first when there is something to merge, then done")
+    c.add_argument("--anyway", metavar="QUESTION", help="the person's yes to its \"Merge anyway?\" question, given back word for word")
     agent_opts(c)
     c.add_argument("--space")
     cmd("reopen", lambda a: cmd_state(a, "reopen"), "undo done or ready; a queued or scheduled task goes back to to do")
@@ -381,7 +382,7 @@ def main():
     c.add_argument("--prompt-file")
     task_opts(c)
     notes_opts(c)
-    c.add_argument("--after", help="start only once these tasks are done: 3,5, WEB-2, vm-b:HAT-12 (\"\" clears)")
+    c.add_argument("--after", action="append", help="start only once these tasks are done: 3,5, WEB-2, vm-b:HAT-12 (\"\" clears)")
     g = c.add_mutually_exclusive_group()
     g.add_argument("--here", action="store_true")
     g.add_argument("--worktree", action="store_true")
@@ -526,6 +527,7 @@ def main():
     c.add_argument("--withdraw", action="store_true", help="take back a fix request that no longer applies (its agent stood "
                    "down, or it was fixed elsewhere): the task goes back to Ready and that problem isn't raised again at the same commit")
     c = cmd("merge", cmd_merge, "ask the task's agent to merge it (the Merge button)")
+    c.add_argument("--anyway", metavar="QUESTION", help="the person's yes to its \"Merge anyway?\" question, given back word for word")
     agent_opts(c)
     c.add_argument("--space")
     c = cmd("resume", cmd_resume, "continue a stopped task")

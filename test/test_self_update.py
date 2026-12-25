@@ -52,7 +52,7 @@ class Base(unittest.TestCase):
                   mock.patch.object(automations, "default_space", lambda: "sp1"),
                   mock.patch.object(automations, "worker_argv", lambda s, t, space, key=None: ["claude"]),
                   mock.patch.object(automations, "queue_reason", lambda s, t: None),
-                  mock.patch.object(automations, "begin", lambda s, t, argv, space, parent=None: t.update(state="running")),
+                  mock.patch.object(automations, "begin", lambda s, t, argv, space, parent=None, let_go=True: t.update(state="running")),
                   mock.patch.dict(os.environ, {"HC_TERMINAL_ID": "", "SHEPHERDR_GUARD_SESSION": ""})):
             x.start()
             self.addCleanup(x.stop)

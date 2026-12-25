@@ -283,9 +283,14 @@ def own_core_check():
         raise Fail(refusal("shepherdr-task", why))
 
 
-def run(args, cwd=None, check=False, env=None, stdin=None):
+def run(args, cwd=None, check=False, env=None, stdin=None, timeout=None):
+    """timeout (s): a command that didn't end by then is ended, and answers as a failed one (exit 124)."""
     guard(args)
-    r = subprocess.run(args, cwd=cwd, env=env, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+    try:
+        r = subprocess.run(args, cwd=cwd, env=env, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           universal_newlines=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        r = subprocess.CompletedProcess(args, 124, "", f"{os.path.basename(args[0])} gave no answer in {timeout} seconds")
     if check and r.returncode != 0:
         raise Fail((r.stderr or r.stdout).strip() or f"{args[0]} failed")
     return r
@@ -298,8 +303,15 @@ GIT_QUIET = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
 NO_SIGN_IN = ("terminal prompts disabled", "could not read username", "could not read password")
 
 
+# #1617, #1662, #1728: a remote that never answers (a dropped network, a sleeping VPN) held the task list, and every
+# command waiting on it, for as long as git waited. A push has no limit: the repo's own pre-push hook runs in it.
+REMOTE_WAIT_S = 120
+
+
 def git(cwd, *args):
-    r = run(["git", "-C", cwd, *args], env={**os.environ, **GIT_QUIET}, stdin=subprocess.DEVNULL)
+    asks = any(a in ("fetch", "ls-remote") for a in args[:3]) and "." not in args
+    r = run(["git", "-C", cwd, *args], env={**os.environ, **GIT_QUIET}, stdin=subprocess.DEVNULL,
+            **({"timeout": REMOTE_WAIT_S} if asks else {}))
     err = r.stderr.strip()
     if r.returncode != 0 and any(s in err.lower() for s in NO_SIGN_IN):
         err = f"git can't sign in to the remote: set up a credential helper or SSH key for it. ({err})"

@@ -29,7 +29,7 @@
 # --name: prints the names it would use, as JSON, and runs nothing. --own --state: what is open, starting nothing.
 # --own --close-space [why] / --forget / --desk <url> / --desk-end: the tick's and the Screen's own.
 #
-# agent-browser itself (SHEP-156): any 0.41.x from the pin on, found on the PATH, or Shepherdr's own copy in
+# agent-browser itself (SHEP-156): any 0.45.x from the pin on, found on the PATH, or Shepherdr's own copy in
 # ~/.local/share/shepherdr/agent-browser/<pin>/ (preferred once there). When there's none, an agent's first command
 # installs it there: agent-browser's own release binary for this machine, checked against the pin's checksum (no
 # npm, no sudo), and Chrome for Testing with `agent-browser install` when no Chrome is found. Linux arm64 has no
@@ -39,16 +39,16 @@
 # --status   what's here, as JSON, installing nothing (shepherdr doctor)
 # --bin      the agent-browser it runs, installing nothing (shepherdr-task's tick)
 
-PIN=0.41.1
+PIN=0.45.1
 # The pinned release's binaries (github.com/vercel-labs/agent-browser/releases), by platform: sha256.
 sha_for() {
   case "$1" in
-    darwin-arm64) echo 63b0a97b85a54b4c9b2871318af74104c29b80abd507b53a30316884e062854b ;;
-    darwin-x64) echo 7802f053e7fb25e10548ee10ca60d892c73d42ed2dbb7fc30c2d5925a5c82859 ;;
-    linux-arm64) echo f0b3bdaa40abf2a5111ec08e6d242110aaf56045ef5108cbc633bacc8e53ca17 ;;
-    linux-x64) echo 2a89295b62ddd497986a9a80b52e1dbe4c1f6bd68ffde67eaae82eec2206af61 ;;
-    linux-musl-arm64) echo 3afdec8f37bfd80b2ecc30e2297c95c3bae9ddb3775ebe531534ea6e3662f44c ;;
-    linux-musl-x64) echo 951c795e21fddab1d4091ad2ca4f0e69f1eea6534288e6a251598df11ca8e9af ;;
+    darwin-arm64) echo 2d066f18d715ef7e89eb5bd4026cd2a266e9532c9e1dcd07fe018bdf87183fc7 ;;
+    darwin-x64) echo 8bedfd15ffc822f171ea835272d2afb0524489ecbf1204ea4d52d8c8dcf17e7b ;;
+    linux-arm64) echo dfb777dc8730ed24ddbb9f832265307d3027c302660a04bd6c83f60fc7dc78c3 ;;
+    linux-x64) echo 02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603 ;;
+    linux-musl-arm64) echo e3557e14509dcdb6cbdc18d8c740a1dd95470e185d54ee555aea28c2164d8c5d ;;
+    linux-musl-x64) echo 34c35e3092926ac095dc36a1772980463a1d10012d2a93699bc253869b013a55 ;;
   esac
 }
 # Shepherdr's state folder once this machine's data moved there (shepherdr_task/layout.py), else the old ~/.herdr/browser
@@ -62,7 +62,7 @@ mine="$abdir/$PIN/agent-browser"
 # the one command that fixes it, as the person can type it
 if [ "$(command -v shepherdr-browser 2>/dev/null)" ]; then fix="shepherdr-browser --install"; else fix="$0 --install"; fi
 
-# Same major and minor as the pin, and not older: 0.41.1, 0.41.2… (0.42 may change what Herdr relies on).
+# Same major and minor as the pin, and not older: 0.45.1, 0.45.2… (0.46 may change what Herdr relies on).
 compatible() {
   _v=${1%%[-+]*}
   case "$_v" in [0-9]*.[0-9]*.[0-9]*) ;; *) return 1 ;; esac
@@ -75,7 +75,7 @@ version_of() {
   _real=$(readlink -f "$1" 2>/dev/null || echo "$1")
   _stamp="$_real $(stat -c %Y "$_real" 2>/dev/null || stat -f %m "$_real" 2>/dev/null)"
   _ver=
-  [ -f "$root/.version" ] && _ver=$(awk -v s="$_stamp" 'substr($0, 1, length(s)) == s { print $NF }' "$root/.version")
+  [ -f "$root/.version" ] && _ver=$(awk -v s="$_stamp" 'substr($0, 1, length(s)) == s { print $NF; exit }' "$root/.version")
   if [ -z "$_ver" ]; then
     _ver=$("$1" --version 2>/dev/null | awk '{ print $NF }')
     [ -n "$_ver" ] && mkdir -p "$root" 2>/dev/null && chmod 700 "$root" 2>/dev/null && printf '%s %s\n' "$_stamp" "$_ver" >> "$root/.version"
@@ -209,6 +209,10 @@ chrome_bin() {
   if [ -n "${AGENT_BROWSER_EXECUTABLE_PATH:-}" ]; then echo "$AGENT_BROWSER_EXECUTABLE_PATH"; return; fi
   _c=
   for _f in "$HOME/.agent-browser/browsers"/chrome-*/chrome; do [ -x "$_f" ] && _c=$_f; done
+  # none of its own: agent-browser takes Playwright's (#1740: the checks below then looked at no Chrome at all)
+  if [ -z "$_c" ]; then
+    for _f in "${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright"/chromium-[0-9]*/chrome-linux*/chrome; do [ -x "$_f" ] && _c=$_f; done
+  fi
   echo "$_c"
 }
 # Linux arm64 has no Chrome for Testing to download (GitHub #1264): there, with no Chrome of agent-browser's own, the
@@ -314,7 +318,7 @@ userns_blocked() {
   [ "$(uname -s)" = Linux ] || return 1
   [ "$(cat "$USERNS_SYSCTL" 2>/dev/null)" = 1 ] || return 1
   command -v unshare >/dev/null 2>&1 || return 1
-  unshare -U true >/dev/null 2>&1 && return 1
+  unshare -Ur true >/dev/null 2>&1 && return 1   # -r: AppArmor lets the namespace be made, not mapped (#1740)
   return 0
 }
 # Says the one fix for the Chrome it would start (its profile, then the wider sysctl). -> 0, or 1 (said).
@@ -488,13 +492,15 @@ sandbox_check >&2 || exit 127
 # And the keychain flags, whatever else is set (newline-separated, as agent-browser reads them).
 export AGENT_BROWSER_ARGS="${AGENT_BROWSER_ARGS:---force-prefers-reduced-motion}
 $(echo $NO_KEYCHAIN | tr ' ' '\n')"
+# Its notice about Chrome's own newer releases isn't an agent's to act on, and asks the network on each start
+export AGENT_BROWSER_NO_VERSION_CHECK="${AGENT_BROWSER_NO_VERSION_CHECK:-1}"
 
 # ---- the space's browser, and this agent's own tab in it ----
 live=
 sessions() { live=$("$bin" session list 2>/dev/null); }
 has() { printf '%s\n' "$live" | sed 's/^[[:space:]]*//' | grep -qxF -- "$1"; }
 active_tab() { python3 -c 'import json,sys
-try: print(next(t["targetId"] for t in json.load(sys.stdin)["data"]["tabs"] if t.get("active")))
+try: print(next(t["targetId"] for t in json.load(sys.stdin)["data"]["tabs"] if t.get("active") and t.get("url") == "about:blank"))
 except Exception: pass' 2>/dev/null; }
 # The person signs in on the desktop (Open on the desktop instead): a normal Chrome holds the space's profile.
 desk_pid() {
@@ -537,6 +543,14 @@ space_up() {
       sleep 1
     done
     sessions
+    # Another command may have started it while this one waited for its turn: closing that one would end its Chrome
+    # under it, and two of them at once met "SingletonLock" (#1756, #1789, #1838)
+    if has "$owner"; then cur=$("$bin" --session "$owner" --profile "$profile" --idle-timeout 0 get cdp-url 2>/dev/null | grep '^ws' | tail -n 1); fi
+    if [ -n "$cur" ]; then
+      rmdir "${root:?}/spaces/${sp:?}.lock" 2>/dev/null
+      [ "$(cat "$root/spaces/$sp.cdp" 2>/dev/null)" = "$cur" ] || printf '%s\n' "$cur" > "$root/spaces/$sp.cdp"
+      return 0
+    fi
     if has "$owner"; then "$bin" --session "$owner" close >/dev/null 2>&1; fi
     adopt_profile
     _err=$("$bin" --session "$owner" --profile "$profile" --idle-timeout 0 open about:blank 2>&1 >/dev/null)
@@ -594,7 +608,12 @@ tab_up() {
   if [ -n "${SHEPHERDR_BROWSER_NEW_WINDOW:-}" ]; then _tab=$($SHEPHERDR_BROWSER_NEW_WINDOW 2>/dev/null)
   else _tab=$(python3 -c "$new_window" "$cur" 2>/dev/null); fi
   [ -n "$_tab" ] || { why="couldn't open a window in the space's browser"; return 1; }
+  _spare=$(ab tab list --json 2>/dev/null | active_tab)   # joining opens a blank tab of its own, in somebody's window
   if ! _err=$(ab tab "$_tab" 2>&1 >/dev/null); then why="couldn't join the space's browser ($_err)"; return 1; fi
+  # Chrome stops a window behind another one (every other agent's is in front of it, on a Mac at once): its page read
+  # "hidden", its timers and animations stopped, and the live picture stayed white (#1726, #1753, #1816)
+  ab tab keep live "$_tab" >/dev/null 2>&1
+  if [ -n "$_spare" ] && [ "$_spare" != "$_tab" ]; then ab tab close "$_spare" >/dev/null 2>&1; fi
   printf '%s\n' "$cur" > "$root/$name.cdp"
   printf '%s\n' "$_tab" > "$root/$name.tab"
   return 0
@@ -835,6 +854,21 @@ while :; do
         exit "$rc"
       fi ;;
   esac
+  # No answer in time ("os error 11" on Linux, 35 on a Mac): looking again is safe, so it is tried once more; anything
+  # else may have run, so it's said and never repeated (#1715, #1735, #1807, #1839)
+  if [ "$rc" != 0 ] && grep -qiE 'os error (11|35)|temporarily unavailable' "$errf" 2>/dev/null; then
+    case "$verb" in get|snapshot|screenshot|is)
+      if [ "$tries" = 1 ]; then echo "shepherdr-browser: no answer to $verb in time; trying once more…" >&2; sleep 1; continue; fi ;;
+    esac
+    cat "$errf" >&2
+    echo "shepherdr-browser: the browser gave no answer to $verb in time. The page is busy or still loading, and $verb may have run: look first (get url, snapshot) before you do it again. If those get no answer either, run shepherdr-browser close, then open the page again." >&2
+    exit "$rc"
+  fi
+  if [ "$rc" != 0 ] && grep -q 'waiting for the page to start navigating' "$errf" 2>/dev/null; then
+    cat "$errf" >&2
+    echo "shepherdr-browser: a slow first load: the browser goes on loading it. Look with get url or snapshot in a moment; no need to open it again." >&2
+    exit "$rc"
+  fi
   break
 done
 cat "$errf" >&2

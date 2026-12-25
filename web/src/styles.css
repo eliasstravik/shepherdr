@@ -45,7 +45,7 @@ div.b[data-menu]{cursor:pointer}
 .md code[data-copied]{background:var(--control2)}
 /* code or a file path that is a link: the link's blue, on a faint tint of it */
 .md a code{color:inherit;background:color-mix(in srgb,var(--link) 12%,transparent)}
-.md pre{margin:0;flex:1;min-width:0;overflow-x:auto;font:13px/20px ui-monospace,SFMono-Regular,Menlo,monospace}
+.md pre{margin:0;flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/20px ui-monospace,SFMono-Regular,Menlo,monospace}
 .md pre code{padding:0;background:none;cursor:text}
 .md .code.block{align-items:flex-start;padding:8px 4px 8px 12px}
 .md .code.block .ib[data-copied]{color:var(--green)}
@@ -130,7 +130,7 @@ button.quote{border:0;border-left:2px solid var(--line2);background:none;font:in
 .prev img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
 .prev img{opacity:0;transition:opacity .2s}.prev img.in{opacity:1}
 .prev.wait{animation:prevwait 1.6s ease-in-out infinite alternate}
-@keyframes prevwait{to{background:var(--control)}}
+@keyframes prevwait{to{opacity:.55}}
 @media (prefers-reduced-motion:reduce){.prev.wait{animation:none}.prev img{transition:none}}
 .plines{position:absolute;inset:0;display:flex;flex-direction:column;gap:4px;padding:10px 12px;overflow:hidden;font-size:10px;line-height:1.35;color:var(--sub);text-align:left;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
 .plines span{flex:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}

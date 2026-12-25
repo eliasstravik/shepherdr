@@ -51,6 +51,7 @@ export const SAY = {
   empty: 'The recording was empty. Check that the microphone isn’t muted, then try again.',
   unreached: "Shepherdr couldn't be reached.",
   slow: 'Shepherdr took too long to write it down. Try again.',
+  cut: 'The recording stopped when the phone took the microphone. What it heard until then is written down.',
   silence: 'Nothing was heard. Try again a little closer to the microphone.',
   failedCode: (status: number) => `Shepherdr couldn't write it down (error ${status}).`,
 }
@@ -305,8 +306,8 @@ async function liveTokenFor(): Promise<string | null> {
  *  `timing` (tests, the proof) hears each step after Done: 'live' or 'upload' and how many ms Done to words took.
  *  Phases: 'asking' only when the browser really asks for the microphone (askWhen), 'given' once the microphone is
  *  handed over (any hint goes at once: a stream is proof it is allowed), 'on' from the first real sound (sounds),
- *  'writing' after Done. Before 'on' the surface is wordless: starting. */
-export type Phase = 'asking' | 'given' | 'on' | 'writing'
+ *  'writing' after Done, 'cut' when the phone took the microphone away (locked, a call): what was heard is written down. Before 'on' the surface is wordless: starting. */
+export type Phase = 'asking' | 'given' | 'on' | 'writing' | 'cut'
 
 export function dictate(end: (text: string | null) => void, fail: (why: string) => void = () => undefined,
   timing: (how: 'live' | 'upload', ms: number) => void = () => undefined,
@@ -377,10 +378,12 @@ export function dictate(end: (text: string | null) => void, fail: (why: string) 
   }
   const over = () => state === 'over'
   let stopAsk = () => undefined as void
+  let unwatch = () => undefined as void
   const close = (text: string | null) => {
     if (over()) return
     state = 'over'
     stopAsk()
+    unwatch()
     quiet()
     live?.close()
     upload?.abort()
@@ -421,7 +424,7 @@ export function dictate(end: (text: string | null) => void, fail: (why: string) 
       if (state !== 'on') return
       state = 'finishing'
       // Done before the microphone started (its permission still open): nothing to write down, and say why
-      if (!rec || rec.state === 'inactive' || !heardAt) return failed(mic ? SAY.empty : SAY.notYet)
+      if (!rec || (rec.state === 'inactive' && !chunks.length) || !heardAt) return failed(mic ? SAY.empty : SAY.notYet)
       phase('writing')
       const done = performance.now()
       // the microphone hears a moment more (the last word as Done is tapped), then stops
@@ -449,6 +452,20 @@ export function dictate(end: (text: string | null) => void, fail: (why: string) 
     },
   }
   current = self
+  const page = typeof document === 'undefined' ? null : document
+  const shown = () => !page || page.visibilityState === 'visible'
+  /** the microphone went away mid-recording (#1644): once the page is back on screen, what was heard is written down */
+  const lost = () => {
+    if (state !== 'on' || !mic) return
+    if (!shown()) return
+    phase('cut')
+    self.finish()
+  }
+  const gone = () => !!mic && mic.getTracks().every((t) => t.readyState === 'ended' || t.muted)
+  // back on screen: a microphone that only slept a moment comes back by itself, so it is looked at a little later
+  const back = () => { if (shown()) setTimeout(() => { if (gone()) lost() }, 700) }
+  page?.addEventListener('visibilitychange', back)
+  unwatch = () => page?.removeEventListener('visibilitychange', back)
   // the microphone asked for as the mic was pressed (warmMic), else now
   const warm = early && performance.now() - early.at < WARM_KEEP ? early.stream : null
   early = null
@@ -469,6 +486,7 @@ export function dictate(end: (text: string | null) => void, fail: (why: string) 
       void perm.then((p) => { if (p === 'prompt' && performance.now() - startedAt < ASK_WAIT) promptLies.set() })
       phase('given')
       mic = stream
+      for (const t of stream.getTracks()) t.onended = lost
       rec = new MediaRecorder(stream)
       rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
       rec.start(1000)

@@ -256,14 +256,14 @@ test("liveAgent names the model the terminal runs, from its CLI's arguments, els
   expect(argvOf(ended)).toEqual(own);
   expect(liveAgent("claude", ended, {}, dflt)).toMatchObject({ model: "claude-fable-5-2", modelLabel: "Fable 5.2" });
   // neither: its CLI's own default, not a guess
-  expect(liveAgent("claude", { argv: sh }, {}, dflt)).toMatchObject({ model: "opus[1m]", modelLabel: "Opus 5.5 · 1M", effort: "high" });
+  expect(liveAgent("claude", { argv: sh }, {}, dflt)).toMatchObject({ model: "opus[1m]", modelLabel: "Opus 5.6 · 1M", effort: "high" });
   // a /model in place, as its log says it, wins over the arguments it started with
   expect(liveAgent("claude", live, { model: "claude-sonnet-5-5", alias: "sonnet", at: 2000 }, dflt)).toMatchObject({ model: "claude-sonnet-5-5", modelLabel: "Sonnet 5.5" });
   // a resumed log's older turn doesn't count until this process writes
   expect(liveAgent("claude", live, { model: "claude-sonnet-5-5", at: 500 }, dflt)).toMatchObject({ model: "claude-fable-5-2" });
   // Fast and the permission mode come with it
   const fast = { foreground: { argv: ["claude", "--model", "opus", "--settings", "{\"fastMode\":true}", "--dangerously-skip-permissions"] } };
-  expect(liveAgent("claude", fast, {}, {})).toMatchObject({ modelLabel: "Opus 5.5", speed: "fast", perm: "bypassPermissions" });
+  expect(liveAgent("claude", fast, {}, {})).toMatchObject({ modelLabel: "Opus 5.6", speed: "fast", perm: "bypassPermissions" });
   // Codex: its model's own name from its CLI's list, its tier
   const codexDflt = { models: [{ id: "gpt-6.2-sol", label: "GPT-6.2 Sol" }] };
   const cx = { foreground: { argv: ["codex", "--no-daemon", "-m", "gpt-6.2-sol", "-c", "service_tier=\"ultrafast\""] } };

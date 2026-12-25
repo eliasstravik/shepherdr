@@ -1475,8 +1475,9 @@ export type ServerEvent =
   | { type: 'update'; update: UpdateStatus | null }
   /** the answer to a screen's ping: its link still works */
   | { type: 'pong' }
-  /** an agent shows the person an artifact (shepherdr-artifact open): this screen, the one they used last, opens it */
-  | { type: 'show'; artifact: string }
+  /** an agent shows the person an artifact (shepherdr-artifact open): this screen, the one they used last, opens it, or
+   *  says so when it shows something else than that agent's chat (#1767) */
+  | { type: 'show'; artifact: string; chat?: string }
   /** a wake word was heard on this screen's device (SHEP-240): it starts a voice call, or shows the one on */
   | { type: 'voice' }
   /** a tap on the phone app's alert (POST /api/open, SHEP-246): this screen goes where it points, in place */

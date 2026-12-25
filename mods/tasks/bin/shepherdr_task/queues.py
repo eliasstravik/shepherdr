@@ -21,6 +21,8 @@ def parse_after(s, text):
     """--after: (this folder's task numbers, other tasks). Tasks here by title or key ("Add the API route", HAT-3, 3),
     comma-separated (SHEP-322; keys alone may be split by spaces too). Another folder's on this machine by its key
     ("WEB-2"), another machine's with the machine first ("vm-b:HAT-12"): {ref, machine, prefix, id}."""
+    if isinstance(text, (list, tuple)):  # #1744: --after given more than once: all of them
+        text = ",".join(text)
     ids, ext = [], []
     keyish = re.compile(r"#?[0-9]+|[A-Za-z]+[0-9]*-[0-9]+|.+?[:/][A-Za-z]+[0-9]*-[0-9]+")
     words = [w for w in re.split(r"[,\s]+", text or "") if w.strip()]

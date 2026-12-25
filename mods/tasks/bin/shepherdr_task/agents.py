@@ -29,8 +29,22 @@ def is_helper(k, mine=()):
     return bool(k.get("parent")) and ((k.get("labels") or {}).get("shepherdr.role") in HELPER_ROLES or parent_of(k) in mine)
 
 
+class Unknown(list):
+    """No answer about a task's agents (hc failed or was too busy): empty, but never proof that none runs. Whoever would
+    call a task stopped, start another agent for it or remove its folder asks unknown() first (#1781, #1793, #1837)."""
+
+
+def unknown(live):
+    return isinstance(live, Unknown)
+
+
+CANT_ASK = "Couldn't ask Herdr whether its agent still runs, so nothing was changed. Try again in a moment."
+
+
 def _live(key):
-    d = hc_json("ls", "--label", f"shepherdr.task={key}") or {}
+    d = hc_json("ls", "--label", f"shepherdr.task={key}")
+    if d is None:
+        return Unknown()
     live = [dict(k, labels=dict(k.get("labels") or {}, **{"shepherdr.task": key}))
             for k in d.get("terminals", []) if k.get("state") == "live"]
     mine = {k.get("address") for k in live}
@@ -41,12 +55,23 @@ def live_agents(key):
     """The task's live terminals, with labels (hc ls leaves labels out unless filtering by them),
     its worker's helpers left out (live_helpers()). Agents start inside the person's shell, which
     stays when the agent exits: agent_running()."""
-    return [k for k, helper in _live(key) if not helper]
+    live = _live(key)
+    return live if unknown(live) else [k for k, helper in live if not helper]
+
+
+def last_seen(task):
+    """The agents to show for a task hc gave no answer about: one at work when it had one at the scheduler's last look
+    (task["alive"]), else none. For showing only."""
+    if not task.get("alive") or task.get("stopped_by"):
+        return []
+    return [{"address": (task.get("agents") or [{}])[-1].get("address") or "", "agent": "claude", "state": "live",
+             "status": {"state": "working"}, "labels": {"shepherdr.role": "worker"}}]
 
 
 def live_helpers(key):
     """The helper agents its worker started (a reviewer, a second opinion), still live."""
-    return [k for k, helper in _live(key) if helper]
+    live = _live(key)
+    return live if unknown(live) else [k for k, helper in live if helper]
 
 
 def detail(k):
@@ -71,6 +96,14 @@ def agent_running(k):
         # time. Only once it exec'ed its plain interactive shell has the agent exited.
         return runs_command(fg.get("argv"))
     return bool(k.get("agent")) and k.get("agent") not in SHELLS
+
+
+def never_started(k):
+    """#1663: its shell still runs its startup files (one of them asks something), so the agent was never launched: the
+    shell itself is in front though its command line names the agent. Never told for fish, which stays in front anyway."""
+    fg = k.get("foreground") or {}
+    name = prog_name(fg.get("name"))
+    return bool(name) and name in SHELLS and name != "fish" and runs_command(fg.get("argv")) and status_word(k) not in ("working", "blocked")
 
 
 # SHEP-324: what is in front of an agent's terminal, checked right before anything is typed into it. A terminal whose
@@ -231,6 +264,7 @@ def task_status(task, live):
 
 STOPPED = "Agent stopped"
 GONE = "Its agent is no longer running."
+NOT_STARTED = "Its agent hasn't started: its shell waits for something. Open its terminal to see what."
 BY_YOU = "Stopped by you."
 NOT_TRUSTED = "You didn't trust its folder, so it didn't start."
 
@@ -368,10 +402,13 @@ def prompted(task, k):
     """Someone wrote to this agent since its task said ready (its session log): the person, its Assistant,
     news, a fix. True when its log can't be read (as before #1082)."""
     log = agent_log(task, k.get("address"))
+    since = task.get("ready_at") or 0
     rows = log_tail(log, 131072) if log else None
+    if rows and (_ms(rows[0].get("timestamp")) or since + 1) > since:
+        # #1830: it wrote a lot since: the message is further up than that
+        rows = log_tail(log, 8 * 1048576)
     if not rows:
         return True
-    since = task.get("ready_at") or 0
     for d in reversed(rows):
         when = _ms(d.get("timestamp")) if d.get("timestamp") else None
         if when is not None and when < since:
@@ -1154,9 +1191,27 @@ def own_jobs(task, k):
     address = k.get("address")
     log = agent_log(task, address) or agent_log(task)
     jobs = background_jobs(log)[0] if log else {}
-    if any(i.startswith("codex:") for i in jobs) and not codex_working(k):
-        jobs = {i: t for i, t in jobs.items() if not i.startswith("codex:")}
+    # #1721: a job of the agent before it (a restart, a resumed session's log) ended with that agent
+    born = max([a.get("at") or 0 for a in task.get("agents") or [] if a.get("address") == address] or [0])
+    jobs = {i: t for i, t in jobs.items() if t >= born}
+    codex = [i for i in jobs if i.startswith("codex:")]
+    if codex:
+        procs = codex_processes(k)
+        what = (_bg_cache.get(log) or {}).get("what") or {}
+        for i in codex if procs is not None else []:
+            if not still_runs(what.get(i), procs):
+                jobs.pop(i)
     return jobs, log
+
+
+def still_runs(cmd, procs):
+    """#1743, #1844: whether one of these processes (their command lines) is this job. Its command unknown: any is."""
+    line = " ".join(next((ln for ln in str(cmd or "").splitlines() if ln.strip()), "").split())
+    if not line or not procs:
+        return bool(procs)
+    seen = [" ".join(p.split()) for p in procs]
+    # the shell running it holds its first line; a shell that became its one command is named by that command
+    return any(line[:60] in p or (len(p) > 3 and p in line) for p in seen)
 
 
 def _codex_results(output):
@@ -1256,16 +1311,22 @@ def _ps_started(stamp):
 
 
 def codex_working(k):
-    """Whether a Codex agent has a process of its own running under it: a background terminal or a
+    """Whether a Codex agent has a process of its own running under it (codex_processes()). Unknown: True."""
+    procs = codex_processes(k)
+    return procs is None or bool(procs)
+
+
+def codex_processes(k):
+    """The command lines of a Codex agent's own processes running under it: a background terminal or a
     command of its code mode, but not its code-mode host (SHEP-207), nor what it started with itself:
     its MCP servers and runtime helpers and all under them (#946: they kept finished jobs counting).
-    Its pid unknown: True, so its log decides as before. One `ps` for all processes, so it works on
+    Its pid unknown: None, so its log decides as before. One `ps` for all processes, so it works on
     macOS too."""
     fg = k.get("foreground") or {}
     if not fg.get("pid") and k.get("address"):
         fg = detail(k).get("foreground") or {}
     if not fg.get("pid"):
-        return True
+        return None
     children, started, parent = {}, {}, {}
     out = run(["ps", "-axo", "pid=,ppid=,lstart=,args="], env=dict(os.environ, LC_ALL="C", LANG="C")).stdout
     for line in out.splitlines():
@@ -1281,9 +1342,10 @@ def codex_working(k):
     while me in parent and me not in mine and me != root:
         mine.add(me)
         me = parent[me]
-    todo, seen_pids = [root], set()
+    todo, seen_pids, found, own = [root], set(), [], set()
     while todo:
-        for pid, args in children.get(todo.pop(), []):
+        up = todo.pop()
+        for pid, args in children.get(up, []):
             if pid in seen_pids:
                 continue
             seen_pids.add(pid)
@@ -1293,10 +1355,12 @@ def codex_working(k):
                 todo.append(pid)  # its code mode's commands run under it
                 continue
             at = started.get(pid)
-            if born is not None and at is not None and at - born <= CODEX_STARTUP_S:
+            if up not in own and born is not None and at is not None and at - born <= CODEX_STARTUP_S:
                 continue  # started with Codex itself: a tool server, never a job (nor anything under it)
-            return True
-    return False
+            found.append(args)
+            own.add(pid)
+            todo.append(pid)  # what it runs in turn
+    return found
 
 
 def own_work(task, live, ready=False, background_only=False):

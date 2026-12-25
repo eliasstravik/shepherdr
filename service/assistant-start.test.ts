@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync, chmodSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync, chmodSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execTemplate } from "./spaces.ts";
@@ -11,6 +11,7 @@ function machine(clis: string[]) {
   mkdirSync(bin); mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "assistant.md"), "---\nname: assistant\ndescription: The Assistant\ncommand: claude\n---\nYou are the Assistant.\n");
   for (const c of clis) { writeFileSync(join(bin, c), "#!/bin/sh\n"); chmodSync(join(bin, c), 0o755); }
+  for (const c of ["cat", "head"]) symlinkSync(Bun.which(c)!, join(bin, c));  // NixOS's /usr/bin doesn't show them (#1800)
   const hub: any = {
     call: async (_: string, a: { argv: string[] }) => {
       // hermetic: where agents install system-wide (core/clean-env.js AGENT_PATH) left out, this VM has them there

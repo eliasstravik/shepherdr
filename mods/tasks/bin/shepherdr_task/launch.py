@@ -4,6 +4,7 @@ The launch allow-list ("an agent's own shepherdr-task commands never ask": OWN, 
 cmd_allow) is the one place an agent's launch is given commands it may run without asking; allow
 another command (shepherdr-secret's, say) there."""
 
+import contextlib
 import json
 import os
 import re
@@ -15,7 +16,7 @@ import sys
 import time
 
 from .base import ASK_HOME, ENTRY, Fail, git, hc_json, HOME, now, run, SHARE, WORKTREES
-from .settings import agent_key, ASSISTANT_TEMPLATES, cli_env, CLAUDE_PROFILE, REVIEW_TOOLS, codex_too_old, codex_update_words, bare, BRANCH_PATTERN, branch_pattern_problem, keep_review, notes, notes_part, review_limits, settings_block, settings_for, TEMPLATES
+from .settings import agent_key, ASSISTANT_TEMPLATES, cli_env, CLAUDE_PROFILE, REVIEW_DENY, REVIEW_TOOLS, review_rules, codex_too_old, codex_update_words, bare, BRANCH_PATTERN, branch_pattern_problem, keep_review, notes, notes_part, review_limits, settings_block, settings_for, TEMPLATES
 from .templates import instructions
 from .agents import detail, LINE_MAX, live_agents, ROW_MAX, SUMMARY_MAX
 from .github import finish, remote_of
@@ -250,8 +251,17 @@ REVIEWERS = {"codex": (["codex", "--no-daemon", "--sandbox", "read-only", "--ask
                         "-c": re.compile(r'model_reasoning_effort="?\w+"?')}),
              "claude": (["claude", "--permission-mode", "dontAsk", "--tools=" + REVIEW_TOOLS, "--strict-mcp-config"],
                         {"--model": re.compile(r"[\w.:\[\]-]+"), "--effort": re.compile(r"\w+"),
-                         # #1458: its templates folder, one word (a brief from before it has none)
-                         "--add-dir=": re.compile(re.escape(TEMPLATES))})}
+                         # its rules (settings.review_rules), checked for this folder in review_flag(); none in an old brief
+                         "--allowedTools=": None, "--disallowedTools=": re.compile(re.escape(REVIEW_DENY))})}
+
+
+def review_flag(pattern, value):
+    """Whether a reviewer flag's value is one a brief gives. Its allow rules (no pattern): only those Shepherdr gives a
+    reviewer of this very folder, never wider ones."""
+    if pattern is None:
+        ours = set(review_rules()) | set(review_rules(os.getcwd()))
+        return all(r in ours for r in value.split(","))
+    return bool(pattern.fullmatch(value))
 HELPER = re.compile(r"[\w.-]+-(?:review|helper)(?:-[\w.-]+)?")
 
 
@@ -285,7 +295,7 @@ def helper_hc(words):
             flag, _, value = rest[k].partition("=")
             if flag + "=" in flags and _:
                 # --flag=value, one word
-                if not flags[flag + "="].fullmatch(value):
+                if not review_flag(flags[flag + "="], value):
                     return False
                 k += 1
                 continue
@@ -294,6 +304,8 @@ def helper_hc(words):
             if not flags[rest[k]].fullmatch(rest[k + 1]):
                 return False
             k += 2
+        if rest[k:k + 1] == ["--"]:
+            return len(rest) - k <= 2  # the prompt, whatever it begins with (#1751)
         return len(rest) - k <= 1 and not (rest[k:] and rest[k].startswith("-"))
     return False
 
@@ -880,7 +892,11 @@ def branch_for(s, task):
     return name
 
 
-def folder_for(s, task):
+def folder_for(s, task, let_go=False):
+    """The folder its agent works in, its worktree made first. let_go: the task list's lock let go around the slow git
+    work (a fetch, a big repo's checkout: #1836), for a caller that holds no loop over the list (Store.released())."""
+    from .github import released
+    slow = (lambda: released(s)) if let_go else contextlib.nullcontext
     if task.get("mode") != "worktree":
         return s.loc["folder"]
     if task.get("worktree") and os.path.isdir(task["worktree"]):
@@ -923,7 +939,8 @@ def folder_for(s, task):
     elif taken:
         # --pr (#1155): a pull request already open: its worktree starts from that pull request's branch.
         remote = remote_of(main)
-        ok, _, err = git(main, "fetch", "--quiet", "--no-tags", remote, f"+refs/heads/{taken}:refs/remotes/{remote}/{taken}")
+        with slow():
+            ok, _, err = git(main, "fetch", "--quiet", "--no-tags", remote, f"+refs/heads/{taken}:refs/remotes/{remote}/{taken}")
         if not ok:
             raise Fail(f"Couldn't fetch {taken}, pull request #{task['pr']['number']}'s branch: {err}")
         ref = f"refs/remotes/{remote}/{taken}"
@@ -932,8 +949,10 @@ def folder_for(s, task):
     else:
         # From the base's latest (fetched first); a detached folder (base is a commit) from HEAD.
         branchy = git(main, "show-ref", "--verify", "--quiet", f"refs/heads/{base}")[0]
-        add = ["worktree", "add", "--no-track", "-b", branch, path, fresh_start(main, base) if branchy else (own or "HEAD")]
-    ok, _, err = git(main, *add)
+        with slow():
+            add = ["worktree", "add", "--no-track", "-b", branch, path, fresh_start(main, base) if branchy else (own or "HEAD")]
+    with slow():
+        ok, _, err = git(main, *add)
     if not ok:
         raise Fail(err or "git worktree add failed")
     # Where the branch starts: work past it that turns up in the base branch means merged.
@@ -1132,7 +1151,8 @@ def launch(s, task, argv, space, message=None, parent=None, resume=None, role=No
     # SHEPHERDR_BROWSER_TASK and SHEPHERDR_BROWSER_SPACE: whose tab shepherdr-browser drives in which space's browser, and whose
     # desktop shepherdr-desktop uses (3.2; HERD-57), for it and its children. guard_argv: nothing it runs can take down
     # the live session it runs in (SHEP-323).
-    env = [*browser_env(key, bare(space)), f"SHEPHERDR_TASK_CODEX_AUTO_REVIEW={int(auto_review)}"]
+    # #1663: oh-my-zsh's "Would you like to update?" waits for an answer before the agent starts: not in an agent's shell
+    env = ["DISABLE_AUTO_UPDATE=true", "DISABLE_UPDATE_PROMPT=true", *browser_env(key, bare(space)), f"SHEPHERDR_TASK_CODEX_AUTO_REVIEW={int(auto_review)}"]
     r = run(["hc", "run", "--bg", "--json", "--keep", "--cwd", folder_for(s, task), "--name", name,
              *labels, *rel, "--", *low_priority(clean_env(["env", *env, *in_shell(guard_argv(cmd))]), name)])
     try:

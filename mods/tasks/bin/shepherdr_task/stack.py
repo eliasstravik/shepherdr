@@ -10,7 +10,7 @@ import shlex
 
 from .base import git, now
 from .github import base_tip_ref, gh, github, pr_push, released, remote_of
-from .launch import current_base, git_quick
+from .launch import current_base, default_branch, git_quick
 
 GH_EVERY = 5 * 60000  # how often a stacked task's base branch is looked up on GitHub (the tick)
 
@@ -22,10 +22,14 @@ def parent(s, t):
                  and o.get("mode") == "worktree"), None) if base else None
 
 
-def stacked(t):
-    """t works on a branch of its own choosing (--base), not its repo's base branch: it may have to move."""
-    return bool(t.get("mode") == "worktree" and t.get("base") and t.get("base_set") and t.get("base_by") != "space"
-                and t.get("state") != "done" and not (t.get("pr") or {}).get("from_base"))
+def stacked(t, s=None):
+    """t works on a branch of its own choosing (--base), not its repo's base branch: it may have to move. s: also on the
+    branch its folder happened to be on when it started, when that isn't the repo's main one (#1764)."""
+    if not (t.get("mode") == "worktree" and t.get("base") and t.get("state") != "done") or (t.get("pr") or {}).get("from_base"):
+        return False
+    if t.get("base_by") == "space":
+        return False
+    return bool(t.get("base_set")) or bool(s and default_branch(s.loc["folder"]) not in (None, t["base"]))
 
 
 def merged_base(s, t, ask_github=True):
@@ -126,6 +130,14 @@ def move(s, t, into, tip=None, rebase=True):
         res["todo"] = "a rebase is already under way there"
         return res
     before = git(wt, "rev-parse", "HEAD")[1]
+    on_it = lambda a, b: bool(a) and git(wt, "merge-base", "--is-ancestor", a, b)[0]
+    if on_it(ref, before) and (not fork or fork == before or on_it(fork, ref)):
+        # #1827: it holds the new base already, and its own commits sit right on it (a release branch at the old base's
+        # commit): a rebase would only rewrite, or drop, what it is there to bring
+        res.pop("command")
+        res["holds"] = True
+        t["start"] = git(wt, "merge-base", "HEAD", ref)[1] or t.get("start")
+        return res
     with released(s):
         ok, _, err = git(wt, "rebase", "--onto", ref, fork) if fork else git(wt, "rebase", ref)
     if not ok:

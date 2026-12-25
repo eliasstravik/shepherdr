@@ -139,7 +139,7 @@ export function backupProblem(checks, m, cli) {
     .map(([k, c]) => `Can't on ${k || "this computer"}: ${NAMES[cli] ?? cli} is ${c[cli] === "missing" ? "not installed" : "signed out"}.`).join(" ");
 }
 
-// The model menu's words (mods/chat-models, settings mode) and its button's: "Opus 5.5 · 1M · High".
+// The model menu's words (mods/chat-models, settings mode) and its button's: "Opus 5.6 · 1M · High".
 // the model list's headings come from core/agents.js modelSections (Pinned, Recent, Models)
 export const MODEL_MENU = { reasoning: "Reasoning", fast: "Fast", ultrafast: "Ultrafast", permissions: "Permissions" };
 const modelOf = (menus, sel) => menus?.[sel?.agent]?.models?.find((m) => m.id === sel.model) ?? null;

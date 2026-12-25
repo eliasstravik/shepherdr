@@ -718,9 +718,10 @@ def reviewer_command(who, model=None, effort=None, folder=None, fast=None):
         # take the prompt after it as a tool.
         # #1269: none of the person's MCP servers either: their tool lists can fill its context before it reads a file.
         a = ["claude", "--permission-mode", "dontAsk", "--tools=" + REVIEW_TOOLS, "--strict-mcp-config"]
-        # #1458: don't-ask mode refuses a Read outside its folder, and its instructions (the brief points it at
-        # templates/reviewer.md) are outside it. As one word, as --tools: --add-dir takes a list too.
-        a += ["--add-dir=" + TEMPLATES]
+        # #1458: don't-ask mode refuses what no rule allows: a Read outside its folder (its instructions, the repo's main
+        # folder) and most commands. The rules say what it may read and run; never --add-dir, which stops it on a trust
+        # screen before its first turn (#1640). One word each, as --tools: they take lists too.
+        a += ["--allowedTools=" + ",".join(review_rules(folder)), "--disallowedTools=" + REVIEW_DENY]
         a += ["--model", model] if model else []
         a += ["--effort", effort] if effort else []
         if fast is not None:
@@ -734,6 +735,26 @@ def reviewer_command(who, model=None, effort=None, folder=None, fast=None):
 
 
 REVIEW_TOOLS = "Read,Grep,Glob,Bash"
+# Commands a Claude reviewer may run: each only reads. No tests or builds (the worker runs those and hands over the
+# results), no `git -C` (a rule for it would allow every git command), no `gh api` or curl (both can send).
+REVIEW_COMMANDS = ("git diff", "git log", "git show", "git status", "git blame", "git ls-files", "git rev-parse", "git merge-base",
+                   "gh pr view", "gh pr diff", "gh pr list", "gh pr checks", "gh issue view", "gh issue list", "gh run view",
+                   "gh run list", "shepherdr-task show")
+REVIEW_DENY = "Bash(git *--output*),Bash(git *--ext-diff*)"  # the ways those git commands could write or run something
+
+
+def review_rules(folder=None):
+    """A Claude reviewer's allow rules: REVIEW_COMMANDS, and reading Shepherdr's templates and the main folder of the repo it
+    reviews (a worktree's ignored files and nested repos live there, #1763, #1803), nothing else on the computer."""
+    places = [TEMPLATES]
+    common = git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")[1] if folder and os.path.isdir(folder) else ""
+    if os.path.basename(common) == ".git":
+        places.append(os.path.dirname(common))
+    # a rule's own marks in a path would change what it allows: such a folder gets none
+    places = [p for p in places if re.fullmatch(r"(?:/[^/,()*?\[\]\\\"'$`]+){2,}", p)]
+    return [f"Bash({c}:*)" for c in REVIEW_COMMANDS] + [f"Read(/{p}/**)" for p in places]
+
+
 # The worker's shell expands it: CLAUDE_CONFIG_DIR=<its folder> when the worker has one, nothing when it hasn't (an empty
 # one would not be ~/.claude).
 CLAUDE_PROFILE = '${CLAUDE_CONFIG_DIR:+"CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR"} '

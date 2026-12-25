@@ -4,8 +4,8 @@ import json
 
 from .base import now
 from .agents import (
-    agent_running, asking, detail, live_helpers, ask_reason, held_ask, last_words, own_line, own_work, OUT_OF_ROUNDS, status_word, STATUSES,
-    stopped_facts, task_status,
+    agent_running, asking, detail, last_seen, live_helpers, ask_reason, held_ask, last_words, own_line, own_work, OUT_OF_ROUNDS, status_word, STATUSES,
+    stopped_facts, task_status, unknown,
 )
 from .queues import waiting_ext, waiting_for
 
@@ -13,6 +13,8 @@ from .queues import waiting_ext, waiting_for
 # ---- output ---------------------------------------------------------------------------------
 
 def view(s, task, live=None):
+    if unknown(live):
+        live = last_seen(task)  # hc didn't answer: as it was, never "stopped"
     known, live = live is not None, live if live is not None else []
     running = [k for k in live if agent_running(k)]
     v = dict(task)

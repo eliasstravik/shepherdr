@@ -1,22 +1,53 @@
 """GitHub and merging: pull requests, checks, and finishing a merged task."""
 
+import calendar
 import contextlib
 import json
 import os
 import re
 import shutil
+import subprocess
+import time
 
 from .base import Fail, GH, git, hc_json, now, run, STORE
-from .agents import agent_running, detail, live_agents, live_helpers, mid_turn_agents
+from .agents import agent_running, detail, live_agents, live_helpers, mid_turn_agents, unknown
 from .after_accept import start as after_accept
 
 
 # ---- GitHub ---------------------------------------------------------------------------------
 
+GH_WAIT_S = 60  # one question to GitHub; held the task list for good when the network dropped (#1617)
+_shell_gh = []
+
+
+def shell_gh():
+    """#1739: the gh the person's own shell runs, when that is another one than ours: a wrapper of theirs that signs it
+    in, on a PATH only their shell's startup files set. Asked once, only after gh said it isn't signed in."""
+    if not _shell_gh:
+        found = None
+        sh = os.environ.get("SHELL") or ""
+        if os.path.basename(sh) in ("bash", "zsh") and not os.environ.get("SHEPHERDR_TASK_GH"):
+            try:
+                out = run([sh, "-lic", "command -v gh"], stdin=subprocess.DEVNULL, timeout=10,
+                          env={**os.environ, "DISABLE_AUTO_UPDATE": "true"}).stdout.split("\n")
+            except OSError:
+                out = []
+            found = next((p.strip() for p in reversed(out) if p.strip().startswith("/") and p.strip().endswith("/gh")), None)
+            ours = shutil.which(GH)
+            if not found or not os.access(found, os.X_OK) or (ours and os.path.realpath(found) == os.path.realpath(ours)):
+                found = None
+        _shell_gh.append(found)
+    return _shell_gh[0]
+
+
 def gh(*args, cwd=None):
     # gh not installed (or not on this caller's PATH, as a background service's): it doesn't work here, said plainly
     try:
-        r = run([GH, *args], cwd=cwd or STORE)
+        r = run([GH, *args], cwd=cwd or STORE, timeout=GH_WAIT_S)
+        if r.returncode != 0 and "gh auth login" in (r.stderr or ""):
+            other = shell_gh()
+            if other:
+                r = run([other, *args], cwd=cwd or STORE, timeout=GH_WAIT_S)
     except FileNotFoundError:
         return False, "", "gh isn't installed here (GitHub CLI)"
     return r.returncode == 0, r.stdout.strip(), (r.stderr or r.stdout).strip()
@@ -52,15 +83,30 @@ def github(s):
     if s.loc["kind"] != "repo" or not shutil.which(GH):
         return None
     g = s.data.get("github") or {}
-    if g and now() - g.get("at", 0) < 3600000:
+    # #1846: the repo its branches are pushed to, never the one gh prefers (a remote named "upstream"); asked again as
+    # soon as that remote changes.
+    pushes = push_repo(s.loc["folder"])
+    if g and now() - g.get("at", 0) < 3600000 and ("from" not in g or g["from"] == pushes) and (
+            "from" in g or not pushes or same_repo(g.get("repo"), pushes)):
         return g.get("repo")
-    ok, out, err = gh("repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner", cwd=s.loc["folder"])
+    ok, out, err = gh("repo", "view", *([pushes] if pushes else []), "--json", "nameWithOwner", "-q", ".nameWithOwner", cwd=s.loc["folder"])
     if not (ok and out) and not settled(err) and on_github(s.loc["folder"]):
         s.github_error = err or "gh couldn't read the repo"
         return None
-    s.data["github"] = {"repo": out if ok and out else None, "at": now()}
+    s.data["github"] = {"repo": out if ok and out else None, "at": now(), "from": pushes}
     s.dirty = True
     return s.data["github"]["repo"]
+
+
+def push_repo(folder):
+    """The GitHub repo ("owner/name") the folder's branches are pushed to (remote_of()'s push address), or None."""
+    ok, url, _ = git(folder, "remote", "get-url", "--push", remote_of(folder))
+    m = re.search(r"github\.com[^/:]*[:/](?:\d+/)?([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", url.strip()) if ok else None
+    return f"{m.group(1)}/{m.group(2)}" if m else None
+
+
+def same_repo(a, b):
+    return str(a or "").lower() == str(b or "").lower()
 
 
 # gh's answers that say for sure it won't work here (never signed in, no such repo or no access): tasks
@@ -111,6 +157,11 @@ def pr_push(s, task, repo):
         if to != br:
             pr["lease"] = tip
         return
+    held = there.split()[:1] if seen else []
+    if to == br and has and tip and held and newer_there(wt, br, tip, held[0], task):
+        raise Fail(f"{br} has newer commits on GitHub than here (someone else pushed or rebased it), so nothing was pushed. "
+                   f"Bring them in first: git fetch {remote} {br}, then git rebase FETCH_HEAD (or git reset --hard FETCH_HEAD "
+                   f"when you have nothing of your own to keep). Run the checks and run ready again.")
     # #1215: GitHub locks a branch while its pull request sits in the merge queue (its push is refused):
     # out of the queue first; ready puts it back once its checks pass (finalize()).
     q = queue_entry(task) if pr.get("number") and pr.get("repo") else None
@@ -136,9 +187,21 @@ def pr_push(s, task, repo):
         ok, out, err = git(wt, "push", *lease, *(["-u"] if to == br else []), remote, f"refs/heads/{br}:{ref}")
     if not ok:
         raise Fail(f"Couldn't push {br}" + (f" to {to}" if to != br else "") + f": {push_error(out, err)}")
+    if tip:
+        task["pushed"] = tip
     current = task.get("pr") or {}
     if to != br and current.get("branch") == to and current.get("number") == pr.get("number"):
         current["lease"] = tip
+
+
+def newer_there(wt, br, tip, there, task):
+    """#1750: the branch on GitHub holds a commit this one never held (rebased or pushed from elsewhere): pushing would
+    throw it away, also when a fetch already moved the tracking ref a lease checks. A commit the branch here held once
+    (its agent rebased or amended since) is its own old work, as is what Shepherdr pushed last."""
+    if there == task.get("pushed") or git(wt, "merge-base", "--is-ancestor", there, tip)[0]:
+        return False
+    ok, log, _ = git(wt, "reflog", "show", "--format=%H", f"refs/heads/{br}")
+    return there not in (log.split() if ok else [])
 
 
 def pr_open(s, task, repo, summary=None):
@@ -394,7 +457,7 @@ BAD = {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP
 PENDING = {"QUEUED", "IN_PROGRESS", "PENDING", "WAITING", "REQUESTED", "EXPECTED"}
 
 
-VIEW = "state,mergeable,headRefOid,mergeCommit,reviewDecision,mergeStateStatus"
+VIEW = "state,isDraft,mergeable,headRefOid,mergeCommit,reviewDecision,mergeStateStatus"
 # SHEP-179: a token that may read a pull request but not its checks (a fine-grained one without Checks: read, as
 # the exe.dev GitHub integration's) gets GitHub's "Resource not accessible" for them: a permission, never a blip.
 DENIED = ("resource not accessible", "http 403", "must have", "not have permission", "insufficient scope")
@@ -500,7 +563,21 @@ def latest_checks(rows):
         when = c.get("startedAt") or c.get("completedAt") or ""
         if key not in newest or when >= newest[key][0]:
             newest[key] = (when, c)
-    return [c for _, c in newest.values()]
+    # #1845: a job CANCELLED in a run that a newer run of the same workflow replaced says nothing, also while the newer
+    # run hasn't got to that job yet (it needs another one first): that run's own checks say whether it still goes.
+    runs = {}
+    for c in rows:
+        at, run_id = c.get("startedAt") or c.get("completedAt") or "", run_of(c)
+        if c.get("workflowName") and run_id:
+            runs[c["workflowName"]] = max(runs.get(c["workflowName"], ("", "")), (at, run_id))
+    return [c for _, c in newest.values() if not ((c.get("conclusion") or "").upper() == "CANCELLED" and run_of(c)
+                                                  and runs.get(c.get("workflowName"), ("", run_of(c)))[1] != run_of(c))]
+
+
+def run_of(c):
+    """The id of the workflow run a check belongs to (from its link), or None."""
+    m = re.search(r"/actions/runs/(\d+)", c.get("detailsUrl") or "")
+    return m.group(1) if m else None
 
 
 BEHIND = "It is behind its base branch, which must be up to date to merge."
@@ -510,15 +587,19 @@ BEHIND = "It is behind its base branch, which must be up to date to merge."
 PR_CLOSED = "The pull request was closed. Accept closes the task without merging, or reopen it on GitHub."
 
 
+def failing_checks(v):
+    """The names of a pull request's failed checks."""
+    return [c.get("name") or c.get("context") or "a check" for c in v.get("statusCheckRollup") or []
+            if (c.get("conclusion") or c.get("state") or "").upper() in BAD]
+
+
 def pr_problem(v):
     """What keeps a pull request from merging, for the person; None when nothing does."""
     if v.get("state") == "CLOSED":
         return PR_CLOSED
     if v.get("mergeable") == "CONFLICTING":
         return "It conflicts with the base branch."
-    checks = v.get("statusCheckRollup") or []
-    bad = [c.get("name") or c.get("context") or "a check" for c in checks
-           if (c.get("conclusion") or c.get("state") or "").upper() in BAD]
+    bad = failing_checks(v)
     if bad:
         return "Checks failing: " + ", ".join(bad[:3]) + (" and more." if len(bad) > 3 else ".")
     # #743: the base requires it up to date with itself (GitHub says BEHIND only under that rule).
@@ -608,7 +689,20 @@ def needs_approval(v):
 
 QUEUE_QUERY = """query($owner: String!, $name: String!, $n: Int!) { repository(owner: $owner, name: $name) {
   pullRequest(number: $n) { id state mergeable isInMergeQueue autoMergeRequest { enabledAt }
-    timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes { ... on RemovedFromMergeQueueEvent { reason } } } } } }"""
+    timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes { ... on RemovedFromMergeQueueEvent { reason createdAt } } } } } }"""
+
+
+def gh_ms(stamp):
+    """GitHub's time ("2026-12-01T10:00:00Z") as ms, or None."""
+    try:
+        return int(calendar.timegm(time.strptime(stamp or "", "%Y-%m-%dT%H:%M:%SZ")) * 1000)
+    except ValueError:
+        return None
+
+
+def note_queued(task, head):
+    """Its pull request is in GitHub's merge queue from now, at this commit (#1849: what a later removal is about)."""
+    task["merge_queued"], task["queued_head"] = now(), head
 
 
 def queue_entry(task):
@@ -626,6 +720,9 @@ def queue_entry(task):
     if not isinstance(p, dict):
         return None
     removed = ((p.get("timelineItems") or {}).get("nodes") or [{}])[-1] or {}
+    at = gh_ms(removed.get("createdAt"))
+    if at and at < (task.get("merge_queued") or 0) - 60000:
+        removed = {}  # #1692: why it left an earlier time says nothing about this one
     return {"in": bool(p.get("isInMergeQueue")), "auto": bool(p.get("autoMergeRequest")),
             "reason": removed.get("reason"), "state": p.get("state"), "id": p.get("id"), "mergeable": p.get("mergeable")}
 
@@ -1030,7 +1127,21 @@ def mid_turn(s, task):
     """Its agent, or a helper of its own, is mid-turn (working, or asking): its folder stays until the
     turn ends (SHEP-188). Even when the merge came from Herdr itself (even_if_busy)."""
     key = s.key(task)
-    return bool(mid_turn_agents(live_agents(key) + live_helpers(key), detail))
+    live, helpers = live_agents(key), live_helpers(key)
+    return unknown(live) or unknown(helpers) or bool(mid_turn_agents(live + helpers, detail))
+
+
+TOLD_MS = 2 * 60000  # a message just sent to a task's agent may take this long to show as a turn of its own
+
+
+def message_coming(s, task):
+    """#1713: a message for its agent is on its way (just sent, or held until the person stops typing): its folder
+    stays, whatever finishes the task, until the agent has dealt with it (tidy_done())."""
+    if now() - (task.get("told_at") or 0) < TOLD_MS:
+        return True
+    from .news import held_for
+    mine = {k.get("address") for k in live_agents(s.key(task))}
+    return bool(mine) and any(held_for(a) for a in mine)
 
 
 def finish(s, task, even_if_busy=False, quiet=False):
@@ -1050,7 +1161,7 @@ def finish(s, task, even_if_busy=False, quiet=False):
     # quiet: a schedule's run that ended with nothing to review (ready --nothing / --told): nothing was accepted.
     if not quiet:
         after_accept(s, task)
-    if not task.get("worktree") or mid_turn(s, task) or (not even_if_busy and any(agent_running(k) for k in live_agents(s.key(task)))):
+    if not task.get("worktree") or mid_turn(s, task) or message_coming(s, task) or (not even_if_busy and any(agent_running(k) for k in live_agents(s.key(task)))):
         return
     remove_worktree(s, task)
 
@@ -1275,9 +1386,10 @@ def tidy_done(s, t, report=None):
         return False
     wt, br, main = t["worktree"], t.get("branch"), s.loc["folder"]
     terms = hc_json("ls")
+    live, helpers = live_agents(s.key(t)), live_helpers(s.key(t))
     real = os.path.realpath(wt)
     inside = lambda p: bool(p) and (os.path.realpath(p) + os.sep).startswith(real + os.sep)
-    busy = terms is None or live_agents(s.key(t)) or live_helpers(s.key(t)) or any(
+    busy = terms is None or unknown(live) or unknown(helpers) or live or helpers or message_coming(s, t) or any(
         k.get("state") == "live" and inside(k.get("cwd")) for k in terms.get("terminals") or [])
     ok, tip, _ = git(main, "rev-parse", "--verify", "--quiet", f"refs/heads/{br}") if br else (False, "", "")
     base = t.get("base") or "main"

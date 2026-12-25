@@ -9,8 +9,10 @@
 // Serve from (service/host.ts): one machine serves the web app and holds the shared data; on the others the service
 // reads and writes it there, keeps their settings in step (service/sync.ts) and doesn't share /shepherdr.
 import { useSession } from "./session.ts";
+import { currentNode } from "./node-path.ts";
 import { spawn } from "./spawn.ts";
 useSession();
+if (process.env.PATH) process.env.PATH = currentNode(process.env.PATH);  // before anything is started with it
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, rmSync, watchFile } from "node:fs";
 import { join, normalize } from "node:path";
 import { hostname } from "node:os";
@@ -158,7 +160,8 @@ compat.queued = (a) => live.chats?.queued(a) ?? [];
 compat.refreshQuestions = async (a) => { await live.chats?.refresh(a); };
 compat.questionScreen = async (a) => (await live.chats?.screen(a)) ?? null;
 live.chats.onQuestions = () => model.rebuild();
-// the chat scrolled to its top: the page before
+// the chat scrolled to its top: what was read already, else the page before
+(compat as any).older = (k: string) => live.older(k);
 (compat as any).earlier = (a: string) => live.chats?.earlier(a);
 const push = new Push(() => (me ? webOrigin(me.dns, hp) : "https://herdr.dev"));
 // only the machine that serves the web app sends push alerts (its pages subscribed there): never two of one alert
@@ -177,7 +180,7 @@ live.onPushDevice = (endpoint, device) => push.nodeOf(endpoint, device);
 const shows = new Shows();
 hub.on((e) => {
   if (e.type !== "reset" && e.type !== "labels" && e.type !== "created") return;
-  for (const a of shows.take(hub.terminals.values())) if (host.serving()) live.show(a.artifact);
+  for (const a of shows.take(hub.terminals.values())) if (host.serving()) live.show(a.artifact, chatOfAddress(a.by));
 });
 // what was already waiting or ready when the service started: no alert for it
 let alerted: ReturnType<typeof alertsOf> | null = null;
@@ -273,7 +276,7 @@ const refreshSecrets = async () => { [secretNames, vaultList] = await Promise.al
 void refreshSecrets();
 setInterval(() => void refreshSecrets(), 30_000);
 // stale secret asks close by themselves: withdrawn, their agent gone, or their task finished (Secrets.sweep)
-setInterval(() => void secrets.sweep((addr) => compat.workerFinished(addr)).then((c) => { if (c) model.rebuild(); }).catch(() => {}), 5000);
+setInterval(() => void secrets.sweep((addr, at) => compat.workerFinished(addr, at)).then((c) => { if (c) model.rebuild(); }).catch(() => {}), 5000);
 // which machine keeps the secrets; there, other machines' requests are answered
 const home = new SecretsHome(hub);
 home.on(() => { void refreshSecrets(); });
@@ -773,7 +776,9 @@ async function doAction(body: any): Promise<Response> {
     try {
       let check: any = {};
       try { check = JSON.parse(readFileSync(where()["cli-check"], "utf8"))?.machines?.[machine ?? ""] ?? {}; } catch {}
-      return json({ ok: true, catalog: catalogOf(machine ?? me?.host ?? "", (await compat.agents!.choices(machine)) as any[], { claude: check.claude !== "missing", codex: check.codex !== "missing" }) });
+      // the machine itself says so now; the daily check's word only when it can't be asked
+      const have = await (compat.agents as any).have(machine) as Set<string> | null;
+      return json({ ok: true, catalog: catalogOf(machine ?? me?.host ?? "", (await compat.agents!.choices(machine)) as any[], { claude: have ? have.has("claude") : check.claude !== "missing", codex: have ? have.has("codex") : check.codex !== "missing" }) });
     } catch (err) { return json({ ok: false, error: (err as Error).message }); }
   }
   // a screen's own actions: Take over, Hand back (or "I'm done"), Skip, a screenshot kept, Open on the desktop instead

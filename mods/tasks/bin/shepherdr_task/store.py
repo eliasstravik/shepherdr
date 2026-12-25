@@ -676,9 +676,10 @@ class Store:
             self.dirty = True
 
 
-def open_store(args, write=True, wait=None):
+def open_store(args, write=True, wait=None, gone=False):
     """The list a command works on: --folder's, else the one whose prefix the id names (HAT-4
-    from anywhere), else the current folder's."""
+    from anywhere), else the current folder's. gone: also a list whose folder was deleted since (#1683: such tasks
+    could be neither marked done, archived nor removed)."""
     folder = getattr(args, "folder", None)
     ref = getattr(args, "id", None)
     if not folder and ref:
@@ -690,6 +691,10 @@ def open_store(args, write=True, wait=None):
                 candidate = read_list(store_path(here["folder"])[1])
                 if is_task_list(candidate) and candidate.get("prefix") == m.group(1).upper():
                     folder = here["folder"]
+    if gone and folder:
+        path = os.path.realpath(os.path.expanduser(folder))
+        if not os.path.isdir(path) and is_task_list(read_list(store_path(path)[1])):
+            return Store({"folder": path, "kind": "folder", "name": os.path.basename(path) or "/", "common": None}, write, wait)
     return Store(locate(folder), write, wait)
 
 

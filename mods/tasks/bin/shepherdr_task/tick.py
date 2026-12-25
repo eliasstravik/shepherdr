@@ -9,16 +9,16 @@ import subprocess
 import time
 
 from .base import Fail, git, guard, hc_json, now, PR_EVERY, run, SHELLS, STORE, stop_note
-from .settings import check_automatic_agent, machine_name, worker_argv
+from .settings import check_automatic_agent, machine_name, merge_policy, worker_argv
 from .agents import (
-    agent_log, agent_running, busy_again, carried_on, clear_stopped, detail, error_words, GONE, held_ask, last_question, live_agents,
+    agent_log, agent_running, busy_again, carried_on, clear_stopped, detail, error_words, GONE, held_ask, last_question, live_agents, never_started, NOT_STARTED,
     mid_turn_agents, own_work, ready_turns, starting, status_word,
-    task_status,
+    task_status, unknown,
 )
 from .provider import provider_cut, provider_error
 from .sessions import find_lost_logs, refresh_sessions
 from . import github as github_mod, ghnews as ghnews_mod
-from .github import (_ASK, _unsettled, already_merged, answer, answered, BEHIND, checks_state, collision, collision_reason, collision_words, CHECKS_NEVER, checks_missing, checks_since, drop_branch, merge_checks, expected_checks, finish, github, merged_here, needs_approval, note_checks, pr_for_branch, pr_merged, pr_pending, pr_problem,
+from .github import (_ASK, _unsettled, already_merged, answer, answered, BEHIND, checks_state, collision, collision_reason, collision_words, note_queued, remote_of, CHECKS_NEVER, checks_missing, checks_since, drop_branch, merge_checks, expected_checks, finish, github, merged_here, needs_approval, note_checks, pr_for_branch, pr_merged, pr_pending, pr_problem,
                      pr_view, pr_wait, queue_dropped_why, released, queue_entry, queue_merge, queue_refusal, unqueue, tidy_done, tidy_due, update_main, watch_main)
 from .launch import default_space
 from .store import locate, read_list, Store, store_files
@@ -41,7 +41,8 @@ PR_WAIT_EVERY = 20000  # how often a pull request whose checks still run is read
 def at_work(s, t):
     """Its agent is mid-turn (working, or asking): a task is never marked merged under it (SHEP-23);
     a later tick looks again."""
-    return bool(mid_turn_agents(live_agents(s.key(t)), detail))
+    live = live_agents(s.key(t))
+    return unknown(live) or bool(mid_turn_agents(live, detail))
 
 
 def holds_open(s, t):
@@ -50,7 +51,10 @@ def holds_open(s, t):
     may go on after the merge: it says ready, or ends, and is done then)."""
     if t.get("kept_open"):
         return True
-    live = [k for k in live_agents(s.key(t)) if agent_running(k)] if t["state"] == "running" else []
+    live = live_agents(s.key(t)) if t["state"] == "running" else []
+    if unknown(live):
+        return True
+    live = [k for k in live if agent_running(k)]
     if live and t.get("review_out"):
         # #1554: its agent said ready, refused only for being out of review rounds (Needs you): its work was done, so
         # its merge finishes it, unless its agent is at work again
@@ -65,7 +69,8 @@ def merge_held(s, t):
     if t.get("kept_open"):
         return True
     if t.get("ready_at"):
-        return any(status_word(k) == "working" for k in mid_turn_agents(live_agents(s.key(t)), detail))
+        live = live_agents(s.key(t))
+        return unknown(live) or any(status_word(k) == "working" for k in mid_turn_agents(live, detail))
     return at_work(s, t) or holds_open(s, t)
 
 
@@ -86,26 +91,37 @@ def queue_pass(s, t, v, report):
     if now() - t["merge_queued"] < QUEUE_GRACE:
         return
     q = queue_entry(t)
-    if not q or q["in"] or q["auto"] or q.get("state") == "MERGED":
-        return
+    if not q or q["in"] or q["auto"] or q.get("state") == "MERGED" or (q.get("reason") or "").strip(" .").lower() == "merged":
+        return  # #1780: "removed: merged" is GitHub's word for merged through it; its state says so a moment later
     since = t.pop("merge_queued")
     why = (q.get("reason") or "").strip().rstrip(".")
     head = v.get("headRefOid")
+    was = t.pop("queued_head", None) or head
+    if head and was != head and head == t.get("head") and not pr_problem(v) and queue_dropped_why(q.get("reason")) \
+            and (t.get("merge_asked") or merge_policy(s, t) in ("auto", "checks")):
+        # #1849: it left the queue at an older commit; its newest one, handed in since, was never tried there: it goes in
+        # once it may. Only a commit the task handed in, only when the queue's own checks dropped the older one (never
+        # when somebody took it out), and only when its merge was asked for or is the setting
+        t["auto_merge"] = t.get("auto_merge") or "checks"
+        report.setdefault("requeued", []).append(s.ref(t))
+        return
     # SHEP-270: dropped because its group failed (another pull request's doing: queued again once), or
     # because its base fails the same check (held until it is green again, the Assistant told once).
-    if "failed_checks" in why.lower().replace(" ", "_") and dropped(s, t, v, since, report):
+    # Only the commit that was queued: a newer one its agent pushed since goes the way above, or needs the person.
+    if was == head and "failed_checks" in why.lower().replace(" ", "_") and dropped(s, t, v, since, report):
         return
-    if "timed_out" in why.lower().replace(" ", "_") and head and t.get("requeued") != head and not pr_problem(v):
+    if "timed_out" in why.lower().replace(" ", "_") and head and was == head and t.get("requeued") != head and not pr_problem(v):
         ok, err = queue_merge(t, head)
         if ok:
-            t["requeued"], t["merge_queued"] = head, now()
+            t["requeued"] = head
+            note_queued(t, head)
             report.setdefault("requeued", []).append(s.ref(t))
             return
         why += f"; queuing it again failed: {err}"
     if queue_dropped_why(q.get("reason")) and head:
         # #1174: its own merge group failed (or conflicted) at this commit: never queued again as it is
         # (queue_refusal()); its agent hears to merge the base in (pr_news()).
-        t["queue_out"] = {"head": head, "why": why, "at": now()}
+        t["queue_out"] = {"head": was, "why": why, "at": now()}
     t["attention"], t["attention_at"] = QUEUE_REMOVED + (f": {why}." if why else "."), now()
     report["attention"].append(t["id"])
 
@@ -142,15 +158,46 @@ def back_in_queue(s, t, report):
     if q and (q["in"] or q["auto"]):
         t.pop("attention", None)
         t.pop("attention_at", None)
-        t["merge_queued"] = now()
+        note_queued(t, (t.get("pr") or {}).get("mergeable_head"))
         s.dirty = True
         report.setdefault("requeued", []).append(s.ref(t))
+
+
+REOPENED_MS = 30 * 60000
+
+
+def settled(s, t):
+    """A merged task that only looks open: its later commits were carried over by another task (#1738: they are in its
+    base, or its branch and worktree are gone), or it was reopened and its agent is gone with nothing new left (#1742)."""
+    main, br, wt = s.loc["folder"], t.get("branch"), t.get("worktree") or ""
+    said = "is already merged, and" in (t.get("attention") or "")
+    again = t.get("was_merged") and t["state"] == "running" and now() - (t.get("reopened_at") or now()) > REOPENED_MS
+    if not br or not (said or again):
+        return False
+    live = live_agents(s.key(t))
+    if unknown(live) or any(status_word(k) in ("working", "blocked") for k in live) or (again and not said and live):
+        return False
+    if os.path.isdir(wt) and git(wt, "status", "--porcelain", "--untracked-files=no")[1]:
+        return False
+    if not git(main, "rev-parse", "--verify", "--quiet", f"refs/heads/{br}")[0]:
+        return not os.path.isdir(wt)
+    base = t.get("base") or "main"
+    for ref in (base, f"refs/remotes/{remote_of(main)}/{base}"):
+        ok, left, _ = git(main, "cherry", ref, br)
+        if ok and not any(ln.startswith("+") for ln in left.splitlines()):
+            return True
+    return False
 
 
 def facts(s, t, report):
     """A worktree task whose own work merged anywhere is done (once its agent is between turns, and
     a Working one once its agent is gone or says ready); a pull request's problems need the person."""
     seen_pr(s, t)
+    if settled(s, t):
+        t["merged"] = True
+        finish(s, t)
+        report["done"].append(t["id"])
+        return
     if t.get("pr"):
         pr = t["pr"]
         if now() - pr.get("checked", 0) < PR_EVERY:
@@ -182,8 +229,9 @@ def facts(s, t, report):
             return
         # merging by itself: only the base branch's required checks count (#1221), for its news too (a red optional
         # check sent to its agent would take it out of Ready, and the merge with it)
-        if t.get("auto_merge"):
-            v = merge_checks(t, v, now_=t["auto_merge"] == "auto")
+        # #1692: also while it is in GitHub's merge queue, where only the required ones count
+        if t.get("auto_merge") or t.get("merge_queued"):
+            v = merge_checks(t, v, now_=bool(t.get("merge_queued")) or t["auto_merge"] == "auto")
         problem = pr_problem(v)
         if t.get("merge_queued"):
             queue_pass(s, t, v, report)
@@ -230,8 +278,14 @@ def facts(s, t, report):
         elif w:
             t.pop("fix_withdrawn")
             s.dirty = True
+        told = None
         if problem and problem.startswith("It conflicts") and t["state"] == "ready":
+            c = collision(s, t, fetch=True)
+            told = f"{v.get('headRefOid') or ''}:{','.join(sorted((c or {}).get('files') or []))}"
+        # #1843: told once per commit and files: handed in again as it was, it is the person's to decide (Needs you)
+        if told and told != t.get("conflict_told"):
             if resting(s, t):
+                t["conflict_told"] = told
                 # #1357: a Ready task that conflicts with its base goes back to its resting agent at once (as
                 # shepherdr-task fix does by hand): Working again, its card saying it rebases only now it was asked.
                 report.setdefault("merge_failed", []).append({"task": s.ref(t), "why": problem, "to": merge_failed(s, t, problem)})
@@ -495,7 +549,7 @@ def tick_turn(s, report):
             back_pass(s, t, report)
         elif t["state"] == "running" and (t.get("back") or {}).get("auto"):
             settle_back(s, t, report)
-        if stack.stacked(t):
+        if stack.stacked(t, s):
             try:
                 stack_pass(s, t, report)
             except Exception as e:  # never stops the tick
@@ -611,7 +665,10 @@ def end_done(s, t, report, pressed=False):
     if not pressed and now() - done_at < DONE_GRACE_MS:
         return []
     me = os.environ.get("HC_TERMINAL_ID")
-    live = [detail(k) for k in live_agents(s.key(t))]
+    live = live_agents(s.key(t))
+    if unknown(live):
+        return []
+    live = [detail(k) for k in live]
     live = [k for k in live if k.get("address") != me and (k.get("labels") or {}).get("shepherdr.role") != "coordinator"]
     if not live:
         t["ended_at"] = now()
@@ -756,6 +813,8 @@ def stopped_now(s, t, mine):
     workers = [k for k in running if (k.get("labels") or {}).get("shepherdr.role") != "reviewer"]
     if not workers or any(status_word(k) == "working" for k in workers):
         return None
+    if all(never_started(k) for k in workers) and not starting(t):
+        return "error", NOT_STARTED
     for k in workers:
         if held_ask(k["address"]):
             continue
@@ -794,7 +853,10 @@ def stopped_pass(report):
                     if clear_stopped(t):
                         s.dirty = True
                     continue
-                mine = [detail(k) for k in live_agents(s.key(t))]
+                mine = live_agents(s.key(t))
+                if unknown(mine):
+                    continue  # hc didn't answer: not known to have stopped
+                mine = [detail(k) for k in mine]
                 running = [k for k in mine if agent_running(k)]
                 # SHEP-189: a running task whose agents were all running and now are not has gone
                 # "stopped". Logged once at the moment it happens: which terminals, what Herdr saw.

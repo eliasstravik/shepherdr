@@ -15,7 +15,7 @@ import { needsCount } from "../web/shared/view.ts";
 // A page's socket: the chats it follows (by 2.1's chat key), each with the terminal and the watcher it holds.
 type WS = ServerWebSocket<{ who: string; keys?: string[]; chats?: Map<string, { addr: string; watcher: Watcher }>; push?: string | null; visible?: boolean; seen?: number; from?: string | null;
   /** the fresh chats it was sent (an Assistant that hasn't started), as sent; when a followed chat's agent went; the timer that looks again */
-  history?: Map<string, { addr: string; watcher: Watcher; chat?: Chat }>; current?: Map<string, Chat>; fresh?: Map<string, string>; left?: Map<string, number>; freshTimer?: ReturnType<typeof setTimeout> | null;
+  newest?: Set<string>; history?: Map<string, { addr: string; watcher: Watcher; chat?: Chat }>; current?: Map<string, Chat>; fresh?: Map<string, string>; left?: Map<string, number>; freshTimer?: ReturnType<typeof setTimeout> | null;
   /** the snapshot it has (the next goes as a patch from it); each chat it has, by key, with its messages' JSON; the
    *  needs count it was told while hidden */
   base?: Cut | null; sent?: Map<string, { msgs: string[] }>; needs?: number }>;
@@ -23,6 +23,8 @@ type WS = ServerWebSocket<{ who: string; keys?: string[]; chats?: Map<string, { 
 /** how long an Assistant must be gone before its chat says what a new one would start on: a restart ends one and
  *  starts another a moment later, and the chat shouldn't flicker in between */
 export const FRESH_AFTER_MS = 5000;
+/** how many of a chat's newest messages a page gets as it opens; the earlier ones come as it scrolls up */
+export const FIRST_MESSAGES = 50;
 
 /** how long a wake word (or an open, SHEP-246) waits for a page of its device to show up */
 export const WAKE_HELD_MS = 15_000;
@@ -142,6 +144,7 @@ export class Live {
     this.pages.delete(ws);
     if (ws.data.visible && ws.data.from) this.lookedAt.set(ws.data.from, Date.now());
     this.visibleNow();
+    for (const k of ws.data.newest ?? []) { const top = this.tops.get(k); if (top) top.at = Date.now(); }
     for (const w of ws.data.chats?.values() ?? []) this.chats?.unwatch(w.addr, w.watcher);
     for (const w of ws.data.history?.values() ?? []) this.chats?.unwatch(w.addr, w.watcher);
     if (ws.data.freshTimer) clearTimeout(ws.data.freshTimer);
@@ -169,7 +172,45 @@ export class Live {
   }
 
   private sendChat(ws: WS, key: string, chat: Chat) {
-    this.out(ws, this.combined(ws, key, chat));
+    this.out(ws, this.newest(ws, key, this.combined(ws, key, chat)));
+  }
+
+  /** a long chat's first message shown: the ones before it wait for a scroll up ("earlier"). null: all of them. at:
+   *  when a page last had it open. */
+  private tops = new Map<string, { id: string | null; at: number }>();
+  /** The newest messages of a long chat (FIRST_MESSAGES), so it opens fast; what a page has open only grows. */
+  private newest(ws: WS, key: string, chat: Chat): Chat {
+    if (!Array.isArray(chat.messages)) return chat;
+    const mine = (ws.data.newest ??= new Set());
+    if (!mine.has(key)) {
+      // a page whose link dropped comes back to what it had, so its place in the chat stays
+      const others = [...this.pages].some((w) => w !== ws && w.data.newest?.has(key));
+      if (!others && Date.now() - (this.tops.get(key)?.at ?? 0) > 60_000) this.tops.delete(key);
+      mine.add(key);
+    }
+    let top = this.tops.get(key);
+    if (!top) {
+      if (!chat.messages.length) return chat;
+      top = { id: chat.messages.length > FIRST_MESSAGES ? chat.messages.at(-FIRST_MESSAGES)!.id : null, at: 0 };
+      this.tops.set(key, top);
+    }
+    top.at = Date.now();
+    const i = top.id === null ? -1 : chat.messages.findIndex((m) => m.id === top!.id);
+    return i > 0 ? { ...chat, messages: chat.messages.slice(i), top: false, earlier: true } : chat;
+  }
+
+  /** A page scrolled up to the first message it has: the ones read already show first. -> false when there are none,
+   *  so the log's page before is read. */
+  older(key: string): boolean {
+    const top = this.tops.get(key);
+    if (!top?.id) return false;
+    top.id = null;
+    for (const ws of this.pages) {
+      const chat = ws.data.newest?.has(key) ? ws.data.current?.get(key) : null;
+      if (chat) this.sendChat(ws, key, chat);
+      else if (ws.data.newest?.has(key)) { ws.data.fresh?.delete(key); if (ws.data.keys) this.watch(ws, ws.data.keys); }
+    }
+    return true;
   }
 
   /** A chat to a page: whole the first time, then the messages after the ones it already has. */
@@ -215,6 +256,7 @@ export class Live {
     ws.data.chats ??= new Map();
     for (const [k, w] of ws.data.chats) if (want.get(k) !== w.addr) {
       chats.unwatch(w.addr, w.watcher); ws.data.chats.delete(k); ws.data.current?.delete(k);
+      if (!want.has(k)) { ws.data.newest?.delete(k); const top = this.tops.get(k); if (top) top.at = Date.now(); }
       if (!want.has(k)) (ws.data.left ??= new Map()).set(k, Date.now());
     }
     this.fresh(ws, keys.slice(0, 40).filter((k) => !want.has(k)));
@@ -248,7 +290,7 @@ export class Live {
       ws.data.left?.delete(k);
       const chat = compat?.freshChat?.(k);
       if (!chat) { sent.delete(k); continue; }
-      const full = this.combined(ws, k, chat);
+      const full = this.newest(ws, k, this.combined(ws, k, chat));
       const text = JSON.stringify(full);
       if (sent.get(k) !== text && ws.readyState === 1) { sent.set(k, text); this.out(ws, full); }
     }
@@ -314,12 +356,12 @@ export class Live {
   }
 
   /** Shows an artifact where the person is (shepherdr-artifact open, service/show.ts): the page on screen they used
-   *  last opens it. False: no page is on screen. */
-  show(artifact: string) {
+   *  last opens it, or says it when it shows something else than `chat` (that agent's own). False: no page is on screen. */
+  show(artifact: string, chat: string | null = null) {
     let best: WS | null = null;
     for (const ws of this.pages) if (ws.data.visible !== false && ws.readyState === 1 && (!best || (ws.data.seen ?? 0) > (best.data.seen ?? 0))) best = ws;
     if (!best) return false;
-    best.send(JSON.stringify({ type: "show", artifact }));
+    best.send(JSON.stringify({ type: "show", artifact, ...(chat ? { chat } : {}) }));
     return true;
   }
 }

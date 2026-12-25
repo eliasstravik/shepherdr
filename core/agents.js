@@ -7,10 +7,10 @@ export const NAMES = { claude: "Claude Code", codex: "Codex" };
 // Claude Code's current models, as its /model menu offers them. `id` is what --model gets;
 // `match` the names a running agent may report for it.
 const CLAUDE_MODELS = [
-  { id: "opus", fast: true, name: "Opus 5.5", match: ["opus", "claude-opus-5-5"] },
-  { id: "opus[1m]", fast: true, name: "Opus 5.5 · 1M", match: ["opus[1m]", "claude-opus-5-5[1m]"] },
+  { id: "opus", fast: true, name: "Opus 5.6", match: ["opus", "claude-opus-5-6"] },
+  { id: "opus[1m]", fast: true, name: "Opus 5.6 · 1M", match: ["opus[1m]", "claude-opus-5-6[1m]"] },
   { id: "claude-fable-5-2", fast: true, name: "Fable 5.2", match: ["fable", "claude-fable-5-2"] },
-  { id: "sonnet", name: "Sonnet 5.5", match: ["sonnet", "claude-sonnet-5-5"] },
+  { id: "sonnet", name: "Sonnet 5.6", match: ["sonnet", "claude-sonnet-5-6"] },
   { id: "haiku", name: "Haiku 5.5", match: ["haiku", "claude-haiku-5-5"] },
 ];
 const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
@@ -510,7 +510,11 @@ export function liveAgent(kind, t, meta, dflt) {
   if (t?.created_ms && meta.at && meta.at < t.created_ms) meta = { used: meta.used, window: meta.window };
   const argv = argvOf(t);
   const c = current(kind, argv, meta, dflt ?? {});
-  const row = rowFor(kind, c), label = menuFor(kind, {}).models.find((m) => m.id === row)?.name ?? c.label ?? modelName(c.model);
+  const row = rowFor(kind, c);
+  // the id its log names says the version it runs: an older one still running isn't what the menu's row starts now (#1841)
+  const real = kind === "claude" && /^claude-[a-z]+-\d/.test(String(c.model ?? "")) ? c.model : null;
+  const listed = menuFor(kind, {}).models.find((m) => m.id === row);
+  const label = (real && listed && !listed.name.startsWith(modelName(real)) ? modelName(real) : listed?.name) ?? c.label ?? modelName(c.model);
   // the window's model button (mods/chat pickParts): model, level, Fast
   const words = [c.label ?? modelName(c.model), levelName(c.effort), speedName(c.fast)].filter(Boolean).join(" · ") || NAMES[kind] || "Agent";
   const extra = extraFlags(kind, argv);

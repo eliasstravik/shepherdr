@@ -114,10 +114,10 @@ edits the file, or edit it yourself.
 
 | In the file | What it does |
 |---|---|
-| `backup.agent` | The other agent takes over a task once when its own can't go on; `"off"` turns that off |
 | `agents.reactions` | Agents react to some of your messages with an emoji |
 | `agents.suggestions` | Suggested replies: an agent ends its message with one to three replies you can send with a tap, or one per option (up to five) when it asks a question with options; each at most 30 characters, what a phone's bubble holds (one far longer isn't shown) |
 | `agents.feedback`, `agents.feedback_repo` | Agents offer once to file a problem with Shepherdr, and where |
+| `tasks.trusted_bots` | GitHub bots whose pull request comments reach a task's agent, by name, for example `["coderabbitai"]`. None unless you name them. People's comments reach it only when they can push to the repo |
 | `tasks.review_rounds`, `tasks.must_fix` | How many review rounds, and what a review must get fixed |
 | `tasks.archive_after` | Days before a Done task is archived |
 | `tasks.worktrees` | Off: tasks work in the folder itself |

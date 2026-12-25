@@ -90,7 +90,8 @@ export function ActBtn({ acts, id, run, busy, hold, chip, kind, small, className
 
 /** a card's last press the server said no to: its words, short, in red under its buttons */
 export function ActError({ acts }: { acts: CardActs }) {
-  const e = acts.now?.error
+  // a commit's whole id reads as its short one
+  const e = acts.now?.error?.replace(/\b([0-9a-f]{7})[0-9a-f]{33}\b/g, '$1')
   return e ? <span className="s c-red acterr" role="alert">{e}</span> : null
 }
 

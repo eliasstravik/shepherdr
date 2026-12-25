@@ -52,3 +52,12 @@ test("a small picture is its own thumbnail; a big one gets a small copy where ff
   // made once
   expect(await smaller(big, "thumb", join(dir, "t"))).toBe(t);
 });
+
+test("a video or sound opened on its own can play: its player loads the file itself (#1829)", () => {
+  const policy = (type: string) => served(new Blob(["x"]), type, null).headers.get("content-security-policy")!;
+  for (const t of ["video/mp4", "audio/mpeg"]) {
+    expect(policy(t)).toContain("sandbox allow-same-origin;");
+    expect(policy(t)).not.toContain("allow-scripts");
+  }
+  for (const t of ["image/svg+xml", "text/html", "application/pdf"]) expect(policy(t)).toStartWith("sandbox;");
+});

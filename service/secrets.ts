@@ -78,8 +78,9 @@ function scope(level: string): { args: string[]; words: string } {
   throw new Error("Not a place a secret can be kept.");
 }
 
-/** A secret ask that closed without the person keeping or declining it (its agent withdrew it with shepherdr-secret
- *  cancel, its terminal is gone, or its task finished): a quiet "No longer needed" line where it was asked. */
+/** A secret ask that closed: a quiet line where it was asked. "Kept" or "Declined" by the person (#1748: a card that
+ *  only went away never said it was kept), else "No longer needed" (its agent withdrew it with shepherdr-secret cancel,
+ *  its terminal is gone, or its task finished). */
 export type SecretEnd = { id: string; address: string; name: string; why: string; at: number; how: string };
 type Seen = { id: string; address: string; name: string; why: string; at: number };
 export const NO_LONGER = "No longer needed";
@@ -89,8 +90,8 @@ export class Secrets {
   seen = new Map<string, Seen>();
   /** closed asks, newest last, the last 200 */
   ends: SecretEnd[] = [];
-  /** asks the person answered here (kept or declined): those close without a line */
-  private answered = new Set<string>();
+  /** asks the person answered here, with how: those close with that word */
+  private answered = new Map<string, string>();
   /** a newly seen ask's moment, not yet written */
   private unsaved = false;
 
@@ -120,22 +121,22 @@ export class Secrets {
   /** Closes what no longer waits (every few seconds, from main): an ask whose label is gone (withdrawn, or its
    *  terminal ended) ends as "No longer needed", and so does one whose agent's task finished (done: by address),
    *  its label cleared so Needs you, the badge and the feeds let it go. An ask that comes back opens again. */
-  async sweep(done: (address: string) => boolean = () => false) {
+  async sweep(done: (address: string, at: number) => boolean = () => false) {
     // no terminals at all: herdr-core isn't read yet (a start, a reconnect), not every agent gone
     if (!this.hub.terminals.size) return;
     const now = this.asks();
     let changed = false;
     for (const a of now) {
-      if (done(a.address)) { await hc(["label", a.address, `${ASK}${a.name}=`]); continue; }
+      if (done(a.address, a.at)) { await hc(["label", a.address, `${ASK}${a.name}=`]); continue; }
       if (this.ends.some((e) => e.id === a.id)) { this.ends = this.ends.filter((e) => e.id !== a.id); changed = true; }
     }
-    const open = new Set(now.filter((a) => !done(a.address)).map((a) => a.id));
+    const open = new Set(now.filter((a) => !done(a.address, a.at)).map((a) => a.id));
     for (const s of [...this.seen.values()]) {
       if (open.has(s.id)) continue;
       this.seen.delete(s.id);
       changed = true;
-      if (this.answered.delete(s.id)) continue;
-      this.ends = [...this.ends.filter((e) => e.id !== s.id), { ...s, how: NO_LONGER }].slice(-200);
+      this.ends = [...this.ends.filter((e) => e.id !== s.id), { ...s, how: this.answered.get(s.id) ?? NO_LONGER }].slice(-200);
+      this.answered.delete(s.id);
     }
     if (changed || this.unsaved) this.save();
     return changed;
@@ -173,7 +174,7 @@ export class Secrets {
     if (!NAME.test(name)) throw new Error("Name it like an environment variable: GITHUB_TOKEN.");
     const s = scope(level);
     if (value === null) {
-      if (card) { this.answered.add(`secret:${card.address}:${name}`); await hc(["label", card.address, `${ASK}${name}=`]); await this.hub.send(card.address, declinedLine(name)); return; }
+      if (card) { this.answered.set(`secret:${card.address}:${name}`, "Declined"); await hc(["label", card.address, `${ASK}${name}=`]); await this.hub.send(card.address, declinedLine(name)); return; }
       const r = await run(["rm", name, ...s.args]);
       if (r.code !== 0) throw new Error(r.err.trim() || "It wasn't removed.");
       return;
@@ -186,8 +187,11 @@ export class Secrets {
     const result = r.out.trimEnd();
     const vault = result.startsWith(prefix) ? result.slice(prefix.length) : "on the machine that keeps secrets";
     // as the window's: every agent waiting for this name hears it's kept
-    for (const a of this.asks().filter((x) => x.name === name)) {
-      this.answered.add(a.id);
+    const waiting = this.asks().filter((x) => x.name === name);
+    // the ask closed while the person typed (its task handed in, say): its agent still hears it
+    if (card && !waiting.some((a) => a.address === card.address)) await this.hub.send(card.address, keptLine(name, s.words, vault));
+    for (const a of waiting) {
+      this.answered.set(a.id, "Kept");
       await hc(["label", a.address, `${ASK}${name}=`]);
       await this.hub.send(a.address, keptLine(name, s.words, vault));
     }

@@ -18,11 +18,11 @@ from .settings import (
 )
 from .agents import (
     agent_log, agent_running, background_jobs, busy_again, BY_YOU, NOT_TRUSTED, clear_stopped, job_names, own_jobs, detail, fit, LINE_MAX, live_agents, ready_turns,
-    status_word, STATUSES, SUMMARY_MAX, WORKING_AGAIN,
+    status_word, STATUSES, SUMMARY_MAX, WORKING_AGAIN, unknown, CANT_ASK,
 )
 from .sessions import refresh_sessions
-from .github import (already_merged, checks_missing, collision, collision_reason, collision_words, github_unreachable, pr_for_branch, checks_since, drop_branch, expected_checks, finish, gh, github, landed, merged_here, needs_approval, note_checks, own_work, pr_adopt, pr_open,
-                     merge_checks, merge_method, mid_turn, pr_pending, pr_problem, pr_view, queue_refusal, remote_of, update_main, watch_main)
+from .github import (already_merged, checks_missing, collision, collision_reason, collision_words, github_unreachable, note_queued, pr_for_branch, checks_since, drop_branch, expected_checks, finish, gh, github, landed, merged_here, needs_approval, note_checks, own_work, pr_adopt, pr_merged, pr_open,
+                     merge_checks, merge_method, mid_turn, failing_checks, pr_pending, pr_problem, pr_view, queue_refusal, remote_of, update_main, watch_main)
 from .github import CHECKS_RUNNING as PR_CHECKS_RUNNING
 from .launch import (
     base_ref, brief, caller_labels, DETACHED, caller_space, current_base, default_branch, default_space, folder_for, handoff, launch,
@@ -71,7 +71,7 @@ def cmd_list(args):
                 mine = live_agents(s.key(t)) if t["state"] in ("running", "ready") else []
                 if mine:
                     refresh_sessions(s, t, mine)
-                v = view(s, t, [detail(k) for k in mine] if mine else [])
+                v = view(s, t, [detail(k) for k in mine] if mine else mine)
                 if t["state"] == "queued":
                     v["reason"] = queue_reason(s, t)
                 out.append(v)
@@ -352,8 +352,17 @@ def take_pr(s, t, number, *, ready=False):
     main, wt = s.loc["folder"], t.get("worktree")
     if wt or merged:
         if into != (t.get("base") or "main"):
-            raise Fail(f"Pull request #{n} merges into {into}, and {s.name(t)} into {t.get('base') or 'main'}: its "
-                       "worktree's base can't change now. Take it in a new task (add --pr).")
+            # #1827, #1764: its own pull request into another branch (a release into main): that one is its base from here
+            tip = branch_tip(s, t)
+            if not wt or (head != t.get("branch") and v.get("headRefOid") != tip):
+                raise Fail(f"Pull request #{n} merges into {into}, and {s.name(t)} into {t.get('base') or 'main'}: its "
+                           "worktree's base can't change now. Take it in a new task (add --pr).")
+            remote = remote_of(main)
+            git(main, "fetch", "--quiet", "--no-tags", remote, f"+refs/heads/{into}:refs/remotes/{remote}/{into}")
+            t["base_was"] = {"base": t.get("base"), "at": now()}
+            t["base"], t["base_set"] = into, True
+            t["start"] = git(main, "merge-base", tip or "-", f"refs/remotes/{remote}/{into}")[1] or t.get("start")
+            t.pop("base_by", None)
         if merged:
             tip = branch_tip(s, t)
             if tip and not git(main, "merge-base", "--is-ancestor", tip, v.get("headRefOid") or "-")[0]:
@@ -457,8 +466,9 @@ def cmd_show(args):
     say(args, v, "\n".join(text))
 
 
-def begin(s, t, argv, space, parent=None):
-    """Starts the task's first agent. Returns its record."""
+def begin(s, t, argv, space, parent=None, let_go=True):
+    """Starts the task's first agent. Returns its record. let_go: other commands can use the list while its worktree is
+    made (launch.folder_for); `starting` keeps them from starting it a second time meanwhile."""
     reviewer_pick(s, t, space)
     t["state"], t["started"] = "running", now()
     # Its brief teaches `reviewed`: ready waits for a review of its final commit (review_refusal).
@@ -468,14 +478,24 @@ def begin(s, t, argv, space, parent=None):
     if t.get("mode") == "worktree" and not t.get("worktree") and not worktrees_on(s, space):
         t["mode"] = "here"
     had = bool(t.get("mode") == "worktree" and t.get("worktree") and os.path.isdir(t["worktree"]))
-    folder_for(s, t)
+    t["starting"] = now()
+    try:
+        folder_for(s, t, let_go=let_go)
+    finally:
+        t.pop("starting", None)
+    if let_go and (t["state"] != "running" or not any(x is t for x in s.data["tasks"])):
+        s.dirty = True
+        raise Fail(f"{s.name(t)} was changed while its folder was being made, so its agent wasn't started.")
     # Settings > Tasks > Before the agent starts: run first in a new worktree, in the agent's terminal (launch.py).
     setup = setup_for(s, t, space, had)
     if t.get("mode") != "worktree" and s.loc["kind"] == "repo":
         # The folder's commit as it starts: still there, and nothing tracked changed, at ready means
         # it changed nothing, so there is nothing to review (review_refusal, #744).
         t["folder_start"] = git(s.loc["folder"], "rev-parse", "HEAD")[1] or None
+        # and the branch it was on: work its agent put on another one isn't merged yet (unmerged_elsewhere, #1765)
+        t["folder_branch"] = git(s.loc["folder"], "symbolic-ref", "--short", "--quiet", "HEAD")[1] or None
     parent = parent_for(parent, space)
+    s.save()  # #1755: Working on disk before its agent can ask: several starting at once kept showing Queued
     return launch(s, t, argv, space, brief(s, t, parent, space, argv), parent=parent, setup=setup)
 
 
@@ -515,6 +535,8 @@ STARTING_MS = 120000
 
 def just_started(t):
     """The agent its queue or a start launched moments ago, while it is Working: its record, or None."""
+    if t.get("state") == "running" and now() - (t.get("starting") or 0) < STARTING_MS:
+        return {"address": "its folder is still being made"}
     fresh = [a for a in t.get("agents") or [] if now() - (a.get("at") or 0) < STARTING_MS and not a.get("ended")]
     return fresh[-1] if t.get("state") == "running" and fresh else None
 
@@ -740,7 +762,7 @@ def cmd_ready(args):
             t["head"] = git(wt, "rev-parse", "HEAD")[1]
             # #1403: its base, another task's branch, merged (squash too, its branch maybe deleted): it moves onto that
             # branch's base first, only its own commits rebased there, rather than a pull request into a branch that's gone
-            gone = stack.merged_base(s, t) if stack.stacked(t) and not (t.get("pr") or {}).get("number") else None
+            gone = stack.merged_base(s, t) if stack.stacked(t, s) and not (t.get("pr") or {}).get("number") else None
             moved = restack(s, t, gone["into"], gone["tip"], gone["how"], args) if gone else {}
             if moved.get("rebased"):
                 t["head"] = moved["rebased"]
@@ -992,6 +1014,8 @@ def same_own_changes(s, t, wt, reviewed, head):
         if not mine:
             continue   # unknown, or nothing of its own to compare (empty commits say nothing)
         for r in list(reviewed)[-10:]:
+            if r and git(wt, "merge-base", "--is-ancestor", r, head)[0] and not git(wt, "rev-list", "--merges", f"{r}..{head}")[1]:
+                continue  # #1821: only the task's own commits since (own_diff can't see where a line moved): a fix
             if own_diff(wt, b, r) == mine:
                 return True
     return False
@@ -1015,9 +1039,22 @@ def base_merges_only(s, t, wt, reviewed, head):
         _, first, other = parts
         if not any(git(wt, "merge-base", "--is-ancestor", other, b)[0] for b in bases):
             return False
-        ok, tree, _ = git(wt, "merge-tree", "--write-tree", first, other)
-        if not ok or not tree or tree.split()[0] != git(wt, "rev-parse", f"{c}^{{tree}}")[1]:
+        ok, tree, _ = git(wt, "merge-tree", "--write-tree", "--name-only", "--no-messages", first, other)
+        lines = tree.splitlines()
+        if not lines:
             return False
+        if ok:
+            if lines[0] != git(wt, "rev-parse", f"{c}^{{tree}}")[1]:
+                return False
+        else:
+            # #1732: a conflict solved by taking the base's own version of every file in it is nothing of the task's
+            # either. Every one is looked at, also one committed as git left it (its conflict marks still in)
+            clash = set(lines[1:])
+            changed = git(wt, "diff", "--name-only", "--no-renames", lines[0], c)
+            at = lambda ref, f: git(wt, "rev-parse", "--verify", "--quiet", f"{ref}:{f}")[1]
+            if not clash or not changed[0] or not set(changed[1].splitlines()) <= clash \
+                    or any(f.startswith('"') or at(c, f) != at(other, f) for f in clash):
+                return False
         c = first
     return False
 
@@ -1102,14 +1139,15 @@ def cmd_review_more(args):
         told, held, kept = None, False, False
         if live:
             ht, folder = own_path(), shlex.quote(s.loc["folder"])
-            from .news import hold, NO_AGENT, send_or_hold
+            from .news import asks, hold, NO_AGENT, send_or_hold
+            about = asks(s, t, "review", rounds=used + 1)
             note = (f"Your Assistant added one review round to {s.name(t)}: {rounds + 1} in all. Have your final commit reviewed "
                     "(what changed since the last reviewed commit: does it fix that round's findings?), "
                     f"record it with `{ht} reviewed {s.ref(t)} --folder {folder} --report \"<findings, a line>\"`, then run ready again.")
-            r = send_or_hold(live[-1]["address"], note)
+            r = send_or_hold(live[-1]["address"], note, about=about)
             if r == NO_AGENT:
                 # SHEP-324: its agent exited just now: kept for the agent that restarts the task
-                hold(live[-1]["address"], note, "send", task=s.key(t))
+                hold(live[-1]["address"], note, "send", task=s.key(t), about=about)
                 kept = True
             told = live[-1]["address"] if r and not kept else None
             held = r == "held"
@@ -1311,6 +1349,9 @@ def finalize(s, t):
         # check): its agent's fix merges once its checks pass, never asked for again.
         t["auto_merge"] = "checks"
         return msg + " The person already asked to merge it: it merges by itself once its checks pass."
+    if policy in ("auto", "checks") and t.get("pr") and t.get("pr_draft"):
+        t.pop("auto_merge", None)
+        return msg + " It's a draft, so it never merges by itself: the person marks it as done on its card, which merges it."
     if policy in ("auto", "checks"):
         t["auto_merge"] = policy
         if t.get("pr"):
@@ -1332,6 +1373,10 @@ def finalize(s, t):
             t["attention"] = f"Couldn't ask for the merge: {e}"
     else:
         t.pop("auto_merge", None)
+    if not t.get("pr") and git(s.loc["folder"], "remote")[1]:
+        # #1693: a remote that isn't GitHub (GitLab): said, or its agent takes it as pushed
+        msg += (f" Its branch wasn't pushed: Shepherdr pushes and opens pull requests only on GitHub. If it has a merge request "
+                f"elsewhere, push {t.get('branch')} there yourself now.")
     return msg + " The person marks it as done on its card, which merges it."
 
 
@@ -1375,7 +1420,7 @@ def cmd_review(args):
 
 
 def cmd_state(args, state):
-    with open_store(args) as s:
+    with open_store(args, gone=True) as s:
         t = s.find(args.id)
         if state == "reopen":
             state = "running" if t.get("started") and t["state"] not in ("queued", "scheduled") else "todo"
@@ -1413,12 +1458,18 @@ def cmd_state(args, state):
 def cmd_archive(args):
     """The person's Archive on a task (3.2): out of its list, nothing deleted (`unarchive` brings it back, and so
     does writing to it). Done tasks still archive themselves after a while (Settings › Tasks › Archive Done after)."""
-    with open_store(args) as s:
+    with open_store(args, gone=True) as s:
         t = s.find(args.id)
         if t["state"] == "running" and any(status_word(k) == "working" for k in workers(s, t)):
             raise Fail(f"{s.name(t)} is working: stop it first (shepherdr-task stop {s.ref(t)}), then archive it.")
         was = bool(t.get("archived"))
         if not was:
+            if t["state"] == "running":
+                # #1777: its resting agent ends with it (its session stays): it came back, and the task with it, after
+                # a restart of the machine
+                for k in sure(live_agents(s.key(t))):
+                    stop_note("archive", task=s.ref(t), terminal=k["address"], by="archive")
+                    run(["hc", "kill", k["address"]])
             t["archived"], t["archived_by"] = now(), "you"
             t.pop("unarchived", None)
             s.dirty = True
@@ -1427,7 +1478,7 @@ def cmd_archive(args):
 
 
 def cmd_unarchive(args):
-    with open_store(args) as s:
+    with open_store(args, gone=True) as s:
         t = s.find(args.id)
         was = bool(t.get("archived"))
         unarchive(s, t)
@@ -1580,7 +1631,7 @@ def remove_deleted_worktree(s, t):
 
 
 def cmd_rm(args):
-    with open_store(args) as s:
+    with open_store(args, gone=True) as s:
         t = s.find(args.id)
         # Stop the task before asking git to remove its worktree.
         ended, busy = [], False
@@ -1660,7 +1711,7 @@ RESUME_NUDGE = ("Shepherdr resumed your session because your agent had stopped. 
 def cmd_resume(args):
     with open_store(args) as s:
         t = s.find(args.id)
-        live = [k for k in map(detail, live_agents(s.key(t))) if agent_running(k)] or [a for a in [just_started(t)] if a]
+        live = [k for k in map(detail, sure(live_agents(s.key(t)))) if agent_running(k)] or [a for a in [just_started(t)] if a]
         if live:
             raise Fail(f"{s.name(t)} still has an agent ({live[0]['address']}). Use switch to replace it.")
         if t["state"] in ("todo", "scheduled", "queued"):
@@ -1699,7 +1750,7 @@ def end_agent(s, t, address):
 def cmd_switch(args):
     with open_store(args) as s:
         t = s.find(args.id)
-        live = [k for k in map(detail, live_agents(s.key(t))) if agent_running(k)]
+        live = [k for k in map(detail, sure(live_agents(s.key(t)))) if agent_running(k)]
         refresh_sessions(s, t, live)
         old = live[-1] if live else None
         when_idle = getattr(args, "when_idle", False)
@@ -1742,17 +1793,26 @@ def cmd_switch(args):
         f"{s.name(t)}: {a['agent']} {a['address']} {'resumed its session' if resumed else 'took over'}" + (f", {old['address']} ended" if ended else ""))
 
 
+def sure(live):
+    """The task's agents, or a refusal when hc didn't say: never a second agent beside one nobody could see (#1781)."""
+    if unknown(live):
+        raise Fail(CANT_ASK)
+    return live
+
+
 def workers(s, t):
     """The task's agents at work, reviewers left out (hc get's records, oldest first)."""
-    return [k for k in map(detail, live_agents(s.key(t)))
+    live = live_agents(s.key(t))
+    return live if unknown(live) else [k for k in map(detail, live)
             if agent_running(k) and (k.get("labels") or {}).get("shepherdr.role") != "reviewer"]
 
 
-def tell(s, t, msg, args, person=False):
+def tell(s, t, msg, args, person=False, about=None):
     """Sends the task's worker a message, or starts one with it when none is left. person: the person's own words
-    (shepherdr-task reply), in at once even while it works (news.person_send). Returns (terminal, started)."""
+    (shepherdr-task reply), in at once even while it works (news.person_send). about: news.asks(), for a message that
+    waits. Returns (terminal, started)."""
     unarchive(s, t)
-    live = workers(s, t)
+    live = sure(workers(s, t))
     fresh = None if live else just_started(t)
     if fresh:
         # #1053: its agent is still starting (its brief on the way): never a second one beside it.
@@ -1760,10 +1820,13 @@ def tell(s, t, msg, args, person=False):
     if live:
         # While the person writes to it, the message waits for them (news.py's held_pass).
         from .news import NO_AGENT, person_send, send_or_hold
-        r = (person_send if person else send_or_hold)(live[-1]["address"], msg)
+        r = person_send(live[-1]["address"], msg) if person else \
+            send_or_hold(live[-1]["address"], msg, **({"about": about} if about else {}))
         if not r:
             raise Fail(f"hc send to {live[-1]['address']} failed")
         if r != NO_AGENT:
+            t["told_at"] = now()  # its folder stays while this is on its way (github.message_coming)
+            s.dirty = True
             if clear_stopped(t):  # a message to it carries on
                 s.dirty = True
             return live[-1]["address"], False
@@ -1791,7 +1854,7 @@ def cmd_stop(args):
             v = view(s, t, [detail(k) for k in live_agents(s.key(t))])
             say(args, v, f"{s.name(t)} stopped: {NOT_TRUSTED} The next message to it starts it again.")
             return
-        live = workers(s, t)
+        live = sure(workers(s, t))
         if not live:
             raise Fail(f"{s.name(t)} has no agent at work; there is nothing to stop. `shepherdr-task resume {s.ref(t)}` starts it again.")
         out = []
@@ -1851,7 +1914,7 @@ def cmd_reply(args):
 
 def merge_waits(err):
     """A merge that only waits (checks running, an approval, GitHub's queue) or couldn't be asked just now: no failure."""
-    return err in (IN_QUEUE, CHECKS_RUNNING, WAITS_APPROVAL) or str(err).startswith("Couldn't reach")
+    return err in (IN_QUEUE, CHECKS_RUNNING, WAITS_APPROVAL, WAITS_DRAFT) or str(err).startswith(("Couldn't reach", ANYWAY))
 
 
 def note_merge_failed(t, why):
@@ -1875,8 +1938,9 @@ def merge_failed(s, t, why, args=None):
            f"{shlex.quote(main)}` to hand it in again" + (": the merge already asked for then goes through by itself." if t.get("merge_asked") else "."))
     t["fix_requested"] = t["handed_at"] = now()
     s.dirty = True
+    from .news import asks
     try:
-        sent, _ = tell(s, t, msg, args)
+        sent, _ = tell(s, t, msg, args, about=asks(s, t, "fix"))
     except Fail as e:
         t["attention"], t["attention_at"] = f"{why} (and its agent couldn't be told: {e})", now()
         return None
@@ -1891,21 +1955,33 @@ def local_merge_msg(s, t):
             f"1. In {wt}: commit any remaining work, then rebase {br} onto {base} (git rebase {base}) and resolve conflicts.\n"
             f"2. Run the project's checks (tests, build, lint) and fix what fails.\n"
             f"3. Merge into {base}: git -C {q(main)} merge --ff-only {br} when {main} has {base} checked out, else git -C {q(main)} fetch . {br}:{base}. If {main} has uncommitted changes in the way, or another worktree has {base} checked out, stop and tell the person; don't stash or reset their work.\n"
-            f"4. Clean up: git -C {q(main)} worktree remove {q(wt)} && git -C {q(main)} branch -d {br}\n"
-            f"5. Run: shepherdr-task done {s.ref(t)} --folder {q(main)}")
+            f"4. Run: cd {q(main)} && shepherdr-task done {s.ref(t)} --folder {q(main)}\n"
+            f"5. Last, still in {main} (your worktree goes, and a shell left in it stops working): "
+            f"git -C {q(main)} worktree remove {q(wt)} && git -C {q(main)} branch -d {br}")
 
 
 MERGE_FAILED = "GitHub didn't merge it"  # a merge that failed: never in the way of the next try
 CHECKS_RUNNING = "Checks are still running."
+WAITS_DRAFT = "It's a draft: it waits for the person."  # #1709: never merged by itself
 WAITS_APPROVAL = "It waits for an approving review."  # #743: not a problem, it merges once approved
+ANYWAY = "Merge anyway? "  # #1824: the person's to say
 IN_QUEUE = "It is in GitHub's merge queue."  # #802: merging, done once GitHub merged it
 
 
-def merge_now(s, t, accept=False):
+def anyway_question(head, checks):
+    """The whole question, naming the commit and every failed check. The person's yes comes back with it (--anyway), so
+    it can only be a yes to what they saw: another commit (its whole id) or another failed check (each name quoted, so
+    two never read as one) makes another question."""
+    names = ", ".join(json.dumps(str(c), ensure_ascii=False) for c in sorted(set(checks)))
+    return f"{ANYWAY}Checks that GitHub doesn't require failed at {head}: {names}."
+
+
+def merge_now(s, t, accept=False, anyway=None):
     """Merges the task's pull request on GitHub and tidies up here. Returns why it
     couldn't, or None when it's merged (and the task done). A base branch with GitHub's merge
     queue (#742, #801, #802): the pull request joins the queue and the task stays Merging until
-    GitHub merged it (the tick finishes it then, and deletes its branch there)."""
+    GitHub merged it (the tick finishes it then, and deletes its branch there). anyway: the question the person
+    said yes to (anyway_question, #1824)."""
     n, repo = str(t["pr"]["number"]), t["pr"]["repo"]
     v = pr_view(t)
     s.dirty = True
@@ -1918,10 +1994,25 @@ def merge_now(s, t, accept=False):
         t["closed_unmerged"] = True
         finish(s, t, even_if_busy=True)
         return None
+    draft = is_draft(t, v)
+    if v.get("state") != "MERGED" and draft and not (accept or t.get("merge_asked")):
+        # #1709: a draft never merges by itself, whatever the merge setting: the person marks it as done
+        t.pop("auto_merge", None)
+        return WAITS_DRAFT
     if v.get("state") != "MERGED":
         # only the base branch's required checks hold a merge (#1221); merge "on its own" (also a merge by hand) none
         # beyond them
+        required = merge_checks(t, v, now_=True)
         v = merge_checks(t, v, now_=(t.get("auto_merge") or merge_policy(s, t)) == "auto")
+        failing = pr_problem(v) or ""
+        if failing.startswith("Checks failing") and not pr_problem(required):
+            asked = anyway_question(v.get("headRefOid"), failing_checks(v))
+            if v.get("headRefOid") and anyway == asked:
+                t["merge_anyway"] = asked  # it holds while the merge waits for GitHub
+            if v.get("headRefOid") and t.get("merge_anyway") == asked:
+                v = required
+            elif accept or t.get("merge_asked"):
+                return asked
         problem = pr_problem(v) or queue_refusal(t, v)
         if problem:
             # #1174: never into GitHub's merge queue while it conflicts, nor again at the commit whose
@@ -1946,7 +2037,7 @@ def merge_now(s, t, accept=False):
             method = merge_method(repo)
         except Fail as e:
             return str(e)
-        if v.get("mergeStateStatus") == "DRAFT" or t.get("pr_draft"):
+        if draft:
             # #1155: opened as a draft (ready --draft): the person's Accept takes it out of draft first; GitHub
             # merges no draft.
             gh("pr", "ready", n, "--repo", repo)
@@ -1958,7 +2049,7 @@ def merge_now(s, t, accept=False):
             v = again
         elif ok:
             # Open after gh said yes: GitHub's merge queue has it (merges once the queue's checks pass).
-            t["merge_queued"] = now()
+            note_queued(t, v.get("headRefOid"))
             t.pop("attention", None)
             t["pr"]["checked"] = 0
             return IN_QUEUE
@@ -1974,6 +2065,13 @@ def merge_now(s, t, accept=False):
     t["merged"] = True
     finish(s, t, even_if_busy=True)
     return None
+
+
+def is_draft(t, v):
+    """Whether its pull request is a draft now, as GitHub says; asked for as one (ready --draft) when it doesn't say."""
+    if isinstance(v.get("isDraft"), bool):
+        return v["isDraft"]
+    return v.get("mergeStateStatus") == "DRAFT" or bool(t.get("pr_draft"))
 
 
 def own_open_pr(s, t):
@@ -2010,9 +2108,11 @@ def cmd_merge(args):
             how = "github"
             # SHEP-320: asked once; a failed try fixed by its agent merges at its next ready without a second ask
             t["merge_asked"] = now()
-            error = merge_now(s, t)
+            error = merge_now(s, t, anyway=getattr(args, "anyway", None))
             if error == IN_QUEUE:
                 how, error = "queue", None
+            elif error and error.startswith(ANYWAY):
+                error += " Ask the person; on their yes: shepherdr-task merge " + s.ref(t) + " --anyway " + shlex.quote(error)
             elif error == CHECKS_RUNNING:
                 error += " Merge again when they pass."
             elif error == WAITS_APPROVAL:
@@ -2064,6 +2164,40 @@ def ff_merge(s, t):
     return git(main, "fetch", ".", f"{br}:{base}")[0]
 
 
+def unmerged_elsewhere(s, t):
+    """A task with no worktree of its own, whose work still sits on a branch nobody merged: the folder's, switched by its
+    agent (#1696, #1765), or the task's own branch, built elsewhere (#1711). An open pull request for it at the same commit
+    is taken on (t["pr"]: accept merges it); one already merged is done. Else why it can't be marked as done, or None
+    when nothing is left to merge."""
+    main = s.loc["folder"]
+    if s.loc["kind"] != "repo":
+        return None
+    if t.get("mode") == "worktree":
+        br, base = t.get("branch"), t.get("base") or "main"
+    else:
+        br, base = git(main, "symbolic-ref", "--short", "--quiet", "HEAD")[1], t.get("folder_branch")
+    if not br or not base or br == base:
+        return None
+    ok, tip, _ = git(main, "rev-parse", "--verify", "--quiet", f"refs/heads/{br}")
+    if not ok or not tip or tip == t.get("folder_start") or any(
+            git(main, "merge-base", "--is-ancestor", tip, ref)[0] for ref in (base, f"refs/remotes/{remote_of(main)}/{base}")):
+        return None
+    repo, look = github(s), {"branch": br, "base": base}
+    found = pr_for_branch(look, repo) if repo else None
+    if found and found.get("headRefOid") == tip:
+        t["pr"] = {"number": found["number"], "url": found["url"], "repo": repo}
+        t["base"] = base
+        s.dirty = True
+        return None
+    if repo and (pr_merged(look, repo) or {}).get("headRefOid") == tip:
+        return None
+    if t.get("mode") == "worktree" and ff_merge(s, t):
+        t["merged"] = True
+        return None
+    return (f"Nothing was marked as done: the work of {s.name(t)} is on the branch {br}, which isn't merged into {base} yet. Ask its "
+            f"agent to merge it or to open a pull request, then try again. (Not needed after all? `shepherdr-task done {s.ref(t)}`.)")
+
+
 def cmd_accept(args):
     """The person's Accept on a Ready task (the one thing they do in the Tasks panel): Done at
     once when there is nothing to merge, else merged first, as the merge settings say how: a pull
@@ -2097,13 +2231,19 @@ def cmd_accept(args):
         wt = t.get("worktree") if t.get("mode") == "worktree" else None
         t["accepted_at"] = now()
         s.dirty = True
-        if not wt:
-            # Worked in the folder itself: nothing to merge.
+        left = None if wt or t.get("pr") else unmerged_elsewhere(s, t)
+        if left:
+            raise Fail(left)
+        if not wt and not t.get("pr"):
+            # Worked in the folder itself (or never had one): nothing left to merge.
             finish(s, t)
         elif t.get("pr") or own_open_pr(s, t):
             how = "github"
             t["merge_asked"] = now()  # SHEP-320: as cmd_merge
-            error = merge_now(s, t, accept=True)
+            error = merge_now(s, t, accept=True, anyway=getattr(args, "anyway", None))
+            if error and error.startswith(ANYWAY):
+                for k in ("accepted_at", "merge_asked"):
+                    t.pop(k, None)
             if error == IN_QUEUE:
                 how, error = "queue", None
             elif error in (CHECKS_RUNNING, WAITS_APPROVAL):

@@ -10,6 +10,9 @@ import { shortName, sizeWords, tileOf } from './tiles.ts'
 /** a file a chat names, served by Shepherdr */
 export const fileUrl = (chat: string, path: string, small = false) => `api/file?chat=${encodeURIComponent(chat)}&path=${encodeURIComponent(path)}${small ? '&thumb=1' : ''}`
 
+/** a video's still, for before it plays (this screen's own copy has none) */
+export const posterOf = (full: string) => (full.startsWith('api/file?') ? `${full}&poster=1` : undefined)
+
 /** where an attachment's picture and file are: this screen's own copy first, else Shepherdr's */
 export function sourcesOf(chat: string, f: { name: string; path?: string; id?: string }) {
   const l = localOf(f.id, f.path)

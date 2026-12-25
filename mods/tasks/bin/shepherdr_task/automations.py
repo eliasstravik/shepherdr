@@ -13,12 +13,12 @@ import threading
 import time
 
 from . import analytics, rename
-from .base import ENTRY, Fail, git, guard, hc_json, layout, now, plugin_off, STORE, WHERE
+from .base import ENTRY, Fail, git, guard, hc_json, layout, now, plugin_off, run, STORE, WHERE
 from .when import parse_at
 from .settings import bare, check_automatic_agent, set_task, settings_for, SET_KEYS, worker_argv, worktrees_on
-from .agents import agent_running, live_agents, starting, status_of, task_status
+from .agents import agent_running, clear_stopped, last_seen, live_agents, starting, status_of, status_word, task_status, unknown
 from .sessions import session_of
-from .launch import default_space
+from .launch import core_spaces, default_space
 from .store import locate, open_store, read_list, Store, store_files
 from .queues import queue_reason
 from .launch import own_path
@@ -127,7 +127,9 @@ def next_run(rule, after):
         at = at_local(datetime.date.fromisoformat(d), hhmm)
         return at if at > after else None
     start = datetime.datetime.fromtimestamp(after / 1000).date()
-    for i in range(0, 9):
+    # #1656: "20:00 to 07:00" runs over midnight (the day it starts on is the one that counts)
+    over = rule["kind"] not in ("at", "once") and rule["to"] < rule["from"]
+    for i in range(-1 if over else 0, 9):
         day = start + datetime.timedelta(days=i)
         if day.weekday() not in rule["days"]:
             continue
@@ -135,6 +137,8 @@ def next_run(rule, after):
             times = [at_local(day, x) for x in rule["times"]]
         else:
             first, last = at_local(day, rule["from"]), at_local(day, rule["to"])
+            if over:
+                last = at_local(day + datetime.timedelta(days=1), rule["to"])
             times = range(first, last + 1, rule["minutes"] * 60000)
         for at in times:
             if at > after:
@@ -509,7 +513,15 @@ def cmd_auto(args):
                 a["paused"] = True
                 msg = f"{quoted(a['title'])} paused."
             elif sub == "resume":
+                # #1636: also one stopped with its space: a removed space never came back to start it again
                 a["paused"] = False
+                a.pop("space_paused", None)
+                spaces = core_spaces()
+                if spaces and a.get("space") and not any(str(x["id"]) == bare(a["space"]) for x in spaces):
+                    here = next((str(x["id"]) for x in spaces if os.path.realpath(os.path.expanduser(x["folder"])) ==
+                                 os.path.realpath(s.loc["folder"])), None)
+                    if here:
+                        a["space"] = here
                 a["next_run"] = next_run(a.get("every"), now())
                 msg = f"{quoted(a['title'])} resumed: {trigger_words(a)}."
             elif sub == "rm":
@@ -570,6 +582,28 @@ def run_rules(s, t):
             "its Settings say.")
 
 
+def end_cut_off(s, a):
+    """#1809: a schedule's earlier runs a provider error or a sleeping machine cut off end as its next one starts: their
+    agents piled up, each idle for good. One that left work of its own only loses its agent: the work waits."""
+    from .commands import in_base
+    from .github import finish
+    for t in s.data["tasks"]:
+        if t.get("automation") != a["id"] or t.get("state") != "running" or t.get("stopped_by") != "error":
+            continue
+        live = live_agents(s.key(t))
+        if unknown(live) or any(status_word(k) == "working" for k in live):
+            continue
+        for k in live:
+            run(["hc", "kill", k["address"]])
+        wt = t.get("worktree") if t.get("mode") == "worktree" else None
+        if wt and os.path.isdir(wt) and (git(wt, "status", "--porcelain")[1] or not in_base(s, t)):
+            continue
+        t["quiet"], t["summary"], t["nothing_to_merge"] = "nothing", "Cut off before it finished; the next run took over", True
+        t.pop("attention", None)
+        clear_stopped(t)
+        finish(s, t, even_if_busy=True, quiet=True)
+
+
 def fire(s, a, why, brief=None):
     """Adds the automation's task again and starts it (or queues it, as start would). Returns the
     task. A start that fails is the automation's last error, and the task needs the person.
@@ -591,6 +625,7 @@ def fire(s, a, why, brief=None):
     for k, v in (a.get("set") or {}).items():
         set_task(t, k, v)
     space = a.get("space")
+    end_cut_off(s, a)
     run_rec = {"at": now(), "why": why, "task": s.ref(t)}
     if a.get("from") and why.split(":")[0] in EVENTS:
         run_rec["from"] = from_text(a["from"])
@@ -606,7 +641,7 @@ def fire(s, a, why, brief=None):
             t["queue"] = {"argv": argv, "space": space, "parent": parent}
             run_rec["queued"] = reason
         else:
-            begin(s, t, argv, space, parent)
+            begin(s, t, argv, space, parent, let_go=False)  # in a loop over this list's schedules
         a.pop("last_error", None)
     except Fail as e:
         run_rec["error"] = str(e)
@@ -632,7 +667,9 @@ def matches(a, t):
 
 def task_facts(s, t):
     """How a task is now, as events read it. Another machine's come this way too (`auto feed`)."""
-    live = [k for k in live_agents(s.key(t))] if t["state"] in ("running", "ready") else []
+    live = live_agents(s.key(t)) if t["state"] in ("running", "ready") else []
+    if unknown(live):
+        live = last_seen(t)
     working_ones = [k for k in live if agent_running(k)]
     return {"id": t["id"], "ref": s.ref(t), "title": t["title"], "branch": t.get("branch"), "state": t["state"],
             "status": status_of(t, working_ones) if t["state"] == "running" else t["state"],

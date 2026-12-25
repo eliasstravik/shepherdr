@@ -1,8 +1,9 @@
-// Enter in a box that sends something (a chat's message box, a card's reply or note, Mark up's note).
-// A computer sends on Enter and adds a new line on Shift+Enter; a phone (a touch-only device typing on its on-screen
-// keyboard) adds a new line on Enter and sends only with the Send button. Decided by what the device has, never by
-// the window's width: a narrow desktop window still sends, and a tablet with a hardware keyboard (no on-screen one
-// coming up) sends as a computer does.
+// Enter in the message box. It sends, and Shift+Enter adds a line, on every device. An on-screen keyboard has no
+// Shift+Enter (#1658), so a device with no mouse or trackpad has a switch (Settings › General): off, its keyboard's
+// Enter adds a line and only the Send button sends. A hardware keyboard on such a device still sends.
+import { useSyncExternalStore } from 'react'
+
+const KEY = 'shepherdr.enterAddsLine'
 
 /** No mouse or trackpad anywhere, only a finger: a phone, or a tablet without a trackpad */
 export function touchOnly(): boolean {
@@ -12,20 +13,34 @@ export function touchOnly(): boolean {
 
 export type EnterKey = { key: string; shiftKey: boolean; isComposing?: boolean; keyCode?: number }
 
-/** Does this key send? Enter alone (not Shift+Enter, not while an IME is composing a word), unless typed on a
- *  touch-only device's on-screen keyboard. Ctrl/Cmd+Enter sends too (held until the agent is free, where a box has
- *  that). */
-export function enterSends(e: EnterKey, touch: boolean, keyboardUp: boolean): boolean {
+/** Does this key send? Enter alone (not Shift+Enter, not while an IME is composing a word), unless it is typed on an
+ *  on-screen keyboard whose Enter adds a line (`adds`). */
+export function enterSends(e: EnterKey, adds: boolean, keyboardUp: boolean): boolean {
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return false
-  return !(touch && keyboardUp)
+  return !(adds && keyboardUp)
 }
 
-/** enterSends for a React key event on this device as it is now (keyboardUp: the UI's `keyboard`) */
-export function sendsNow(e: { key: string; shiftKey: boolean; nativeEvent: KeyboardEvent }, keyboardUp: boolean): boolean {
-  return enterSends({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.nativeEvent.keyCode }, touchOnly(), keyboardUp)
+let addsLine = false
+try {
+  addsLine = typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === '1'
+} catch {}
+const listeners = new Set<() => void>()
+
+/** the switch: does Enter send on this device? (kept on this device only) */
+export function setEnterSends(v: boolean) {
+  addsLine = !v
+  try {
+    if (v) localStorage.removeItem(KEY)
+    else localStorage.setItem(KEY, '1')
+  } catch {
+    /* a private window: until it closes */
+  }
+  for (const l of listeners) l()
 }
 
-/** the return key's label on an on-screen keyboard: a new line where Enter makes one, else Send */
-export function enterHint(): 'enter' | 'send' {
-  return touchOnly() ? 'enter' : 'send'
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  return () => void listeners.delete(l)
 }
+/** true where Enter adds a line: the switch is off, on a device that has it */
+export const useEnterAddsLine = () => useSyncExternalStore(subscribe, () => addsLine && touchOnly(), () => false)

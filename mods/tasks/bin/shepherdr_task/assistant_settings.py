@@ -30,7 +30,7 @@ MERGE_SHORT = {"ask": "ask the person first (they mark it as done on its card, w
                "auto": "on its own (Shepherdr merges a ready task at once, waiting only on checks its base branch requires)"}
 BY = {"space": "set for this space", "repo": "this repo's setting", "machine": "this machine's setting",
       "everywhere": "your setting everywhere"}
-NOTICE_END = "Nothing to answer: reply only <hc no-reply/>."
+NOTICE_END = reactions.CARRY_ON  # #1648: carry on comes first, or it ends a busy Assistant's turn
 # Settings › Instructions is gone (SHEP-319): an Assistant told some before is told once that they no longer apply.
 INSTRUCTIONS_GONE = ("Shepherdr's Instructions setting is gone: the instructions you were told from it no longer apply. "
                      "How to work comes from the repo's or folder's AGENTS.md / CLAUDE.md and your own global file.")

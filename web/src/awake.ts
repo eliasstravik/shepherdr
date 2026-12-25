@@ -18,16 +18,19 @@ try {
 } catch {}
 let lock: Lock | null = null
 let asking = false
+/** what needs the screen on for now, whatever the switch says (a recording) */
+let needed = 0
+const wanted = () => on || needed > 0
 const listeners = new Set<() => void>()
 
 async function hold() {
   const wl = wakeLock()
-  if (!on || !wl || asking || (lock && !lock.released) || document.visibilityState !== 'visible') return
+  if (!wanted() || !wl || asking || (lock && !lock.released) || document.visibilityState !== 'visible') return
   asking = true
   try {
     lock = await wl.request('screen')
     // turned off while it was asked
-    if (!on) void lock.release()
+    if (!wanted()) void lock.release()
   } catch {
     // refused (battery saver, a page not on screen): asked again when it comes back
   } finally {
@@ -49,9 +52,22 @@ export function setAwake(v: boolean) {
   } catch {
     /* a private window: until it closes */
   }
-  if (v) void hold()
+  if (wanted()) void hold()
   else letGo()
   for (const l of listeners) l()
+}
+
+/** Keeps the screen on until the returned function is called (#1644: a phone that locked cut a dictation off). */
+export function stayAwake(): () => void {
+  needed++
+  void hold()
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    needed--
+    if (!wanted()) letGo()
+  }
 }
 
 if (typeof document !== 'undefined') {

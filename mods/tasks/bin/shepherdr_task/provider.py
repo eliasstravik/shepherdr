@@ -34,6 +34,9 @@ def provider_error(words, code="", status=0):
     """{passing, reason}: whether it passes by itself, and in a few words for a status line."""
     c, words, status = str(code or "").lower(), str(words or ""), status if isinstance(status, int) else 0
     told = next((r for rx, r in WORDS_PASSING if rx.search(words)), None)
+    if re.search(r"belongs to another account", words, re.I):
+        # #1787: Claude Code sent nothing: the session was started on another of the person's accounts
+        return {"passing": False, "reason": fit("Started on another account: write to it to choose one")}
     if c in ("unauthorized", "authentication_failed") or status in (401, 403) or WORDS_AUTH.search(words):
         return {"passing": False, "reason": REASONS["signed_out"]}
     if c in ("usage_limit_exceeded", "billing_error") or WORDS_ALLOWANCE.search(words):
