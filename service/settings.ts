@@ -93,6 +93,8 @@ const SAFE = (k: string) => !["__proto__", "constructor", "prototype"].includes(
 export function writeSettings(next: any) {
   next.version = 1;
   const file = writableSettings();
+  // the file as it was before this change, kept beside it (#1731): one step back when a setting went missing
+  try { const was = readFileSync(file, "utf8"); if (Object.keys(JSON.parse(was)).length) writeFileSync(`${file}.bak`, was, { mode: 0o600 }); } catch {}
   writeFileSync(`${file}.web-tmp`, JSON.stringify(next, null, 2) + "\n");
   renameSync(`${file}.web-tmp`, file);
   for (const fn of written) fn(next);
@@ -130,7 +132,8 @@ export class Settings {
   private read() {
     let next: any = {};
     try { const st = statSync(settingsFile()); this.stamp = `${st.mtimeMs}:${st.size}`; } catch { this.stamp = ""; }
-    try { next = upgradeReactions(JSON.parse(readFileSync(settingsFile(), "utf8")) ?? {}); } catch {}
+    // unreadable just now (half-written, hand-broken): what was read before still holds, never "no settings"
+    try { next = readSettings(); } catch { return; }
     if (JSON.stringify(next) === JSON.stringify(this.file)) return;
     this.file = next;
     for (const fn of this.listeners) fn();

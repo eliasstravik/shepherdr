@@ -13,7 +13,7 @@ from .settings import check_automatic_agent, machine_name, worker_argv
 from .agents import (
     agent_log, agent_running, busy_again, carried_on, clear_stopped, detail, error_words, GONE, held_ask, last_question, live_agents,
     mid_turn_agents, own_work, ready_turns, starting, status_word,
-    task_status,
+    task_status, unknown,
 )
 from .provider import provider_cut, provider_error
 from .sessions import find_lost_logs, refresh_sessions
@@ -41,7 +41,8 @@ PR_WAIT_EVERY = 20000  # how often a pull request whose checks still run is read
 def at_work(s, t):
     """Its agent is mid-turn (working, or asking): a task is never marked merged under it (SHEP-23);
     a later tick looks again."""
-    return bool(mid_turn_agents(live_agents(s.key(t)), detail))
+    live = live_agents(s.key(t))
+    return unknown(live) or bool(mid_turn_agents(live, detail))
 
 
 def holds_open(s, t):
@@ -50,7 +51,10 @@ def holds_open(s, t):
     may go on after the merge: it says ready, or ends, and is done then)."""
     if t.get("kept_open"):
         return True
-    live = [k for k in live_agents(s.key(t)) if agent_running(k)] if t["state"] == "running" else []
+    live = live_agents(s.key(t)) if t["state"] == "running" else []
+    if unknown(live):
+        return True
+    live = [k for k in live if agent_running(k)]
     if live and t.get("review_out"):
         # #1554: its agent said ready, refused only for being out of review rounds (Needs you): its work was done, so
         # its merge finishes it, unless its agent is at work again
@@ -65,7 +69,8 @@ def merge_held(s, t):
     if t.get("kept_open"):
         return True
     if t.get("ready_at"):
-        return any(status_word(k) == "working" for k in mid_turn_agents(live_agents(s.key(t)), detail))
+        live = live_agents(s.key(t))
+        return unknown(live) or any(status_word(k) == "working" for k in mid_turn_agents(live, detail))
     return at_work(s, t) or holds_open(s, t)
 
 
@@ -611,7 +616,10 @@ def end_done(s, t, report, pressed=False):
     if not pressed and now() - done_at < DONE_GRACE_MS:
         return []
     me = os.environ.get("HC_TERMINAL_ID")
-    live = [detail(k) for k in live_agents(s.key(t))]
+    live = live_agents(s.key(t))
+    if unknown(live):
+        return []
+    live = [detail(k) for k in live]
     live = [k for k in live if k.get("address") != me and (k.get("labels") or {}).get("shepherdr.role") != "coordinator"]
     if not live:
         t["ended_at"] = now()
@@ -794,7 +802,10 @@ def stopped_pass(report):
                     if clear_stopped(t):
                         s.dirty = True
                     continue
-                mine = [detail(k) for k in live_agents(s.key(t))]
+                mine = live_agents(s.key(t))
+                if unknown(mine):
+                    continue  # hc didn't answer: not known to have stopped
+                mine = [detail(k) for k in mine]
                 running = [k for k in mine if agent_running(k)]
                 # SHEP-189: a running task whose agents were all running and now are not has gone
                 # "stopped". Logged once at the moment it happens: which terminals, what Herdr saw.

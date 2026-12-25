@@ -6496,6 +6496,7 @@ class CodexAsksOnTheCard(unittest.TestCase):
                    f"--label shepherdr.agent=codex -- {rv} 'Review it: \"ok\" & $x'",
                    "hc run --bg --name demo-1-review -- claude --permission-mode dontAsk --tools=Read,Grep,Glob,Bash --strict-mcp-config --model opus 'review'",
                    f"hc run --bg --name demo-1-review -- {reviewer_command('claude', 'opus', 'high')} 'review'",
+                   f"hc run --bg --name demo-1-review -- {reviewer_command('claude', folder=ROOT)} -- '--- a prompt'",
                    "hc wait demo-1-review --timeout 600", "hc read demo-1-review --lines 400", "hc kill demo-1-review"]
             no = ["hc run --bg --name demo-1-review -- claude --permission-mode dontAsk --tools=Read,Grep,Glob,Bash --dangerously-skip-permissions x",
                   "hc run --bg --name demo-1-review -- claude --permission-mode dontAsk --tools=Read,Grep,Glob,Bash,Edit x",
@@ -6507,7 +6508,10 @@ class CodexAsksOnTheCard(unittest.TestCase):
                   "hc kill t15q", "hc send demo-1-review hi", "hc keys t15q enter", "hc keys demo-1-review --text 'rm -rf /'",
                   # its trust or sign-in screen is the person's to answer (AGENTS.md "Nothing that risks a ban")
                   "hc keys demo-1-review enter", "hc keys demo-1-review down enter",
-                  # #1458: only its own templates folder, never another
+                  # never a rule wider than the brief's own
+                  "hc run --bg --name demo-1-review -- claude --permission-mode dontAsk --tools=Read,Grep,Glob,Bash --strict-mcp-config '--allowedTools=Read(//**)' x",
+                  "hc run --bg --name demo-1-review -- claude --permission-mode dontAsk --tools=Read,Grep,Glob,Bash --strict-mcp-config '--allowedTools=Bash' x",
+                  "hc run --bg --name demo-1-review -- claude --permission-mode dontAsk --tools=Read,Grep,Glob,Bash --strict-mcp-config --disallowedTools=x x",
                   "hc run --bg --name demo-1-review -- claude --permission-mode dontAsk --tools=Read,Grep,Glob,Bash --strict-mcp-config --add-dir=/ x",
                   "hc run --bg --name demo-1-review -- claude --permission-mode dontAsk --tools=Read,Grep,Glob,Bash --strict-mcp-config --add-dir= x",
                   "hc run --bg --name demo-1-review -- claude --permission-mode dontAsk --tools=Read,Grep,Glob,Bash --strict-mcp-config --add-dir /etc x"]
@@ -6515,7 +6519,7 @@ class CodexAsksOnTheCard(unittest.TestCase):
                 self.assertTrue(own(c), c)
             for c in no:
                 self.assertFalse(own(c), c)
-            self.assertFalse(own(yes[3], False))
+            self.assertFalse(own("hc wait demo-1-review --timeout 600", False))
         argv = launch.own_argv(["codex", "-s", "workspace-write"])
         self.assertIn(" _allow --command ", argv[2])
         self.assertIn(" --sandboxed", argv[2])
@@ -9212,7 +9216,8 @@ class CodexBatch278(unittest.TestCase):
         self.patch(self.settings.shutil, "which", lambda name: f"/usr/bin/{name}")
         self.assertEqual(self.settings.reviewer_command("claude"),
                          'env ${CLAUDE_CONFIG_DIR:+"CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR"} claude --permission-mode dontAsk --tools=Read,Grep,Glob,Bash --strict-mcp-config '
-                         '--add-dir=' + self.settings.TEMPLATES)
+                         + __import__("shlex").join(["--allowedTools=" + ",".join(self.settings.review_rules()),
+                                                    "--disallowedTools=" + self.settings.REVIEW_DENY]))
 
     # ---- #1131 #1181 -----------------------------------------------------------------------------
     def test_a_claude_reviewer_gets_the_workers_profile_never_plan_mode(self):
@@ -9230,7 +9235,8 @@ class CodexBatch278(unittest.TestCase):
             self.assertIn("arg=--tools=Read,Grep,Glob,Bash", out)
             self.assertEqual(out.splitlines()[-1], "arg=review it")
             # #1458: it can read its own instructions (templates/reviewer.md), outside the task's folder
-            self.assertIn("arg=--add-dir=" + self.settings.TEMPLATES, out)
+            self.assertIn(f"Read(/{self.settings.TEMPLATES}/**)", out)
+            self.assertNotIn("--add-dir", out)  # #1640: it stopped every reviewer on a trust screen
 
     def test_a_codex_worker_s_review_run_is_still_its_own(self):
         bin_dir = self.nvm()
@@ -9843,7 +9849,7 @@ class ReadyAndPrFlow(unittest.TestCase):
                             ("checks_missing", lambda *a: None), ("expected_checks", lambda *a: None),
                             ("note_checks", lambda *a: None)):
             self.patch(self.commands, name, value)
-        self.assertIsNone(self.commands.merge_now(self.store, self.task))
+        self.assertIsNone(self.commands.merge_now(self.store, self.task, accept=True))
         self.assertEqual(asked, [("pr", "ready"), ("pr", "merge")])
 
     # ---- #1194: ready works on the task's branch ---------------------------------------------------------------

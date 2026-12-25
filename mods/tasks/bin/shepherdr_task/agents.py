@@ -29,8 +29,22 @@ def is_helper(k, mine=()):
     return bool(k.get("parent")) and ((k.get("labels") or {}).get("shepherdr.role") in HELPER_ROLES or parent_of(k) in mine)
 
 
+class Unknown(list):
+    """No answer about a task's agents (hc failed or was too busy): empty, but never proof that none runs. Whoever would
+    call a task stopped, start another agent for it or remove its folder asks unknown() first (#1781, #1793, #1837)."""
+
+
+def unknown(live):
+    return isinstance(live, Unknown)
+
+
+CANT_ASK = "Couldn't ask Herdr whether its agent still runs, so nothing was changed. Try again in a moment."
+
+
 def _live(key):
-    d = hc_json("ls", "--label", f"shepherdr.task={key}") or {}
+    d = hc_json("ls", "--label", f"shepherdr.task={key}")
+    if d is None:
+        return Unknown()
     live = [dict(k, labels=dict(k.get("labels") or {}, **{"shepherdr.task": key}))
             for k in d.get("terminals", []) if k.get("state") == "live"]
     mine = {k.get("address") for k in live}
@@ -41,12 +55,23 @@ def live_agents(key):
     """The task's live terminals, with labels (hc ls leaves labels out unless filtering by them),
     its worker's helpers left out (live_helpers()). Agents start inside the person's shell, which
     stays when the agent exits: agent_running()."""
-    return [k for k, helper in _live(key) if not helper]
+    live = _live(key)
+    return live if unknown(live) else [k for k, helper in live if not helper]
+
+
+def last_seen(task):
+    """The agents to show for a task hc gave no answer about: one at work when it had one at the scheduler's last look
+    (task["alive"]), else none. For showing only."""
+    if not task.get("alive") or task.get("stopped_by"):
+        return []
+    return [{"address": (task.get("agents") or [{}])[-1].get("address") or "", "agent": "claude", "state": "live",
+             "status": {"state": "working"}, "labels": {"shepherdr.role": "worker"}}]
 
 
 def live_helpers(key):
     """The helper agents its worker started (a reviewer, a second opinion), still live."""
-    return [k for k, helper in _live(key) if helper]
+    live = _live(key)
+    return live if unknown(live) else [k for k, helper in live if helper]
 
 
 def detail(k):

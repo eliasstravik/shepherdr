@@ -15,7 +15,7 @@ import sys
 import time
 
 from .base import ASK_HOME, ENTRY, Fail, git, hc_json, HOME, now, run, SHARE, WORKTREES
-from .settings import agent_key, ASSISTANT_TEMPLATES, cli_env, CLAUDE_PROFILE, REVIEW_TOOLS, codex_too_old, codex_update_words, bare, BRANCH_PATTERN, branch_pattern_problem, keep_review, notes, notes_part, review_limits, settings_block, settings_for, TEMPLATES
+from .settings import agent_key, ASSISTANT_TEMPLATES, cli_env, CLAUDE_PROFILE, REVIEW_DENY, REVIEW_TOOLS, review_rules, codex_too_old, codex_update_words, bare, BRANCH_PATTERN, branch_pattern_problem, keep_review, notes, notes_part, review_limits, settings_block, settings_for, TEMPLATES
 from .templates import instructions
 from .agents import detail, LINE_MAX, live_agents, ROW_MAX, SUMMARY_MAX
 from .github import finish, remote_of
@@ -250,8 +250,17 @@ REVIEWERS = {"codex": (["codex", "--no-daemon", "--sandbox", "read-only", "--ask
                         "-c": re.compile(r'model_reasoning_effort="?\w+"?')}),
              "claude": (["claude", "--permission-mode", "dontAsk", "--tools=" + REVIEW_TOOLS, "--strict-mcp-config"],
                         {"--model": re.compile(r"[\w.:\[\]-]+"), "--effort": re.compile(r"\w+"),
-                         # #1458: its templates folder, one word (a brief from before it has none)
-                         "--add-dir=": re.compile(re.escape(TEMPLATES))})}
+                         # its rules (settings.review_rules), checked for this folder in review_flag(); none in an old brief
+                         "--allowedTools=": None, "--disallowedTools=": re.compile(re.escape(REVIEW_DENY))})}
+
+
+def review_flag(pattern, value):
+    """Whether a reviewer flag's value is one a brief gives. Its allow rules (no pattern): only those Shepherdr gives a
+    reviewer of this very folder, never wider ones."""
+    if pattern is None:
+        ours = set(review_rules()) | set(review_rules(os.getcwd()))
+        return all(r in ours for r in value.split(","))
+    return bool(pattern.fullmatch(value))
 HELPER = re.compile(r"[\w.-]+-(?:review|helper)(?:-[\w.-]+)?")
 
 
@@ -285,7 +294,7 @@ def helper_hc(words):
             flag, _, value = rest[k].partition("=")
             if flag + "=" in flags and _:
                 # --flag=value, one word
-                if not flags[flag + "="].fullmatch(value):
+                if not review_flag(flags[flag + "="], value):
                     return False
                 k += 1
                 continue
@@ -294,6 +303,8 @@ def helper_hc(words):
             if not flags[rest[k]].fullmatch(rest[k + 1]):
                 return False
             k += 2
+        if rest[k:k + 1] == ["--"]:
+            return len(rest) - k <= 2  # the prompt, whatever it begins with (#1751)
         return len(rest) - k <= 1 and not (rest[k:] and rest[k].startswith("-"))
     return False
 

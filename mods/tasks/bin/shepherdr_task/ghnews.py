@@ -7,6 +7,7 @@ import re
 
 from .base import now
 from .agents import status_word
+from .settings import read_settings
 from .github import _ASK, answer, BAD, collision, collision_words, gh
 from .launch import coordinator_in
 from .commands import workers
@@ -73,10 +74,37 @@ def pr_comments(repo, n):
                 continue
             line = row.get("line") or row.get("original_line")
             out.append({"id": f"{kind}{row['id']}", "at": at, "who": ((row.get("user") or {}).get("login") or "someone")[:64],
+                        "trusted": bool((row.get("body") or "").strip() or row.get("state")) and trusted(repo, row.get("user")),
                         "body": (row.get("body") or "").strip(), "url": row.get("html_url") or "",
                         **({"state": row["state"]} if row.get("state") else {}),
                         **({"where": f"{row['path']}" + (f":{line}" if line else "")} if row.get("path") else {})})
     return sorted(out, key=lambda c: (c["at"], c["id"]))
+
+
+_WRITES = {}  # (repo, login) -> may push there, asked once per run
+
+
+def may_write(repo, login):
+    """Whether GitHub says this person can push to the repo. False when it can't say: their words stay on GitHub."""
+    key = (repo, login.lower())
+    if key not in _WRITES:
+        ok, out, _ = gh("api", f"repos/{repo}/collaborators/{login}/permission", "-q", ".permission")
+        _WRITES[key] = ok and out.strip().strip('"') in ("admin", "maintain", "write")
+    return _WRITES[key]
+
+
+def trusted(repo, user):
+    """#1707: whose words on a pull request reach its agent: people who can push to the repo, and the bots named in the
+    settings file (everywhere.tasks.trusted_bots, none by default). Anyone may comment on a public repo; an agent must
+    never act on a stranger's words. Checked here, before anything is passed on, never left to the agent."""
+    login = str((user or {}).get("login") or "")
+    if not re.fullmatch(r"[\w-]+(\[bot\])?", login):
+        return False
+    plain = lambda x: re.sub(r"\[bot\]$", "", str(x).strip().lower())
+    if (user or {}).get("type") == "Bot" or login.endswith("[bot]"):
+        named = (((read_settings().get("everywhere") or {}).get("tasks") or {}).get("trusted_bots")) or []
+        return isinstance(named, list) and plain(login) in {plain(x) for x in named}
+    return may_write(repo, login)
 
 
 def run_id(url):
@@ -151,6 +179,10 @@ def pr_news(s, t, v, report):
         fresh = [c for c in all_c if c["id"] not in seen and c["at"] >= since // 1000 * 1000
                  and (c["body"] or c.get("state") == "CHANGES_REQUESTED") and c["body"] not in own]
         w["seen"] = [c["id"] for c in all_c][-500:]
+        strangers = [c for c in fresh if not c.get("trusted")]
+        if strangers:  # never passed on: who and where, for the log
+            report.setdefault("comments_not_passed_on", []).extend({"task": s.ref(t), "who": c["who"], "url": c["url"]} for c in strangers)
+            fresh = [c for c in fresh if c.get("trusted")]
     pr["watch"] = w
     if not news_checks and not fresh and not news_conflict:
         return

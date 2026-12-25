@@ -7,7 +7,7 @@ import re
 import shutil
 
 from .base import Fail, GH, git, hc_json, now, run, STORE
-from .agents import agent_running, detail, live_agents, live_helpers, mid_turn_agents
+from .agents import agent_running, detail, live_agents, live_helpers, mid_turn_agents, unknown
 from .after_accept import start as after_accept
 
 
@@ -52,15 +52,30 @@ def github(s):
     if s.loc["kind"] != "repo" or not shutil.which(GH):
         return None
     g = s.data.get("github") or {}
-    if g and now() - g.get("at", 0) < 3600000:
+    # #1846: the repo its branches are pushed to, never the one gh prefers (a remote named "upstream"); asked again as
+    # soon as that remote changes.
+    pushes = push_repo(s.loc["folder"])
+    if g and now() - g.get("at", 0) < 3600000 and ("from" not in g or g["from"] == pushes) and (
+            "from" in g or not pushes or same_repo(g.get("repo"), pushes)):
         return g.get("repo")
-    ok, out, err = gh("repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner", cwd=s.loc["folder"])
+    ok, out, err = gh("repo", "view", *([pushes] if pushes else []), "--json", "nameWithOwner", "-q", ".nameWithOwner", cwd=s.loc["folder"])
     if not (ok and out) and not settled(err) and on_github(s.loc["folder"]):
         s.github_error = err or "gh couldn't read the repo"
         return None
-    s.data["github"] = {"repo": out if ok and out else None, "at": now()}
+    s.data["github"] = {"repo": out if ok and out else None, "at": now(), "from": pushes}
     s.dirty = True
     return s.data["github"]["repo"]
+
+
+def push_repo(folder):
+    """The GitHub repo ("owner/name") the folder's branches are pushed to (remote_of()'s push address), or None."""
+    ok, url, _ = git(folder, "remote", "get-url", "--push", remote_of(folder))
+    m = re.search(r"github\.com[^/:]*[:/](?:\d+/)?([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", url.strip()) if ok else None
+    return f"{m.group(1)}/{m.group(2)}" if m else None
+
+
+def same_repo(a, b):
+    return str(a or "").lower() == str(b or "").lower()
 
 
 # gh's answers that say for sure it won't work here (never signed in, no such repo or no access): tasks
@@ -111,6 +126,11 @@ def pr_push(s, task, repo):
         if to != br:
             pr["lease"] = tip
         return
+    held = there.split()[:1] if seen else []
+    if to == br and has and tip and held and newer_there(wt, br, tip, held[0], task):
+        raise Fail(f"{br} has newer commits on GitHub than here (someone else pushed or rebased it), so nothing was pushed. "
+                   f"Bring them in first: git fetch {remote} {br}, then git rebase FETCH_HEAD (or git reset --hard FETCH_HEAD "
+                   f"when you have nothing of your own to keep). Run the checks and run ready again.")
     # #1215: GitHub locks a branch while its pull request sits in the merge queue (its push is refused):
     # out of the queue first; ready puts it back once its checks pass (finalize()).
     q = queue_entry(task) if pr.get("number") and pr.get("repo") else None
@@ -136,9 +156,21 @@ def pr_push(s, task, repo):
         ok, out, err = git(wt, "push", *lease, *(["-u"] if to == br else []), remote, f"refs/heads/{br}:{ref}")
     if not ok:
         raise Fail(f"Couldn't push {br}" + (f" to {to}" if to != br else "") + f": {push_error(out, err)}")
+    if tip:
+        task["pushed"] = tip
     current = task.get("pr") or {}
     if to != br and current.get("branch") == to and current.get("number") == pr.get("number"):
         current["lease"] = tip
+
+
+def newer_there(wt, br, tip, there, task):
+    """#1750: the branch on GitHub holds a commit this one never held (rebased or pushed from elsewhere): pushing would
+    throw it away, also when a fetch already moved the tracking ref a lease checks. A commit the branch here held once
+    (its agent rebased or amended since) is its own old work, as is what Shepherdr pushed last."""
+    if there == task.get("pushed") or git(wt, "merge-base", "--is-ancestor", there, tip)[0]:
+        return False
+    ok, log, _ = git(wt, "reflog", "show", "--format=%H", f"refs/heads/{br}")
+    return there not in (log.split() if ok else [])
 
 
 def pr_open(s, task, repo, summary=None):
@@ -394,7 +426,7 @@ BAD = {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP
 PENDING = {"QUEUED", "IN_PROGRESS", "PENDING", "WAITING", "REQUESTED", "EXPECTED"}
 
 
-VIEW = "state,mergeable,headRefOid,mergeCommit,reviewDecision,mergeStateStatus"
+VIEW = "state,isDraft,mergeable,headRefOid,mergeCommit,reviewDecision,mergeStateStatus"
 # SHEP-179: a token that may read a pull request but not its checks (a fine-grained one without Checks: read, as
 # the exe.dev GitHub integration's) gets GitHub's "Resource not accessible" for them: a permission, never a blip.
 DENIED = ("resource not accessible", "http 403", "must have", "not have permission", "insufficient scope")
@@ -1030,7 +1062,21 @@ def mid_turn(s, task):
     """Its agent, or a helper of its own, is mid-turn (working, or asking): its folder stays until the
     turn ends (SHEP-188). Even when the merge came from Herdr itself (even_if_busy)."""
     key = s.key(task)
-    return bool(mid_turn_agents(live_agents(key) + live_helpers(key), detail))
+    live, helpers = live_agents(key), live_helpers(key)
+    return unknown(live) or unknown(helpers) or bool(mid_turn_agents(live + helpers, detail))
+
+
+TOLD_MS = 2 * 60000  # a message just sent to a task's agent may take this long to show as a turn of its own
+
+
+def message_coming(s, task):
+    """#1713: a message for its agent is on its way (just sent, or held until the person stops typing): its folder
+    stays, whatever finishes the task, until the agent has dealt with it (tidy_done())."""
+    if now() - (task.get("told_at") or 0) < TOLD_MS:
+        return True
+    from .news import held_for
+    mine = {k.get("address") for k in live_agents(s.key(task))}
+    return bool(mine) and any(held_for(a) for a in mine)
 
 
 def finish(s, task, even_if_busy=False, quiet=False):
@@ -1050,7 +1096,7 @@ def finish(s, task, even_if_busy=False, quiet=False):
     # quiet: a schedule's run that ended with nothing to review (ready --nothing / --told): nothing was accepted.
     if not quiet:
         after_accept(s, task)
-    if not task.get("worktree") or mid_turn(s, task) or (not even_if_busy and any(agent_running(k) for k in live_agents(s.key(task)))):
+    if not task.get("worktree") or mid_turn(s, task) or message_coming(s, task) or (not even_if_busy and any(agent_running(k) for k in live_agents(s.key(task)))):
         return
     remove_worktree(s, task)
 
@@ -1275,9 +1321,10 @@ def tidy_done(s, t, report=None):
         return False
     wt, br, main = t["worktree"], t.get("branch"), s.loc["folder"]
     terms = hc_json("ls")
+    live, helpers = live_agents(s.key(t)), live_helpers(s.key(t))
     real = os.path.realpath(wt)
     inside = lambda p: bool(p) and (os.path.realpath(p) + os.sep).startswith(real + os.sep)
-    busy = terms is None or live_agents(s.key(t)) or live_helpers(s.key(t)) or any(
+    busy = terms is None or unknown(live) or unknown(helpers) or live or helpers or message_coming(s, t) or any(
         k.get("state") == "live" and inside(k.get("cwd")) for k in terms.get("terminals") or [])
     ok, tip, _ = git(main, "rev-parse", "--verify", "--quiet", f"refs/heads/{br}") if br else (False, "", "")
     base = t.get("base") or "main"

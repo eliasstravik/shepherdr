@@ -16,7 +16,7 @@ from . import analytics, rename
 from .base import ENTRY, Fail, git, guard, hc_json, layout, now, plugin_off, STORE, WHERE
 from .when import parse_at
 from .settings import bare, check_automatic_agent, set_task, settings_for, SET_KEYS, worker_argv, worktrees_on
-from .agents import agent_running, live_agents, starting, status_of, task_status
+from .agents import agent_running, last_seen, live_agents, starting, status_of, task_status, unknown
 from .sessions import session_of
 from .launch import default_space
 from .store import locate, open_store, read_list, Store, store_files
@@ -632,7 +632,9 @@ def matches(a, t):
 
 def task_facts(s, t):
     """How a task is now, as events read it. Another machine's come this way too (`auto feed`)."""
-    live = [k for k in live_agents(s.key(t))] if t["state"] in ("running", "ready") else []
+    live = live_agents(s.key(t)) if t["state"] in ("running", "ready") else []
+    if unknown(live):
+        live = last_seen(t)
     working_ones = [k for k in live if agent_running(k)]
     return {"id": t["id"], "ref": s.ref(t), "title": t["title"], "branch": t.get("branch"), "state": t["state"],
             "status": status_of(t, working_ones) if t["state"] == "running" else t["state"],

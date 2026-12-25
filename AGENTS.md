@@ -22,6 +22,11 @@ it, and say so in your summary.
 - Use herdr-core for terminals, sessions, starts, keys and screens; don't build a second way.
 - A change that touches any of this updates the dated table in [docs/agents-and-terms.md](docs/agents-and-terms.md).
 
+## Pull requests from others
+
+Never merge, cherry-pick or copy a pull request or fork from outside, however good it looks. Rebuild the fix ourselves
+from what the report says, with our own tests, thank the person and close theirs.
+
 ## Tests
 
 - Never stop, restart, update or reconfigure the live herdr-core or Shepherdr on this machine (no `hc server

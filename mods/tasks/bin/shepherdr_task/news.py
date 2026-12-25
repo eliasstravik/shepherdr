@@ -14,7 +14,7 @@ from .base import guard, hc_json, now, run, STORE
 from .settings import bare
 from .agents import (
     agent_log, agent_running, asking, detail, from_person, front, live_agents, log_tail, said, starting, status_word,
-    STATUSES, startup_asked,
+    STATUSES, startup_asked, unknown,
 )
 from .sessions import session_of
 from .launch import coordinator_in, core_spaces, everything_of, tilde_of
@@ -149,7 +149,10 @@ def news_pass(report, folder=None):
             mine["_init"] = True
             for t in s.data["tasks"]:
                 key = f"{s.slug}#{t['id']}"
-                live = [k for k in map(detail, live_agents(s.key(t))) if agent_running(k)] if t["state"] in ("running", "ready") else []
+                live = live_agents(s.key(t)) if t["state"] in ("running", "ready") else []
+                if unknown(live):
+                    continue  # hc didn't answer: no news about an agent nobody could see
+                live = [k for k in map(detail, live) if agent_running(k)]
                 v, event, stall = news_state(s, t, live)
                 # The Tasks panel reads the store, not the log: why its agent waits (its own status
                 # line, its question, its last words), as `list` says it, it shows from here.
@@ -644,6 +647,15 @@ def take_kept(key, addresses=()):
         return None
     out.sort(key=lambda x: x.get("at") or 0)
     return KEPT_INTRO + "\n\n" + "\n\n".join(x["text"] for x in out)
+
+
+def held_for(address):
+    """Whether a message to this agent still waits here (hold())."""
+    try:
+        with open(HELD) as f:
+            return bool((json.load(f) or {}).get(address))
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def send_or_hold(address, text, how="send"):
