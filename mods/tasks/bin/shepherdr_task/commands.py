@@ -1410,7 +1410,7 @@ def cmd_review(args):
 
 
 def cmd_state(args, state):
-    with open_store(args) as s:
+    with open_store(args, gone=True) as s:
         t = s.find(args.id)
         if state == "reopen":
             state = "running" if t.get("started") and t["state"] not in ("queued", "scheduled") else "todo"
@@ -1448,7 +1448,7 @@ def cmd_state(args, state):
 def cmd_archive(args):
     """The person's Archive on a task (3.2): out of its list, nothing deleted (`unarchive` brings it back, and so
     does writing to it). Done tasks still archive themselves after a while (Settings › Tasks › Archive Done after)."""
-    with open_store(args) as s:
+    with open_store(args, gone=True) as s:
         t = s.find(args.id)
         if t["state"] == "running" and any(status_word(k) == "working" for k in workers(s, t)):
             raise Fail(f"{s.name(t)} is working: stop it first (shepherdr-task stop {s.ref(t)}), then archive it.")
@@ -1468,7 +1468,7 @@ def cmd_archive(args):
 
 
 def cmd_unarchive(args):
-    with open_store(args) as s:
+    with open_store(args, gone=True) as s:
         t = s.find(args.id)
         was = bool(t.get("archived"))
         unarchive(s, t)
@@ -1621,7 +1621,7 @@ def remove_deleted_worktree(s, t):
 
 
 def cmd_rm(args):
-    with open_store(args) as s:
+    with open_store(args, gone=True) as s:
         t = s.find(args.id)
         # Stop the task before asking git to remove its worktree.
         ended, busy = [], False
@@ -1954,21 +1954,22 @@ MERGE_FAILED = "GitHub didn't merge it"  # a merge that failed: never in the way
 CHECKS_RUNNING = "Checks are still running."
 WAITS_DRAFT = "It's a draft: it waits for the person."  # #1709: never merged by itself
 WAITS_APPROVAL = "It waits for an approving review."  # #743: not a problem, it merges once approved
-ANYWAY = "Merge anyway? A check failed that GitHub doesn't require: "  # #1824: the person's to say
+ANYWAY = "Merge anyway? "  # #1824: the person's to say
 IN_QUEUE = "It is in GitHub's merge queue."  # #802: merging, done once GitHub merged it
 
 
-def covers(said, asked):
-    """Whether what was said (or asked) before holds for this commit and its failed checks ({head, checks})."""
-    return bool(said and asked["head"] and said.get("head") == asked["head"] and set(asked["checks"]) <= set(said.get("checks") or []))
+def anyway_question(head, checks):
+    """The whole question, naming the commit and every failed check. The person's yes comes back with it (--anyway), so
+    it can only be a yes to what they saw: another commit or another failed check makes another question."""
+    return f"{ANYWAY}Checks that GitHub doesn't require failed at {str(head)[:12]}: {', '.join(sorted(set(checks)))}."
 
 
-def merge_now(s, t, accept=False, anyway=False):
+def merge_now(s, t, accept=False, anyway=None):
     """Merges the task's pull request on GitHub and tidies up here. Returns why it
     couldn't, or None when it's merged (and the task done). A base branch with GitHub's merge
     queue (#742, #801, #802): the pull request joins the queue and the task stays Merging until
-    GitHub merged it (the tick finishes it then, and deletes its branch there). anyway: the person said to merge it
-    though a check that isn't required failed (#1824)."""
+    GitHub merged it (the tick finishes it then, and deletes its branch there). anyway: the question the person
+    said yes to (anyway_question, #1824)."""
     n, repo = str(t["pr"]["number"]), t["pr"]["repo"]
     v = pr_view(t)
     s.dirty = True
@@ -1993,15 +1994,13 @@ def merge_now(s, t, accept=False, anyway=False):
         v = merge_checks(t, v, now_=(t.get("auto_merge") or merge_policy(s, t)) == "auto")
         failing = pr_problem(v) or ""
         if failing.startswith("Checks failing") and not pr_problem(required):
-            # the yes is for the commit and the failed checks the question named: a new commit, or another check, asks again
-            asked = {"head": v.get("headRefOid"), "checks": failing_checks(v)}
-            if anyway and covers(t.get("anyway_asked"), asked):
-                t["merge_anyway"] = t["anyway_asked"]
-            if covers(t.get("merge_anyway"), asked):
+            asked = anyway_question(v.get("headRefOid"), failing_checks(v))
+            if v.get("headRefOid") and anyway == asked:
+                t["merge_anyway"] = asked  # it holds while the merge waits for GitHub
+            if v.get("headRefOid") and t.get("merge_anyway") == asked:
                 v = required
             elif accept or t.get("merge_asked"):
-                t["anyway_asked"] = asked
-                return ANYWAY + failing[len("Checks failing: "):].rstrip(".") + "."
+                return asked
         problem = pr_problem(v) or queue_refusal(t, v)
         if problem:
             # #1174: never into GitHub's merge queue while it conflicts, nor again at the commit whose
@@ -2097,11 +2096,11 @@ def cmd_merge(args):
             how = "github"
             # SHEP-320: asked once; a failed try fixed by its agent merges at its next ready without a second ask
             t["merge_asked"] = now()
-            error = merge_now(s, t, anyway=getattr(args, "anyway", False))
+            error = merge_now(s, t, anyway=getattr(args, "anyway", None))
             if error == IN_QUEUE:
                 how, error = "queue", None
             elif error and error.startswith(ANYWAY):
-                error += " Ask the person; on their yes: shepherdr-task merge " + s.ref(t) + " --anyway."
+                error += " Ask the person; on their yes: shepherdr-task merge " + s.ref(t) + " --anyway " + shlex.quote(error)
             elif error == CHECKS_RUNNING:
                 error += " Merge again when they pass."
             elif error == WAITS_APPROVAL:
@@ -2229,7 +2228,7 @@ def cmd_accept(args):
         elif t.get("pr") or own_open_pr(s, t):
             how = "github"
             t["merge_asked"] = now()  # SHEP-320: as cmd_merge
-            error = merge_now(s, t, accept=True, anyway=getattr(args, "anyway", False))
+            error = merge_now(s, t, accept=True, anyway=getattr(args, "anyway", None))
             if error and error.startswith(ANYWAY):
                 for k in ("accepted_at", "merge_asked"):
                     t.pop(k, None)

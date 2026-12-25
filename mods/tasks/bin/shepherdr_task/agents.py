@@ -98,6 +98,14 @@ def agent_running(k):
     return bool(k.get("agent")) and k.get("agent") not in SHELLS
 
 
+def never_started(k):
+    """#1663: its shell still runs its startup files (one of them asks something), so the agent was never launched: the
+    shell itself is in front though its command line names the agent. Never told for fish, which stays in front anyway."""
+    fg = k.get("foreground") or {}
+    name = prog_name(fg.get("name"))
+    return bool(name) and name in SHELLS and name != "fish" and runs_command(fg.get("argv")) and status_word(k) not in ("working", "blocked")
+
+
 # SHEP-324: what is in front of an agent's terminal, checked right before anything is typed into it. A terminal whose
 # agent exited (or that herdr-core gave a fresh shell after losing its program) is still live: a message pasted there
 # runs as a shell command. Only "agent" may be typed into. The same rule is core/send.js inFront().
@@ -256,6 +264,7 @@ def task_status(task, live):
 
 STOPPED = "Agent stopped"
 GONE = "Its agent is no longer running."
+NOT_STARTED = "Its agent hasn't started: its shell waits for something. Open its terminal to see what."
 BY_YOU = "Stopped by you."
 NOT_TRUSTED = "You didn't trust its folder, so it didn't start."
 

@@ -406,9 +406,23 @@ export class Compat {
 
   /** Whether this agent is a task's worker whose task has finished (Ready, merging, done or archived): what it asked
    *  for no longer waits (Secrets.sweep). */
-  workerFinished(addr: string) {
+  workerFinished(addr: string, at = 0) {
     const r = this.rows.find((x) => x.worker === addr);
-    return !!r && (!!r.archived || ["ready", "merging", "done"].includes(r.section));
+    if (!r) return false;
+    // #1748: a task handed in can still ask for something: only what it asked before it was ready is over
+    return !!r.archived || r.section === "done" || (["ready", "merging"].includes(r.section) && at <= (r.ready_at ?? Infinity));
+  }
+
+  /** The agent whose chat shows a secret ask: its own, or for a helper agent (no chat of its own in the lists) the
+   *  agent that started it (#1748: such an ask was shown nowhere). */
+  private asker(addr: string, known: (a: string) => boolean): string {
+    const all: any[] = (this as any).terminalsAll?.() ?? [];
+    for (let a: string | null = addr, n = 0; a && n < 5; n++) {
+      if (known(a)) return a;
+      const t = all.find((k) => k?.address === a);
+      a = t ? parentAddr(t) : null;
+    }
+    return addr;
   }
 
   snapshot(input: { host: string; user: string; machines: { name: string; here: boolean; state: string; why?: string }[]; spaces: Space[]; sections: any[]; rows: Row[]; artifacts?: any[]; settings?: SettingSection[]; offPlugins?: string[]; automations?: any[] }): Snapshot {
@@ -545,7 +559,7 @@ export class Compat {
     }
 
     for (const a of this.secrets?.asks() ?? []) {
-      const key = keyOf.get(a.address);
+      const key = keyOf.get(this.asker(a.address, (x) => keyOf.has(x)));
       if (!key) continue;
       const task = key.endsWith("/worker") ? key.slice(0, -7) : undefined;
       const place = task ? tasks.find((x) => x.id === task)?.place ?? "" : places.find((p) => p.chat === key)?.id ?? "";
@@ -887,13 +901,14 @@ export class Compat {
     const cardsFrom = messages.length;
     for (const a of addr ? this.asks?.of(addr) ?? [] : []) messages.push({ id: `ask:${a.id}`, who: "agent", at: a.at, question: this.question(a, key) });
     if (codexCard) messages.push({ id: `ask:cq:${codexCard.id}`, who: "agent", at: codexCard.at ?? Date.now(), question: codexQuestion(codexCard, key) });
-    for (const a of (this.secrets?.asks() ?? []).filter((x) => x.address === addr)) messages.push({ id: a.id, who: "agent", at: a.at, secret: this.secretAsk(a) } as Message);
+    const kidsOf = addr ? new Set(subagentsOf((this as any).terminalsAll?.() ?? [], addr).map((k: any) => k.address)) : new Set();
+    for (const a of (this.secrets?.asks() ?? []).filter((x) => x.address === addr || kidsOf.has(x.address))) messages.push({ id: a.id, who: "agent", at: a.at, secret: this.secretAsk(a) } as Message);
     // asks that closed, as the window's quiet lines ("✓ Run: npm test · Allowed in the chat"); a question's own line is
     // its "Asked you" box, from the log
     const watch = (this as any).watch;
     const quiet = (id: string, at: number, text: string): Message => ({ id, who: "agent", at, ended: text });
     if (addr) for (const e of (this.asks as any)?.endsOf?.(addr) ?? []) if (e.kind !== "questions") messages.push(quiet(`ae:${e.id}`, e.at, `${e.title} · ${e.how}`));
-    // secret asks that closed by themselves (withdrawn, their agent gone, their task finished): "No longer needed"
+    // secret asks that closed: kept or declined by the person, else "No longer needed" (withdrawn, agent gone, task finished)
     if (addr) for (const e of this.secrets?.endsOf?.(addr) ?? []) messages.push(quiet(`ae:${e.id}`, e.at, `A secret: ${e.name} · ${e.how}`));
     // its start screens (core/screens.js): an open one as its card, the rest a line saying how they went
     const screens = (who: string, ref: string | null, by?: { ref: string; title: string; chat: string }) => {

@@ -24,6 +24,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -325,12 +326,13 @@ def link_warnings(src, files):
             text = f.read()
     except OSError:
         return []
+    text = re.sub(r"(?is)(<script\b[^>]*>).*?(</script>)", r"\1\2", text)  # a name a script builds isn't a link (#1823)
     have, out = set(files), []
     for m in LINK.finditer(text):
         ref = html.unescape(m.group(2)).strip()
         if not ref or ref.startswith(("#", "//", "?")) or re.match(r"^[a-z][a-z0-9+.-]*:", ref, re.I) and not ref.lower().startswith("file:"):
             continue
-        path = urllib.parse.unquote(re.split(r"[?#]", ref, 1)[0])
+        path = urllib.parse.unquote(re.split(r"[?#]", ref, maxsplit=1)[0])
         if ref.lower().startswith("file:") or path.startswith("/"):
             w = f"{ref}: a path from the root or the disk won't load. Put the file in the folder and name it from there (\"shot.png\")."
         elif os.path.normpath(path).startswith(".."):
@@ -457,7 +459,13 @@ def page_server(resolve, on_request=None):
             return self.send(206 if part else 200, body, ctype,
                              {"accept-ranges": "bytes", **({"content-range": f"bytes {start}-{end}/{size}"} if part else {})})
 
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    class PageServer(http.server.ThreadingHTTPServer):
+        def handle_error(self, request, client_address):
+            # a browser that drops a request (a video's range it no longer needs) is no fault to print (#1848)
+            if not isinstance(sys.exc_info()[1], ConnectionError):
+                super().handle_error(request, client_address)
+
+    srv = PageServer(("127.0.0.1", 0), H)
     srv.daemon_threads = True
     return srv, token
 
@@ -508,7 +516,15 @@ def shoot(folder):
             args += ["--force-dark-mode", "--blink-settings=preferredColorScheme=0"]
         if not sandbox:
             args.append("--no-sandbox")
-        return subprocess.Popen(args + [url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return subprocess.Popen(args + [url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
+
+    def end_all(p):
+        """Chrome with every process it started: ending only the first left its helpers behind (#1810)."""
+        with contextlib.suppress(OSError):
+            os.killpg(p.pid, signal.SIGKILL)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            p.wait(timeout=5)
 
     def ok(name):
         try:
@@ -525,10 +541,9 @@ def shoot(folder):
                 ps = [start(n, d, sandbox) for n, d in todo]
             end = time.time() + SHOT_WAIT
             for p in ps:
-                try:
+                with contextlib.suppress(subprocess.TimeoutExpired):
                     p.wait(timeout=max(1, end - time.time()))
-                except subprocess.TimeoutExpired:
-                    p.kill()
+                end_all(p)
         for n in (THUMB, THUMB_DARK):
             if ok(n):
                 out[n] = os.path.join(tmp, n)

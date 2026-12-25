@@ -368,7 +368,7 @@ def main():
     c.add_argument("--space")
     cmd("archive", cmd_archive, "take a task out of its list without deleting it (the person's call; unarchive brings it back)")
     c = cmd("accept", cmd_accept, "the person's Accept on a Ready task: merges first when there is something to merge, then done")
-    c.add_argument("--anyway", action="store_true", help="merge though a check that GitHub doesn't require failed (the person said so)")
+    c.add_argument("--anyway", metavar="QUESTION", help="the person's yes to its \"Merge anyway?\" question, given back word for word")
     agent_opts(c)
     c.add_argument("--space")
     cmd("reopen", lambda a: cmd_state(a, "reopen"), "undo done or ready; a queued or scheduled task goes back to to do")
@@ -527,7 +527,7 @@ def main():
     c.add_argument("--withdraw", action="store_true", help="take back a fix request that no longer applies (its agent stood "
                    "down, or it was fixed elsewhere): the task goes back to Ready and that problem isn't raised again at the same commit")
     c = cmd("merge", cmd_merge, "ask the task's agent to merge it (the Merge button)")
-    c.add_argument("--anyway", action="store_true", help="merge though a check that GitHub doesn't require failed (only on the person's yes)")
+    c.add_argument("--anyway", metavar="QUESTION", help="the person's yes to its \"Merge anyway?\" question, given back word for word")
     agent_opts(c)
     c.add_argument("--space")
     c = cmd("resume", cmd_resume, "continue a stopped task")

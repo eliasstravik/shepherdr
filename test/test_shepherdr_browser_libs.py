@@ -17,7 +17,7 @@ HB = os.path.join(ROOT, "bin", "shepherdr-browser")
 
 FAKE_AGENT_BROWSER = """#!/bin/sh
 case "$1" in
-  --version) echo "agent-browser 0.41.1"; exit 0 ;;
+  --version) echo "agent-browser 0.45.1"; exit 0 ;;
   doctor) echo '{"checks":[{"id":"chrome.installed","status":"pass"}]}'; exit 0 ;;
 esac
 # (3.2: the space's browser and the join, answered quietly; the command itself says "ran")

@@ -662,7 +662,9 @@ def build_web(r, src, home, a):
     if bun:
         say(f"  the web app {why}: building it in {src} (bun install, bun run build)")
         for argv in ([bun, "install", "--frozen-lockfile"], [bun, "run", "build"]):
-            p = subprocess.run(argv, cwd=src, capture_output=True, text=True)
+            # #1729: the build's scripts call plain `bun`, which a shell that isn't a login one may not have on its PATH
+            env = {**os.environ, "PATH": os.pathsep.join([os.path.dirname(bun), os.environ.get("PATH") or os.defpath])}
+            p = subprocess.run(argv, cwd=src, capture_output=True, text=True, env=env)
             if p.returncode != 0:
                 tail = (p.stderr.strip() or p.stdout.strip()).splitlines()[-5:]
                 err = f"`{' '.join(['bun', *argv[1:]])}` failed:\n    " + "\n    ".join(tail)
@@ -739,7 +741,8 @@ def button_items(src):
 
 
 def bun_path():
-    for p in (shutil.which("bun"), os.path.expanduser("~/.bun/bin/bun")):
+    for p in (shutil.which("bun"), os.path.join(os.environ.get("BUN_INSTALL") or os.path.expanduser("~/.bun"), "bin", "bun"),
+              os.path.expanduser("~/.bun/bin/bun")):
         if p and os.path.isfile(p):
             return p
     return None

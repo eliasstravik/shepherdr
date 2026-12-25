@@ -9,8 +9,10 @@
 // Serve from (service/host.ts): one machine serves the web app and holds the shared data; on the others the service
 // reads and writes it there, keeps their settings in step (service/sync.ts) and doesn't share /shepherdr.
 import { useSession } from "./session.ts";
+import { currentNode } from "./node-path.ts";
 import { spawn } from "./spawn.ts";
 useSession();
+if (process.env.PATH) process.env.PATH = currentNode(process.env.PATH);  // before anything is started with it
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, rmSync, watchFile } from "node:fs";
 import { join, normalize } from "node:path";
 import { hostname } from "node:os";
@@ -177,7 +179,7 @@ live.onPushDevice = (endpoint, device) => push.nodeOf(endpoint, device);
 const shows = new Shows();
 hub.on((e) => {
   if (e.type !== "reset" && e.type !== "labels" && e.type !== "created") return;
-  for (const a of shows.take(hub.terminals.values())) if (host.serving()) live.show(a.artifact);
+  for (const a of shows.take(hub.terminals.values())) if (host.serving()) live.show(a.artifact, chatOfAddress(a.by));
 });
 // what was already waiting or ready when the service started: no alert for it
 let alerted: ReturnType<typeof alertsOf> | null = null;
@@ -273,7 +275,7 @@ const refreshSecrets = async () => { [secretNames, vaultList] = await Promise.al
 void refreshSecrets();
 setInterval(() => void refreshSecrets(), 30_000);
 // stale secret asks close by themselves: withdrawn, their agent gone, or their task finished (Secrets.sweep)
-setInterval(() => void secrets.sweep((addr) => compat.workerFinished(addr)).then((c) => { if (c) model.rebuild(); }).catch(() => {}), 5000);
+setInterval(() => void secrets.sweep((addr, at) => compat.workerFinished(addr, at)).then((c) => { if (c) model.rebuild(); }).catch(() => {}), 5000);
 // which machine keeps the secrets; there, other machines' requests are answered
 const home = new SecretsHome(hub);
 home.on(() => { void refreshSecrets(); });

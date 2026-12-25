@@ -206,10 +206,14 @@ class StrangersStayOnGitHub(unittest.TestCase):
 class TheMergeQueue(Flow):
     """#1692, #1780, #1849: what GitHub's merge queue said was read wrong."""
 
+    def setUp(self):
+        super().setUp()
+        self.requeued = []
+
     def look(self, q, **view):
         import shepherdr_task.tick as tick
         self.patch(tick, "queue_entry", lambda t: {"in": False, "auto": False, "state": "OPEN", **q})
-        self.patch(tick, "dropped", lambda *a: False)
+        self.patch(tick, "dropped", lambda *a: self.requeued.append(a[1]) or False)
         self.task.update(state="ready", merge_queued=1, queued_head="a", pr={"number": 9, "url": "u", "repo": "o/r"})
         report = {"attention": []}
         tick.queue_pass(self.store, self.task, {"state": "OPEN", "mergeable": "MERGEABLE", "headRefOid": "a", **view}, report)
@@ -233,13 +237,14 @@ class TheMergeQueue(Flow):
         import shepherdr_task.tick as tick
         self.patch(tick, "merge_policy", lambda s, t: "ask")
         for facts, why in (({"head": "a", "merge_asked": 1}, "merge_conflict"), ({"head": "b", "merge_asked": 1}, "manual"),
-                           ({"head": "b"}, "merge_conflict")):
+                           ({"head": "b"}, "merge_conflict"), ({"head": "a", "merge_asked": 1}, "FAILED_CHECKS")):
             for k in ("merge_asked", "auto_merge", "attention", "head"):
                 self.task.pop(k, None)
             self.task.update(facts)
             self.look({"reason": why}, headRefOid="b")
             self.assertNotIn("auto_merge", self.task, (facts, why))
             self.assertIn("attention", self.task, (facts, why))
+        self.assertEqual(self.requeued, [], "the queue's own second try is for the commit that was in it")
 
     def test_an_earlier_removal_is_not_this_one(self):
         import json
@@ -292,22 +297,24 @@ class ChecksThatDecide(Flow):
             self.commands.cmd_accept(self.args())
         self.assertEqual((self.task["state"], self.merged), ("ready", []))
         self.assertNotIn("merge_failed", self.task)
-        self.commands.cmd_accept(self.args(anyway=True))
+        self.commands.cmd_accept(self.args(anyway=self.commands.anyway_question("a", ["lint"])))
         self.assertEqual(self.merged, [("pr", "merge")])
 
-    def test_the_yes_is_for_that_commit_and_those_checks(self):
+    def test_the_yes_is_for_what_the_person_saw(self):
+        """A new commit, or another failed check, since the question was shown: asked again."""
         self.failing(set())
-        for commit, checks in (("b", ["lint"]), ("b", ["lint", "types"])):
+        yes = self.commands.anyway_question("a", ["lint"])
+        for commit, checks in (("b", ["lint"]), ("a", ["lint", "types"])):
             self.view.update(headRefOid=commit, statusCheckRollup=[{"name": n, "conclusion": "FAILURE"} for n in checks])
-            with self.assertRaises(SystemExit):  # never asked about this one: asked now, though the flag is there
-                self.commands.cmd_accept(self.args(anyway=True))
-            self.assertEqual(self.merged, [])
+            with self.assertRaises(SystemExit):
+                self.commands.cmd_accept(self.args(anyway=yes))
+            self.assertEqual((self.merged, self.task["state"]), ([], "ready"))
 
     def test_a_required_one_still_stops_it(self):
         self.failing({"lint"})
         self.patch(self.commands, "merge_failed", lambda *a: "t9")
         with self.assertRaises(SystemExit):
-            self.commands.cmd_accept(self.args(anyway=True))
+            self.commands.cmd_accept(self.args(anyway=self.commands.anyway_question("a", ["lint"])))
         self.assertEqual(self.merged, [])
 
 
@@ -605,6 +612,51 @@ class Schedules(Flow):
         self.task.update(stopped_by="error")
         autos.end_cut_off(self.store, {"id": 5})
         self.assertEqual((killed, done), (["t9", "t9"], [1]))
+
+
+
+class ADeletedFolder(Flow):
+    """#1683: tasks of a folder deleted since stayed in Up next: every command said No such folder."""
+
+    def test_done_archive_and_rm_still_work(self):
+        import json
+        import shepherdr_task.store as store
+        root = os.path.join(self.root, "lists")
+        os.makedirs(root)
+        self.patch(store, "STORE", root)
+        gone = os.path.realpath(os.path.join(self.root, "gone"))
+        path = store.store_path(gone)[1]
+        with open(path, "w") as f:
+            json.dump({"folder": gone, "prefix": "GON", "tasks": [{"id": 1, "title": "Old", "state": "todo"}]}, f)
+        args = self.args(folder=gone)
+        with self.assertRaisesRegex(store.Fail, "No such folder"):
+            store.open_store(args)
+        with store.open_store(args, gone=True) as s:
+            self.assertEqual(s.find("1")["title"], "Old")
+            s.find("1")["state"] = "done"
+            s.dirty = True
+        self.assertEqual(json.load(open(path))["tasks"][0]["state"], "done")
+        # a folder no list knows is still refused
+        with self.assertRaisesRegex(store.Fail, "No such folder"):
+            store.open_store(self.args(folder=gone + "2"), gone=True)
+
+
+class AnAgentThatNeverStarted(unittest.TestCase):
+    """#1663: oh-my-zsh asked to update, so the agent never started, and the task read Working."""
+
+    def test_the_shell_in_front_of_its_own_command(self):
+        from unittest import mock
+        import shepherdr_task.agents as agents
+        import shepherdr_task.tick as tick
+        k = {"address": "t1", "state": "live", "labels": {}, "status": {"state": "unknown"},
+             "foreground": {"name": "zsh", "argv": ["zsh", "-lic", '"$@"; exec "$0" -i', "zsh", "claude"]}}
+        self.assertTrue(agents.never_started(k))
+        self.assertFalse(agents.never_started({**k, "foreground": {"name": "claude"}}))
+        self.assertFalse(agents.never_started({**k, "foreground": {"name": "fish", "argv": ["fish", "-ic", "claude; exec fish -i"]}}))
+        self.assertFalse(agents.never_started({**k, "foreground": {"name": "zsh", "argv": ["zsh", "-i"]}}))
+        for young, want in ((True, None), (False, ("error", agents.NOT_STARTED))):
+            with mock.patch.object(tick, "starting", lambda t: young), mock.patch.object(tick, "held_ask", lambda a: True):
+                self.assertEqual(tick.stopped_now(None, {}, [k]), want)
 
 
 if __name__ == "__main__":

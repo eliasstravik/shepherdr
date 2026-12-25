@@ -66,14 +66,34 @@ test("its task finished: the label is cleared and the ask ends", async () => {
   expect(s.endsOf("t1")).toEqual([]);
 });
 
-test("kept or declined by the person: it closes without a No longer needed line", async () => {
+test("kept: the chat says so, also when the ask closed while the person typed", async () => {
+  const { hub, s } = world();
+  const vault = join(dir, "bin-vault.json");
+  const old = process.env.SHEPHERDR_SECRET_VAULT;
+  process.env.SHEPHERDR_SECRET_VAULT = vault;
+  try {
+    await s.sweep();
+    await s.keep("all", "API_KEY", "v", { address: "t2" });
+    hub.terminals.set("t2", term("t2", {}));
+    await s.sweep();
+    expect(s.endsOf("t2").map((e) => e.how)).toEqual(["Kept"]);
+    expect(hub.sent.length).toBe(1);
+    await s.keep("all", "OTHER", "v", { address: "t2" });
+    expect(hub.sent[1]).toContain("Kept: OTHER");
+    expect(JSON.parse(readFileSync(vault, "utf8")).secrets.map((x: any) => x.name)).toEqual(["API_KEY", "OTHER"]);
+  } finally {
+    if (old === undefined) delete process.env.SHEPHERDR_SECRET_VAULT; else process.env.SHEPHERDR_SECRET_VAULT = old;
+  }
+});
+
+test("kept or declined by the person: it closes with that word, not No longer needed", async () => {
   const { hub, s } = world();
   await s.sweep();
   await s.keep("all", "SLACK_CLIENT_SECRET", null, { address: "t1" });
   expect(hub.sent[0]).toContain("Declined: SLACK_CLIENT_SECRET");
   hub.terminals.set("t1", term("t1", {}));
   await s.sweep();
-  expect(s.endsOf("t1")).toEqual([]);
+  expect(s.endsOf("t1").map((e) => e.how)).toEqual(["Declined"]);
 });
 
 test("an ask that comes back (a link that dropped) opens again; nothing closes while no terminal is known", async () => {

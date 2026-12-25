@@ -127,6 +127,40 @@ class Publish(Base):
         for ref in ("/abs.png", "../up.png", "file:///tmp/x.png", "gone.png"):
             self.assertTrue(any(x.startswith(ref + ":") for x in w), (ref, w))
 
+    def test_a_name_built_by_a_script_is_no_link(self):
+        """#1823: `img.src = 'shot-' + w + '.png'` was said to be a missing file; and (#1808) no Python warnings."""
+        import warnings
+        d = self.page(body='<script>document.body.innerHTML = \'<img src="shot-\' + w + \'.png">\'</script><script src="gone.js"></script>')
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            self.assertEqual(A.link_warnings(d, ["index.html"]), ["gone.js: no such file in the folder."])
+
+    def test_a_dropped_request_prints_nothing(self):
+        """#1848: a browser that drops a video's request put a traceback in the publish's output."""
+        srv, _ = A.page_server(lambda rel: None)
+        self.addCleanup(srv.server_close)
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            for e in (ConnectionResetError(), BrokenPipeError(), ValueError("real")):
+                try:
+                    raise e
+                except Exception:
+                    srv.handle_error(None, ("127.0.0.1", 1))
+        self.assertNotIn("ConnectionResetError", err.getvalue())
+        self.assertNotIn("BrokenPipe", err.getvalue())
+        self.assertIn("real", err.getvalue())
+
+    def test_a_picture_run_that_hangs_ends_with_all_it_started(self):
+        """#1810: only Chrome's first process was ended; its helpers stayed."""
+        chrome, pid = os.path.join(self.dir, "chrome"), os.path.join(self.dir, "pid")
+        with open(chrome, "w") as f:
+            f.write(f"#!/bin/sh\nsleep 60 &\necho $! >> {pid}\nwait\n")
+        os.chmod(chrome, 0o755)
+        with mock.patch.object(A, "chrome_bin", lambda: chrome), mock.patch.object(A, "SHOT_WAIT", 1):
+            shutil.rmtree(A.shoot(self.page())["dir"], ignore_errors=True)
+        for p in open(pid).read().split():
+            alive = subprocess.run(["ps", "-o", "stat=", "-p", p], capture_output=True, text=True).stdout.strip()
+            self.assertIn(alive[:1], ("", "Z"))
+
     def test_update_keeps_earlier_versions_the_last_twenty(self):
         a = self.publish(self.page(body="one"), title="Plan")
         b = self.publish(self.page(body="two"), id=a["id"], folder=None, note="second")

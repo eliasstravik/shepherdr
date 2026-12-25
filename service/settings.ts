@@ -244,7 +244,7 @@ export class Settings {
     const menus = this.choices?.menus;
     const rows: SettingRow[] = ROLES.map((r) => {
       const p = this.pick(scope, r.id, null);
-      // as the window's model button: what it runs, "Opus 5.5 · 1M · High"; an unset Reviewer says "Other CLI (Codex)"
+      // as the window's model button: what it runs, "Opus 5.6 · 1M · High"; an unset Reviewer says "Other CLI (Codex)"
       const button = (v: any) => {
         if (!this.choices) return LOADING_AGENTS;
         const { sel, unset } = roleSel(r.id, v ?? null, this.choices, worker);

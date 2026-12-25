@@ -168,7 +168,7 @@ class Leftovers(unittest.TestCase):
     def test_shepherdrs_own_is_never_stopped(self):
         for cmd in ("/home/demo/.local/bin/herdr-core serve", "/usr/bin/python3 /home/demo/.local/bin/shepherdr-task tick",
                     "/bin/python3 /home/demo/.local/share/shepherdr-tools/artifacts/bin/shepherdr-artifact _serve",
-                    "bun /home/demo/shepherdr/service/main.ts", "/home/demo/.local/share/shepherdr/agent-browser/0.41.1/agent-browser"):
+                    "bun /home/demo/shepherdr/service/main.ts", "/home/demo/.local/share/shepherdr/agent-browser/0.45.1/agent-browser"):
             self.assertTrue(L.own({"cmd": cmd}), cmd)
         for cmd in ("node /tmp/x/node_modules/.bin/vite preview", "python3 -m http.server 4331 --bind 127.0.0.1",
                     "/home/demo/.agent-browser/browsers/chrome-1/chrome --type=renderer"):

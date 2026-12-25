@@ -11,7 +11,7 @@ import time
 from .base import Fail, git, guard, hc_json, now, PR_EVERY, run, SHELLS, STORE, stop_note
 from .settings import check_automatic_agent, machine_name, merge_policy, worker_argv
 from .agents import (
-    agent_log, agent_running, busy_again, carried_on, clear_stopped, detail, error_words, GONE, held_ask, last_question, live_agents,
+    agent_log, agent_running, busy_again, carried_on, clear_stopped, detail, error_words, GONE, held_ask, last_question, live_agents, never_started, NOT_STARTED,
     mid_turn_agents, own_work, ready_turns, starting, status_word,
     task_status, unknown,
 )
@@ -107,7 +107,8 @@ def queue_pass(s, t, v, report):
         return
     # SHEP-270: dropped because its group failed (another pull request's doing: queued again once), or
     # because its base fails the same check (held until it is green again, the Assistant told once).
-    if "failed_checks" in why.lower().replace(" ", "_") and dropped(s, t, v, since, report):
+    # Only the commit that was queued: a newer one its agent pushed since goes the way above, or needs the person.
+    if was == head and "failed_checks" in why.lower().replace(" ", "_") and dropped(s, t, v, since, report):
         return
     if "timed_out" in why.lower().replace(" ", "_") and head and was == head and t.get("requeued") != head and not pr_problem(v):
         ok, err = queue_merge(t, head)
@@ -812,6 +813,8 @@ def stopped_now(s, t, mine):
     workers = [k for k in running if (k.get("labels") or {}).get("shepherdr.role") != "reviewer"]
     if not workers or any(status_word(k) == "working" for k in workers):
         return None
+    if all(never_started(k) for k in workers) and not starting(t):
+        return "error", NOT_STARTED
     for k in workers:
         if held_ask(k["address"]):
             continue

@@ -1143,7 +1143,8 @@ def launch(s, task, argv, space, message=None, parent=None, resume=None, role=No
     # SHEPHERDR_BROWSER_TASK and SHEPHERDR_BROWSER_SPACE: whose tab shepherdr-browser drives in which space's browser, and whose
     # desktop shepherdr-desktop uses (3.2; HERD-57), for it and its children. guard_argv: nothing it runs can take down
     # the live session it runs in (SHEP-323).
-    env = [*browser_env(key, bare(space)), f"SHEPHERDR_TASK_CODEX_AUTO_REVIEW={int(auto_review)}"]
+    # #1663: oh-my-zsh's "Would you like to update?" waits for an answer before the agent starts: not in an agent's shell
+    env = ["DISABLE_AUTO_UPDATE=true", "DISABLE_UPDATE_PROMPT=true", *browser_env(key, bare(space)), f"SHEPHERDR_TASK_CODEX_AUTO_REVIEW={int(auto_review)}"]
     r = run(["hc", "run", "--bg", "--json", "--keep", "--cwd", folder_for(s, task), "--name", name,
              *labels, *rel, "--", *low_priority(clean_env(["env", *env, *in_shell(guard_argv(cmd))]), name)])
     try:

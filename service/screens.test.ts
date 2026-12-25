@@ -39,7 +39,7 @@ writeFileSync(join(fake, "port"), String(srv.port));
 const AB = join(fake, "agent-browser");
 writeFileSync(AB, `#!/bin/sh
 D=${JSON.stringify(fake)}
-[ "$1" = --version ] && { echo "agent-browser 0.41.1"; exit 0; }
+[ "$1" = --version ] && { echo "agent-browser 0.45.1"; exit 0; }
 printf '%s\\n' "$*" >> "$D/log"
 sess=default
 while :; do case "$1" in --session) sess=$2; shift 2 ;; --profile|--cdp|--idle-timeout) shift 2 ;; --pin-tab) shift ;; *) break ;; esac; done

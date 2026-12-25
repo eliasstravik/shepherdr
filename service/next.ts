@@ -232,7 +232,9 @@ export function setConfig(place: string, key: string, value: unknown, scope?: { 
     const role = ROLE[m[1] as keyof typeof ROLE];
     // the reviewers' list (reviewBoth) stays when the pick changes
     const several = role === "reviewer" && Array.isArray(layer.reviewer?.agents) ? { agents: layer.reviewer.agents } : null;
-    if (p) layer[role] = { ...p, ...several }; else if (several) layer[role] = several; else delete layer[role];
+    // a hand-set command line (argv, only in the settings file) stays too, while the agent is the same one (#1745)
+    const argv = Array.isArray(layer[role]?.argv) && (layer[role].agent ?? "claude") === p?.agent ? { argv: layer[role].argv } : null;
+    if (p) layer[role] = { ...p, ...several, ...argv }; else if (several) layer[role] = several; else delete layer[role];
   } else if (key === "reviewBoth") {
     // on: Claude Code and Codex both review (reviewer.agents); off: one ([] says so over a level below); null: inherit
     const rv = { ...(layer.reviewer ?? {}) };

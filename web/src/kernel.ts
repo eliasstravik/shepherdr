@@ -16,6 +16,7 @@ import { setupGuarded } from './guard.tsx'
 import { HttpError, wakeAll } from './uploads.ts'
 import { SHOW_AFTER } from './pending.ts'
 import { dismiss, toast, type ToastOpts } from './toasts.ts'
+import { showsChat } from './shows.ts'
 
 /* ---------- the places plugins fill ---------- */
 
@@ -655,7 +656,12 @@ export function connect() {
       if (!chat) return sock.send(JSON.stringify({ type: 'resync' }))
       msg = { type: 'chat', chat }
     }
-    if (msg.type === 'show') return setUI({ art: msg.artifact, artV: null, artBack: null, pane: 'artifacts', task: null })
+    if (msg.type === 'show') {
+      const art = msg.artifact, open = () => setUI({ art, artV: null, artBack: null, pane: 'artifacts', task: null })
+      if (showsChat(state.ui, msg.chat, state.snap)) return open()
+      const title = state.snap?.artifacts?.find((a) => a.id === art)?.title
+      return void notice(title ? `New artifact: ${title}` : 'New artifact', { act: { label: 'Open', run: open } })
+    }
     if (msg.type === 'voice') return registry.voiceWake?.()
     if (msg.type === 'go') return openLink(msg.url)
     if (msg.type === 'snapshot') {

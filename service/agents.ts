@@ -220,7 +220,7 @@ export class Agents {
     return { claude, codex };
   }
 
-  /** What an unset role runs, in the window's words ("Opus 5.5 · 1M · High"): each CLI's own defaults here. */
+  /** What an unset role runs, in the window's words ("Opus 5.6 · 1M · High"): each CLI's own defaults here. */
   async defaultLines(): Promise<Record<string, string>> {
     const out: Record<string, string> = {};
     for (const k of ["claude", "codex"]) {

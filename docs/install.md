@@ -37,7 +37,7 @@ than its sources. A build that fails stops the install before anything is writte
 | Question and permission cards | hooks in `~/.claude/settings.json` and `~/.codex/hooks.json`; `--no-hooks` leaves them out. Codex asks once to trust a new hook |
 | The "Open Shepherdr" button | `~/.config/herdr-app/mods/open-shepherdr`, and the key Ctrl+Shift+O in `keys.json` when that key is free. Only when the Herdr app is on this machine |
 | Notices where 3.1's views were | `~/.config/herdr-app/mods/<each 3.1 mod>`, only when the Herdr app here ran 3.1's views: the main chat says Shepherdr lives in the web app, the rest are blank ([Upgrading](upgrading.md#the-herdr-window-after-32)). `shepherdr window --remove` takes them out |
-| agent-browser, for Screens | one on the PATH when it is 0.41.x from 0.41.1, else Shepherdr's own copy in `~/.local/share/shepherdr/agent-browser/<version>/`, and Chrome for Testing in `~/.agent-browser` |
+| agent-browser, for Screens | one on the PATH when it is 0.45.x from 0.45.1, else Shepherdr's own copy in `~/.local/share/shepherdr/agent-browser/<version>/`, and Chrome for Testing in `~/.agent-browser` |
 | agent-desktop, for the agents' desktop | one on the PATH when it is 1.3.x from 1.3.1, else Shepherdr's own copy in `~/.local/share/shepherdr/agent-desktop/<version>/` |
 
 Shepherdr's own folder is replaced whole on every update. Never overwritten: an instructions file you changed (the
@@ -88,8 +88,8 @@ there ([The app](web.md)).
 
 ## agent-browser
 
-Screens use [agent-browser](https://github.com/vercel-labs/agent-browser). Shepherdr pins 0.41.1 and works with any
-newer 0.41.x. When there is none, install, update and an agent's first `shepherdr-browser` command install Shepherdr's
+Screens use [agent-browser](https://github.com/vercel-labs/agent-browser). Shepherdr pins 0.45.1 and works with any
+newer 0.45.x. When there is none, install, update and an agent's first `shepherdr-browser` command install Shepherdr's
 own copy: the release binary for this machine, checked against the pinned checksum. No npm, no sudo, nothing global.
 `shepherdr uninstall` removes it.
 

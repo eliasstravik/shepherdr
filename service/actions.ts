@@ -731,8 +731,8 @@ export async function act(hub: Hub, b: any, compat: Compat): Promise<unknown> {
     }
     case "accept": {
       const { ref, folder, machine } = taskOf(b);
-      // anyway: the person's yes to "Merge anyway?" (a check failed that GitHub doesn't require, #1824)
-      const r = await task(["accept", ref, ...(b.anyway === true ? ["--anyway"] : [])], folder, machine);
+      // anyway: the "Merge anyway?" question the person said yes to, as they saw it (#1824)
+      const r = await task(["accept", ref, ...(typeof b.anyway === "string" && b.anyway ? ["--anyway", b.anyway] : [])], folder, machine);
       let out: any = null;
       try { out = JSON.parse(r.stdout); } catch {}
       if (r.code !== 0 || out?.error) throw new Error(out?.error || r.stderr.trim() || "shepherdr-task accept failed");

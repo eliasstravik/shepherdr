@@ -570,7 +570,7 @@ class BackToWork(unittest.TestCase):
         self.live = []  # the task's agents now (hc records)
         self.store = Store([])
         for mod, name, value in ((commands, "run", never), (commands, "git", never), (commands, "gh", never),
-                                 (commands, "open_store", lambda args, write=True, wait=None: self.store),
+                                 (commands, "open_store", lambda args, write=True, wait=None, gone=False: self.store),
                                  (commands, "view", lambda s, t, live=None: dict(t)), (commands, "say", lambda *a: None),
                                  (commands, "live_agents", lambda key: self.live), (commands, "detail", lambda k: k),
                                  (commands, "refresh_sessions", lambda *a: None),
@@ -2743,7 +2743,7 @@ class MergedOnlyWithOwnWork(unittest.TestCase):
         done = lambda s, t, even_if_busy=False: t.update(state="done")
         for mod, name, value in ((tick, "live_agents", lambda key: self.live), (tick, "detail", lambda k: k), (tick, "finish", done),
                                  (tick, "watch_main", lambda *a: None), (commands, "finish", done),
-                                 (commands, "open_store", lambda args, write=True, wait=None: self.store),
+                                 (commands, "open_store", lambda args, write=True, wait=None, gone=False: self.store),
                                  (commands, "view", lambda s, t, live=None: dict(t)), (commands, "say", lambda *a: None),
                                  (commands, "live_agents", lambda key: self.live), (commands, "detail", lambda k: k)):
             p = mock.patch.object(mod, name, value)
@@ -3163,7 +3163,7 @@ class TimeLeft(unittest.TestCase):
         import shepherdr_task.commands as commands
         self.commands, self.said = commands, []
         self.store = Store([{"id": 7, "title": "Web client", "state": "running", "agents": []}])
-        for name, value in (("open_store", lambda args, write=True, wait=None: self.store), ("view", lambda s, t, live=None: {}),
+        for name, value in (("open_store", lambda args, write=True, wait=None, gone=False: self.store), ("view", lambda s, t, live=None: {}),
                             ("live_agents", lambda key: []), ("say", lambda args, data, text: self.said.append(text))):
             p = mock.patch.object(commands, name, value)
             p.start()
@@ -4472,7 +4472,7 @@ class ReviewedNamesItsCommit(unittest.TestCase):
                              "review_gate": True}])
         self.store.loc["folder"] = main
         self.task = self.store.data["tasks"][0]
-        for name, value in (("open_store", lambda args, write=True, wait=None: self.store), ("view", lambda s, t, live=None: dict(t)),
+        for name, value in (("open_store", lambda args, write=True, wait=None, gone=False: self.store), ("view", lambda s, t, live=None: dict(t)),
                             ("say", lambda *a: None), ("review_limits", lambda *a: (True, 3))):
             p = mock.patch.object(commands, name, value)
             p.start()
@@ -4548,7 +4548,7 @@ class ReviewedFindsTheTaskWorktree(unittest.TestCase):
         self.store.loc["folder"] = self.main
         self.task = self.store.data["tasks"][0]
         self.said = []
-        for name, value in (("open_store", lambda args, write=True, wait=None: self.store), ("view", lambda s, t, live=None: {**t, "status": t["state"]}),
+        for name, value in (("open_store", lambda args, write=True, wait=None, gone=False: self.store), ("view", lambda s, t, live=None: {**t, "status": t["state"]}),
                             ("say", lambda a, v, text=None: self.said.append(text)), ("review_limits", lambda *a: (True, 3))):
             p = mock.patch.object(commands, name, value)
             p.start()
@@ -6596,7 +6596,7 @@ class TaskFlow(unittest.TestCase):
                              "started": 1}])
         self.store.loc["folder"] = self.main
         self.task = self.store.data["tasks"][0]
-        self.patch(commands, "open_store", lambda args, write=True, wait=None: self.store)
+        self.patch(commands, "open_store", lambda args, write=True, wait=None, gone=False: self.store)
         self.patch(commands, "view", lambda s, t, live=None: dict(t))
         self.patch(commands, "say", lambda args, v, text: self.said.append(text))
         self.patch(commands, "live_agents", lambda key: self.live)
@@ -9667,10 +9667,12 @@ class WorktreeRemovalStopsItsServers(unittest.TestCase):
     def test_a_running_server_is_stopped_and_the_folder_is_gone(self):
         p = self.server()
         self.assertIn(p.pid, [pid for pid, _ in self.github.procs_in(self.wt)])
+        with open(f"/proc/{p.pid}/comm") as f:
+            name = f.read().strip()  # what it really runs as: Nix's python3 is a wrapper (#1800)
         self.assertTrue(self.github.remove_worktree(self.s, self.task))
         self.assertFalse(os.path.exists(self.wt))
         self.assertIsNotNone(p.wait(timeout=5))
-        self.assertEqual(self.task["worktree_stopped"], [f"{os.path.basename(sys.executable)[:15]} (pid {p.pid})"])
+        self.assertEqual(self.task["worktree_stopped"], [f"{name} (pid {p.pid})"])
         self.assertNotIn("task/1", subprocess.run(["git", "-C", self.main, "branch"], capture_output=True, text=True).stdout)
 
     @unittest.skipUnless(os.path.isdir("/proc/self"), "reads /proc")
@@ -10986,7 +10988,7 @@ class ParallelCollisions(unittest.TestCase):
         self.start = self.git(self.main, "rev-parse", "HEAD")
         self.store = Store([])
         self.store.loc["folder"] = self.main
-        self.patch(commands, "open_store", lambda args, write=True, wait=None: self.store)
+        self.patch(commands, "open_store", lambda args, write=True, wait=None, gone=False: self.store)
         self.patch(commands, "view", lambda s, t, live=None: dict(t))
         self.patch(commands, "say", lambda *a: self.said.append(a))
         self.patch(commands, "live_agents", lambda key: [])

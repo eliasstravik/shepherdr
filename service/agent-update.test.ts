@@ -6,7 +6,7 @@ import { Conversation } from "../core/chat-log.js";
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 
 /** a hub whose machine has `claude` at `ver`; an update moves it to `to` (or fails) */
-function fakeHub(o: { ver: string; to?: string; fail?: boolean; state?: string; others?: number }) {
+function fakeHub(o: { ver: string; to?: string; fail?: boolean; state?: string; others?: number; nix?: boolean }) {
   let ver = o.ver;
   const calls: string[][] = [];
   const t = { address: "m1/t1", state: "live", created_ms: 1000, status: { app: "claude", state: o.state ?? "idle" }, foreground: { name: "claude" } };
@@ -23,7 +23,7 @@ function fakeHub(o: { ver: string; to?: string; fail?: boolean; state?: string; 
         ver = o.to ?? ver;
         return { code: 0, stdout: b64("Updated\n"), stderr: "" };
       }
-      return { code: 0, stdout: b64(`${ver} (Claude Code)\n{"autoUpdatesChannel":"latest"}`), stderr: "" };
+      return { code: 0, stdout: b64(`${ver} (Claude Code)\n${o.nix ? "@nix\n" : ""}{"autoUpdatesChannel":"latest"}`), stderr: "" };
     },
   };
   return { hub, calls };
@@ -110,6 +110,20 @@ test("a chat already on disk's version but running an old one restarts without a
   const r = await u.update("m1/t1", { kind: "claude", conv: { meta: { version: "2.1.1", versionAt: 5000 } } });
   expect(revived).toBe(true);
   expect(r.version).toBe("2.1.5");
+});
+
+test("from Nix: never its own updater, only a restart onto what Nix installed (#1708)", async () => {
+  const { hub, calls } = fakeHub({ ver: "2.1.5", nix: true });
+  let revived = 0;
+  const u = new Updates(hub, async () => { revived++; return "m1/t2"; });
+  const old = { version: "2.1.1", versionAt: 5000 }, now = { version: "2.1.5", versionAt: 5000 }, t = hub.terminals.get("m1/t1");
+  u.available("claude", t, old, "m1");
+  await Bun.sleep(10);
+  expect([u.available("claude", t, old, "m1"), u.available("claude", t, now, "m1")]).toEqual(["2.1.5", null]);
+  expect((await u.update("m1/t1", { kind: "claude", conv: { meta: old } })).version).toBe("2.1.5");
+  await expect(u.update("m1/t1", { kind: "claude", conv: { meta: now } })).rejects.toThrow("comes from Nix");
+  expect(revived).toBe(1);
+  expect(calls.some((a) => a.slice(4).join(" ") === "claude update")).toBe(false);
 });
 
 test("a busy agent is asked to finish first", async () => {

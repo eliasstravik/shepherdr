@@ -9,7 +9,7 @@
 // A hub whose machine.exec runs here with HOME a throwaway: its Codex stand-in names the models, its templates folder
 // holds the Assistant's, and PATH has stand-in CLIs. hc is a script that records what it was asked to run.
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, utimesSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, utimesSync, existsSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agents } from "./agents.ts";
@@ -24,6 +24,8 @@ const home = mkdtempSync(join(tmpdir(), "shep-fresh-")), bin = join(home, "bin")
 mkdirSync(bin); mkdirSync(tpl, { recursive: true }); mkdirSync(join(home, ".codex"));
 writeFileSync(join(tpl, "assistant.md"), "---\nname: assistant\ndescription: The Assistant\ncommand: claude\n---\nYou are the Assistant.\n");
 for (const c of ["claude", "codex"]) { writeFileSync(join(bin, c), "#!/bin/sh\n"); chmodSync(join(bin, c), 0o755); }
+// the tools the commands use, where /usr/bin doesn't show them (NixOS, #1800)
+for (const c of ["cat", "head"]) symlinkSync(Bun.which(c)!, join(bin, c));
 // Codex's models come from OpenAI's published list (core/agents.js): Shepherdr never asks Codex's App Server.
 const appServer = join(home, "app-server-called");
 writeFileSync(join(bin, "codex"), `#!/bin/sh\n[ "$1" = app-server ] && touch "${appServer}"\nexit 1\n`, { mode: 0o755 });

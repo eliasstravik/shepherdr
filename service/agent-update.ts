@@ -17,17 +17,19 @@ export class Updates {
   /** told when a check found something new (the chats say it again) */
   onChange: (() => void) | null = null;
 
-  private installed = new Map<string, Seen<{ version: string | null; channel: string }>>();
+  private installed = new Map<string, Seen<{ version: string | null; channel: string; nix: boolean }>>();
   private latest = new Map<string, Seen<string>>();
   /** chats being updated now: no second tap starts another */
   private busy = new Set<string>();
 
-  /** what is installed on a machine, and the channel it updates from */
+  /** what is installed on a machine, and the channel it updates from. nix: it lives in the Nix store, where only Nix
+   *  updates it (#1708: Claude Code's own update put a build there that NixOS can't run). No version when it doesn't run. */
   private async readInstalled(kind: string, machine: string | null) {
     const u = UPDATERS[kind];
-    const r = await sh(this.hub, `${AGENT_PATH} "$1" --version 2>/dev/null; echo; cat "$HOME/.claude/settings.json" 2>/dev/null`, ["update", u.update[0]], machine);
+    const r = await sh(this.hub, `${AGENT_PATH} "$1" --version 2>/dev/null; echo; case "$(readlink -f "$(command -v "$1")" 2>/dev/null)" in /nix/store/*) echo @nix;; esac; cat "$HOME/.claude/settings.json" 2>/dev/null`, ["update", u.update[0]], machine);
     const [first, ...rest] = r.stdout.split("\n");
-    return { version: r.code === 0 ? versionOf(first) : null, channel: channelOf(kind, rest.join("\n")) };
+    const nix = rest.some((l) => l === "@nix");
+    return { version: r.code === 0 ? versionOf(first) : null, channel: channelOf(kind, rest.filter((l) => l !== "@nix").join("\n")), nix };
   }
 
   /** the newest version on npm for a package and tag (the same everywhere, so read here) */
@@ -58,6 +60,8 @@ export class Updates {
     if (!u || !t || t.state !== "live") return null;
     const inst = this.kept(this.installed, `${machine ?? ""}|${kind}`, TEN_MIN, () => this.readInstalled(kind, machine));
     if (!inst) return null;
+    // Nix's: only a restart onto the version already there
+    if (inst.nix) return updateTo(runningVersion(meta, t.created_ms, inst.version), inst.version);
     const latest = this.kept(this.latest, `${u.pkg}@${inst.channel}`, HOUR, () => this.readLatest(u.pkg, inst.channel));
     return updateTo(runningVersion(meta, t.created_ms, inst.version), latest);
   }
@@ -80,8 +84,9 @@ export class Updates {
     try {
       const before = await this.readInstalled(kind, machine);
       const running = runningVersion(reader?.conv?.meta, t.created_ms, before.version);
+      if (before.nix && !newer(before.version, running)) throw new Error(`${u.name} comes from Nix on that machine: update it there, then this chat only needs a restart.`);
       // the CLI's own update (its installer, npm or Homebrew, as it was installed); a few minutes at most
-      const r = await exec(this.hub, ["sh", "-c", `${AGENT_PATH} "$@" 2>&1`, "update", ...u.update], machine, 300).catch((e) => ({ code: 1, stdout: String(e?.message ?? e), stderr: "" }));
+      const r = before.nix ? { code: 0, stdout: "", stderr: "" } : await exec(this.hub, ["sh", "-c", `${AGENT_PATH} "$@" 2>&1`, "update", ...u.update], machine, 300).catch((e) => ({ code: 1, stdout: String(e?.message ?? e), stderr: "" }));
       const after = await this.readInstalled(kind, machine);
       this.installed.set(`${machine ?? ""}|${kind}`, { at: Date.now(), value: after });
       if (!after.version || !newer(after.version, running)) {

@@ -36,6 +36,9 @@ test("the page on screen the person used last opens it", () => {
   for (const p of [laptop, phone, hidden]) (live as any).pages.add(p.ws);
   expect(live.show("how-to-group-tasks-fa0a")).toBe(true);
   expect(phone.sent.map((t) => JSON.parse(t))).toEqual([{ type: "show", artifact: "how-to-group-tasks-fa0a" }]);
+  // whose it is goes along, so a page showing something else only says it (#1767)
+  live.show("x-1", "HAT-1/worker");
+  expect(JSON.parse(phone.sent[1]!)).toEqual({ type: "show", artifact: "x-1", chat: "HAT-1/worker" });
   expect(laptop.sent).toEqual([]);
   expect(hidden.sent).toEqual([]);
 });
