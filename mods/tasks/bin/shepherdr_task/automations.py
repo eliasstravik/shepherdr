@@ -641,7 +641,7 @@ def fire(s, a, why, brief=None):
             t["queue"] = {"argv": argv, "space": space, "parent": parent}
             run_rec["queued"] = reason
         else:
-            begin(s, t, argv, space, parent)
+            begin(s, t, argv, space, parent, let_go=False)  # in a loop over this list's schedules
         a.pop("last_error", None)
     except Fail as e:
         run_rec["error"] = str(e)

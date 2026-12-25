@@ -767,8 +767,8 @@ class CarryOver(unittest.TestCase):
     def test_an_agent_with_3_1s_labels_is_found(self):
         """#1730: a machine that only runs tasks kept herdr.* labels; the Herdr app's own terminals aren't Shepherdr's."""
         old = {"state": "live", "status": {"state": "idle"}, "foreground": {"name": "claude"}, "argv": ["claude"]}
-        self.terms[self.co.OLD_SESSION] = {"t1": {**old, "address": "t1", "labels": {"herdr.task": "app#4", "herdr.agent": "claude"}},
-                                           "t2": {**old, "address": "t2", "labels": {"herdr.space": "sp1"}}}
+        self.terms[self.co.OLD_SESSION] = {"t1": {**old, "address": "t1", "labels": {"herdr.task": "app#4", "herdr.agent": "claude"}},  # old name on purpose
+                                           "t2": {**old, "address": "t2", "labels": {"herdr.space": "sp1"}}}  # old name on purpose
         out = self.co.carry_over(dry=True, agents_only=True)
         self.assertEqual([x["address"] for x in out["agents"]], ["t1"])
         self.assertIn("task #4", out["agents"][0]["name"])

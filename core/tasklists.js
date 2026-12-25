@@ -126,14 +126,18 @@ export function panelLists(stdout, files = new Map()) {
 // python3 there it is READ_LISTS, whole.
 // exec("sh", ["-c", READ_CHANGES, ...changesArgs(files)], { on }); changedLists(stdout, files) -> { lists, files, stale }.
 const CHANGES_DROP = ["agents_md", "brief_review", "pr_note"];
-const CHANGES_PY = `import hashlib, json, os, stat, sys
+// a first read of a busy machine's lists can pass the 8 MiB herdr-core hands back from another machine, and a cut one
+// showed no tasks at all: past this it comes packed (task text packs to a fifth or less)
+export const PACK_FROM = 1024 * 1024;
+const unpack = (out) => (out.startsWith("@@z\n") ? new TextDecoder().decode(Bun.inflateSync(Buffer.from(out.slice(4).trim(), "base64"), { windowBits: 15 })) : out);
+const CHANGES_PY = `import base64, hashlib, io, json, os, stat, sys, zlib
 known = {}
 for a in sys.argv[1:]:
     p = a.split("\\t")
     if len(p) == 3:
         known[p[0]] = (p[1], set(p[2].split(",")) if p[2] else set())
 drop = set(${JSON.stringify(CHANGES_DROP)})
-out = sys.stdout.buffer
+out = io.BytesIO()
 for n in sorted(os.listdir(".")):
     if not n.endswith(".json"):
         continue
@@ -162,6 +166,10 @@ for n in sorted(os.listdir(".")):
     except (OSError, ValueError):
         continue
     out.write((n + "\\t" + stamp + "\\n" + body + "\\n@@shepherdr-task-list@@\\n").encode("utf-8", "replace"))
+all_ = out.getvalue()
+if len(all_) > ${PACK_FROM}:
+    all_ = b"@@z\\n" + base64.b64encode(zlib.compress(all_, 6))
+sys.stdout.buffer.write(all_)
 `;
 export const READ_CHANGES = SH + 'cd "${SHEPHERDR_TASK_STORE:-$SHEP_TASKS}" 2>/dev/null || exit 0; p=$1; shift; if command -v python3 >/dev/null 2>&1; then exec python3 -c "$p" "$@"; fi; for f in *.json .*.json; do [ -f "$f" ] && printf "%s\\n" "$f" && cat "$f" && printf "\\n@@shepherdr-task-list@@\\n"; done; true';
 
@@ -173,7 +181,7 @@ export const changesArgs = (files) => ["sh", CHANGES_PY, ...[...(files ?? new Ma
 export function changedLists(stdout, files = new Map()) {
   const next = new Map();
   let stale = false;
-  for (const x of (stdout ?? "").split("\n@@shepherdr-task-list@@\n")) {
+  for (const x of unpack(stdout ?? "").split("\n@@shepherdr-task-list@@\n")) {
     if (!x.trim()) continue;
     const nl = x.indexOf("\n");
     if (nl < 0) continue;

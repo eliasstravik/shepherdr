@@ -466,8 +466,9 @@ def cmd_show(args):
     say(args, v, "\n".join(text))
 
 
-def begin(s, t, argv, space, parent=None):
-    """Starts the task's first agent. Returns its record."""
+def begin(s, t, argv, space, parent=None, let_go=True):
+    """Starts the task's first agent. Returns its record. let_go: other commands can use the list while its worktree is
+    made (launch.folder_for); `starting` keeps them from starting it a second time meanwhile."""
     reviewer_pick(s, t, space)
     t["state"], t["started"] = "running", now()
     # Its brief teaches `reviewed`: ready waits for a review of its final commit (review_refusal).
@@ -477,7 +478,14 @@ def begin(s, t, argv, space, parent=None):
     if t.get("mode") == "worktree" and not t.get("worktree") and not worktrees_on(s, space):
         t["mode"] = "here"
     had = bool(t.get("mode") == "worktree" and t.get("worktree") and os.path.isdir(t["worktree"]))
-    folder_for(s, t)
+    t["starting"] = now()
+    try:
+        folder_for(s, t, let_go=let_go)
+    finally:
+        t.pop("starting", None)
+    if let_go and (t["state"] != "running" or not any(x is t for x in s.data["tasks"])):
+        s.dirty = True
+        raise Fail(f"{s.name(t)} was changed while its folder was being made, so its agent wasn't started.")
     # Settings > Tasks > Before the agent starts: run first in a new worktree, in the agent's terminal (launch.py).
     setup = setup_for(s, t, space, had)
     if t.get("mode") != "worktree" and s.loc["kind"] == "repo":
@@ -527,6 +535,8 @@ STARTING_MS = 120000
 
 def just_started(t):
     """The agent its queue or a start launched moments ago, while it is Working: its record, or None."""
+    if t.get("state") == "running" and now() - (t.get("starting") or 0) < STARTING_MS:
+        return {"address": "its folder is still being made"}
     fresh = [a for a in t.get("agents") or [] if now() - (a.get("at") or 0) < STARTING_MS and not a.get("ended")]
     return fresh[-1] if t.get("state") == "running" and fresh else None
 

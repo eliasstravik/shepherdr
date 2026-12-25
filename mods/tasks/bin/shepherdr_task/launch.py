@@ -4,6 +4,7 @@ The launch allow-list ("an agent's own shepherdr-task commands never ask": OWN, 
 cmd_allow) is the one place an agent's launch is given commands it may run without asking; allow
 another command (shepherdr-secret's, say) there."""
 
+import contextlib
 import json
 import os
 import re
@@ -891,7 +892,11 @@ def branch_for(s, task):
     return name
 
 
-def folder_for(s, task):
+def folder_for(s, task, let_go=False):
+    """The folder its agent works in, its worktree made first. let_go: the task list's lock let go around the slow git
+    work (a fetch, a big repo's checkout: #1836), for a caller that holds no loop over the list (Store.released())."""
+    from .github import released
+    slow = (lambda: released(s)) if let_go else contextlib.nullcontext
     if task.get("mode") != "worktree":
         return s.loc["folder"]
     if task.get("worktree") and os.path.isdir(task["worktree"]):
@@ -934,7 +939,8 @@ def folder_for(s, task):
     elif taken:
         # --pr (#1155): a pull request already open: its worktree starts from that pull request's branch.
         remote = remote_of(main)
-        ok, _, err = git(main, "fetch", "--quiet", "--no-tags", remote, f"+refs/heads/{taken}:refs/remotes/{remote}/{taken}")
+        with slow():
+            ok, _, err = git(main, "fetch", "--quiet", "--no-tags", remote, f"+refs/heads/{taken}:refs/remotes/{remote}/{taken}")
         if not ok:
             raise Fail(f"Couldn't fetch {taken}, pull request #{task['pr']['number']}'s branch: {err}")
         ref = f"refs/remotes/{remote}/{taken}"
@@ -943,8 +949,10 @@ def folder_for(s, task):
     else:
         # From the base's latest (fetched first); a detached folder (base is a commit) from HEAD.
         branchy = git(main, "show-ref", "--verify", "--quiet", f"refs/heads/{base}")[0]
-        add = ["worktree", "add", "--no-track", "-b", branch, path, fresh_start(main, base) if branchy else (own or "HEAD")]
-    ok, _, err = git(main, *add)
+        with slow():
+            add = ["worktree", "add", "--no-track", "-b", branch, path, fresh_start(main, base) if branchy else (own or "HEAD")]
+    with slow():
+        ok, _, err = git(main, *add)
     if not ok:
         raise Fail(err or "git worktree add failed")
     # Where the branch starts: work past it that turns up in the base branch means merged.

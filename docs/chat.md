@@ -47,7 +47,7 @@ For more than a line or two, your own terminal is the better place: the space's 
 | Keys | What they do |
 | --- | --- |
 | Enter | Send |
-| Shift+Enter | A new line |
+| Shift+Enter | A new line. A phone's keyboard has none: turn off Settings › General › Enter sends the message, and Enter adds a line there |
 | Ctrl+Enter (⌘+Enter) | Send, held until the agent's turn ends |
 | Ctrl+K (⌘+K) | Search spaces, tasks and artifacts |
 | Ctrl+` | Open or close your own terminal under the chat |

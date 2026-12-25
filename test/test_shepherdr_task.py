@@ -4041,7 +4041,7 @@ class Scheduled(unittest.TestCase):
                         "--allow-empty", "-m", "base"], check=True)
         self.started, self.clock = [], None
 
-        def begin(s, t, argv, space, parent=None):
+        def begin(s, t, argv, space, parent=None, let_go=True):
             t["state"], t["started"] = "running", 1
             for k in ("queue", "queued_at", "held", "scheduled_for"):
                 t.pop(k, None)
@@ -5090,7 +5090,7 @@ class AutomationFromAnotherMachine(unittest.TestCase):
                 return real_run([sys.executable, "-c", b, BIN, os.path.join(BIN, "shepherdr-task"), *rest], env=self.b_env, **kw)
             return real_run(argv, **kw)
 
-        def begin(s, t, argv, space, parent=None):
+        def begin(s, t, argv, space, parent=None, let_go=True):
             t["state"], t["started"] = "running", 1
             self.started.append({"ref": s.ref(t), "prompt": t["prompt"]})
 
@@ -7569,7 +7569,7 @@ class DoubleStart(unittest.TestCase):
         import time
         from unittest import mock
 
-        def begin(s, t, argv, space, parent=None):
+        def begin(s, t, argv, space, parent=None, let_go=True):
             t["state"], t["started"] = "running", 1
             for k in ("queue", "queued_at", "held", "scheduled_for"):
                 t.pop(k, None)
@@ -10706,7 +10706,7 @@ class Schedules32(unittest.TestCase):
         import shepherdr_task.automations as au
         self.mock, self.au = mock, au
 
-        def begin(s, t, argv, space, parent=None):
+        def begin(s, t, argv, space, parent=None, let_go=True):
             t["state"], t["started"] = "running", 1
             s.dirty = True
             self.started.append((s.ref(t), argv, space, parent))

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PANEL_WARN, READ_CHANGES, READ_LISTS, READ_PANEL, SLIM_CUT, changedLists, changesArgs, panelArgs, panelLists } from "./tasklists.js";
+import { PACK_FROM, PANEL_WARN, READ_CHANGES, READ_LISTS, READ_PANEL, SLIM_CUT, changedLists, changesArgs, panelArgs, panelLists } from "./tasklists.js";
 
 // #1175: the panels read every list through one exec, which Herdr cuts at 8 MiB (and the window's runtime gave up on
 // a 6 MiB string): a busy list of archived tasks with their whole prompts left the Tasks panel empty, saying nothing.
@@ -105,7 +105,7 @@ test("the service's read: an unchanged list is one line, a changed one sends onl
   writeFileSync(join(dir, "busy.json"), JSON.stringify(next));
   utimesSync(join(dir, "busy.json"), new Date(), new Date(Date.now() + 5000));
   const out3 = readChanges(h, first.files);
-  expect(out3.length).toBeLessThan(out1.length / 20);
+  expect(out3.length).toBeLessThan(JSON.stringify(busy).length / 20);
   const third = changedLists(out3, first.files);
   const { agents_md: _, ...want } = next.tasks[290];
   expect(third.lists[0].tasks[290]).toEqual(want);
@@ -126,4 +126,14 @@ test("the service's read: a hash it doesn't have says read again; without python
   const plain = changedLists(readChanges(h, first.files, bin), first.files);
   expect(plain.stale).toBe(false);
   expect(plain.lists.map((l) => l.tasks.map((t) => t.title))).toEqual([["one", "2"]]);
+});
+
+test("a read too big for another machine's link comes packed, and unpacks to the same lists", () => {
+  const { h, dir } = home();
+  const tasks = Array.from({ length: 1500 }, (_, i) => ({ id: i + 1, title: `Täsk ${i}`, prompt: `Do step ${i} of the plan, then say what changed. `.repeat(150) }));
+  writeFileSync(join(dir, "big.json"), JSON.stringify({ folder: "/big", tasks }));
+  const out = readChanges(h);
+  expect(JSON.stringify(tasks).length).toBeGreaterThan(8 * 1024 * 1024);
+  expect(out.length).toBeLessThan(PACK_FROM * 2);
+  expect(changedLists(out).lists[0].tasks).toEqual(tasks);
 });

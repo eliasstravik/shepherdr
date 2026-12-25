@@ -231,10 +231,11 @@ def hc_json_in(session, *args):
 
 
 def modern_labels(k):
-    """k with 3.1's names on its labels read as today's (herdr.task → shepherdr.task). Only Shepherdr's own agents: the
+    """k with 3.1's names on its labels read as today's shepherdr. ones. Only Shepherdr's own agents: the
     Herdr app's terminals in that session keep theirs. #1730: a machine that only runs tasks never had them renamed."""
     lb = k.get("labels") or {}
-    if not (lb.get("herdr.task") or lb.get("herdr.role") == "coordinator") or lb.get("shepherdr.task") or lb.get("shepherdr.role"):
+    ours = lb.get("herdr.task") or lb.get("herdr.role") == "coordinator"  # old name on purpose
+    if not ours or lb.get("shepherdr.task") or lb.get("shepherdr.role"):
         return k
     return {**k, "labels": {(f"shepherdr.{n[6:]}" if n.startswith("herdr.") else n): v for n, v in lb.items()}}
 

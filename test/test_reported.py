@@ -4,6 +4,7 @@ import os
 import sys
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_shepherdr_task as T  # noqa: E402
@@ -660,6 +661,72 @@ class AnAgentThatNeverStarted(unittest.TestCase):
         for young, want in ((True, None), (False, ("error", agents.NOT_STARTED))):
             with mock.patch.object(tick, "starting", lambda t: young), mock.patch.object(tick, "held_ask", lambda a: True):
                 self.assertEqual(tick.stopped_now(None, {}, [k]), want)
+
+
+class StartingLetsTheListGo(unittest.TestCase):
+    """#1836, #1831: a start held the whole list while it fetched and checked out a worktree: every other command waited."""
+    run_cmd, add, task = T.Scheduled.run_cmd, T.Scheduled.add, T.Scheduled.task
+
+    def setUp(self):
+        import shepherdr_task.commands as commands
+        real = commands.begin
+        T.Scheduled.setUp(self)
+        import shepherdr_task.launch as launch
+        self.launch, self.launched = launch, []
+
+        def launch_it(s, t, argv, *a, **k):
+            self.launched.append(s.ref(t))
+            t.setdefault("agents", []).append({"address": "t9", "agent": "claude", "at": int(time.time() * 1000)})
+            return t["agents"][-1]
+        for mod, name, new in ((commands, "begin", real), (commands, "launch", launch_it), (commands, "brief", lambda *a, **k: ""),
+                               (launch, "WORKTREES", os.path.join(self.tmp, "worktrees")), (commands, "worktrees_on", lambda *a: True), (commands, "parent_for", lambda *a: None)):
+            p = mock.patch.object(mod, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def during_checkout(self, do):
+        """Runs `do` while the start's `git worktree add` runs."""
+        git = self.launch.git
+
+        def slow(cwd, *args, **k):
+            if args[:2] == ("worktree", "add"):
+                do()
+            return git(cwd, *args, **k)
+        p = mock.patch.object(self.launch, "git", slow)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def other(self, change):
+        with self.store_mod.Store(self.store_mod.locate(self.folder)) as s:
+            change(s)
+            s.dirty = True
+
+    def start(self):
+        self.add("First")
+        self.run_cmd(self.commands.cmd_start, id="1", worktree=True)
+
+    def test_another_command_goes_in_meanwhile_and_no_second_agent_starts(self):
+        seen = []
+
+        def meanwhile():
+            self.other(lambda s: s.data.update(marked=True))
+            try:
+                self.run_cmd(self.commands.cmd_start, id="1")
+            except self.Fail as e:
+                seen.append(str(e))
+        self.during_checkout(meanwhile)
+        self.start()
+        self.assertIn("already running", seen[0])
+        t = self.task(1)
+        self.assertEqual((self.launched, t["state"], "starting" in t, os.path.isdir(t["worktree"])), (["APP-1"], "running", False, True))
+        with self.store_mod.Store(self.store_mod.locate(self.folder)) as s:
+            self.assertTrue(s.data["marked"])
+
+    def test_a_task_removed_meanwhile_gets_no_agent(self):
+        self.during_checkout(lambda: self.other(lambda s: s.data["tasks"].clear()))
+        with self.assertRaisesRegex(self.Fail, "changed while"):
+            self.start()
+        self.assertEqual(self.launched, [])
 
 
 if __name__ == "__main__":
