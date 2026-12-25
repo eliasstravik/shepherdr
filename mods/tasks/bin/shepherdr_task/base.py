@@ -308,7 +308,7 @@ def git(cwd, *args):
 
 def repo_of(url):
     """GitHub's "owner/name" in a remote's URL (https or ssh), else None."""
-    m = re.search(r"(?:^|[@/])github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$", url, re.I)
+    m = re.search(r"(?:^|[@/])(?:ssh\.)?github\.com(?::443)?[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$", url, re.I)
     return m[1] if m else None
 
 
