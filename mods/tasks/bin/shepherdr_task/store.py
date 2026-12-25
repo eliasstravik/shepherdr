@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 
 from . import analytics
-from .base import beside_store, Fail, git, hc_json, HOME, LEGACY, now, run, STORE
+from .base import beside_store, Fail, git, hc_json, HOME, LEGACY, now, repo_of, run, STORE
 from .settings import settings_for
 from .agents import agent_running, live_agents, live_helpers
 from .sessions import session_of
@@ -162,9 +162,9 @@ def remote_repo(folder):
     rows = [row for row in lines if len(row) == 3 and row[-1] == "(fetch)"]
     rows.sort(key=lambda row: row[0] != "origin")
     for _, url, _ in rows:
-        m = re.search(r"(?:^|[@/])github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$", url, re.I)
-        if m:
-            return m[1]
+        repo = repo_of(url)
+        if repo:
+            return repo
     return None
 
 

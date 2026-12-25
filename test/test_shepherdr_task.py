@@ -11760,6 +11760,84 @@ class ReviewerThatNeverAnswers(unittest.TestCase):
         self.assertIn(templates.WORKER_MD_BEFORE_NOROUND, templates.OLD_WORKERS)
 
 
+class PullRequestRepo(unittest.TestCase):
+    """#1846: the pull request repo is the one the task's branch is pushed to, never the one gh would prefer (a remote
+    named "upstream"). A real git repo; gh faked."""
+
+    def setUp(self):
+        from unittest import mock
+        sys.path.insert(0, BIN)
+        from shepherdr_task import github
+        self.github = github
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        subprocess.run(["git", "init", "-q", self.dir], check=True)
+        self.store = types.SimpleNamespace(data={}, loc={"kind": "repo", "folder": self.dir}, dirty=False)
+        self.asked = []
+        for name, value in (("gh", self.gh), ("GH", sys.executable)):
+            p = mock.patch.object(github, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def gh(self, *args, cwd=None):
+        """As gh repo view: the repo named, else the one gh prefers here (the upstream remote's)."""
+        self.asked.append(args)
+        named = args[2] if len(args) > 2 and not args[2].startswith("-") else "them/shop"
+        return True, named, ""
+
+    def remote(self, *args):
+        subprocess.run(["git", "-C", self.dir, "remote", *args], check=True)
+
+    def test_origin_wins_over_upstream(self):
+        self.remote("add", "origin", "https://github.com/me/shop.git")
+        self.remote("add", "upstream", "https://github.com/them/shop.git")
+        self.assertEqual(self.github.github(self.store), "me/shop")
+
+    def test_ssh_and_https_urls(self):
+        self.remote("add", "origin", "https://github.com/me/shop")
+        for url in ("https://github.com/me/shop", "https://github.com/me/shop.git/", "git@github.com:me/shop.git",
+                    "ssh://git@github.com/me/shop.git"):
+            self.remote("set-url", "origin", url)
+            self.store.data = {}
+            self.assertEqual(self.github.github(self.store), "me/shop", url)
+
+    def test_push_url_wins_over_fetch_url(self):
+        self.remote("add", "origin", "https://github.com/them/shop.git")
+        self.remote("set-url", "--push", "origin", "git@github.com:me/shop.git")
+        self.assertEqual(self.github.github(self.store), "me/shop")
+
+    def test_kept_for_an_hour_until_the_remotes_change(self):
+        self.remote("add", "origin", "https://github.com/me/shop.git")
+        self.assertEqual(self.github.github(self.store), "me/shop")
+        self.assertEqual(self.github.github(self.store), "me/shop")
+        self.assertEqual(len(self.asked), 1)
+        self.remote("set-url", "origin", "https://github.com/other/shop.git")
+        self.assertEqual(self.github.github(self.store), "other/shop")
+
+    def test_gh_default_changed_is_asked_again(self):
+        self.remote("add", "origin", "https://git.example.com/me/shop.git")
+        self.assertEqual(self.github.github(self.store), "them/shop")
+        subprocess.run(["git", "-C", self.dir, "config", "remote.origin.gh-resolved", "base"], check=True)
+        self.github.github(self.store)
+        self.assertEqual(len(self.asked), 2)
+
+    def test_a_cache_from_before_is_asked_again(self):
+        self.remote("add", "origin", "https://github.com/me/shop.git")
+        self.store.data = {"github": {"repo": "them/shop", "at": self.github.now()}}
+        self.assertEqual(self.github.github(self.store), "me/shop")
+
+    def test_remote_not_on_github_asks_gh_as_before(self):
+        self.remote("add", "origin", "https://git.example.com/me/shop.git")
+        self.assertEqual(self.github.github(self.store), "them/shop")
+        self.assertEqual(self.asked, [("repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner")])
+
+    def test_no_token_kept_with_the_remotes(self):
+        self.remote("add", "origin", "https://x-access-token:sekrit@github.com/me/shop.git")
+        self.assertEqual(self.github.github(self.store), "me/shop")
+        self.assertNotIn("sekrit", json.dumps(self.store.data))
+
+
 if __name__ == "__main__":
     unittest.main()
 

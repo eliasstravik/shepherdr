@@ -1,12 +1,13 @@
 """GitHub and merging: pull requests, checks, and finishing a merged task."""
 
 import contextlib
+import hashlib
 import json
 import os
 import re
 import shutil
 
-from .base import Fail, GH, git, hc_json, now, run, STORE
+from .base import Fail, GH, git, hc_json, now, repo_of, run, STORE
 from .agents import agent_running, detail, live_agents, live_helpers, mid_turn_agents
 from .after_accept import start as after_accept
 
@@ -44,21 +45,29 @@ def answer(*key):
 
 
 def github(s):
-    """The repo on GitHub ("owner/name") when it has a GitHub remote and gh works there; asked
-    again after an hour. None: tasks merge locally. gh failing on a repo whose remote is on GitHub
+    """The repo on GitHub ("owner/name") when it has a GitHub remote and gh works there: the one tasks' branches are
+    pushed to (remote_of()), never the one gh prefers, a remote named "upstream" (#1846); else gh's pick. Asked again
+    after an hour, or once the remotes or gh's default change. None: tasks merge locally. gh failing on a repo whose remote is on GitHub
     (a network blip, its sign-in lapsed) is never remembered as "not on GitHub" (#988: that hour of
     None merged a task locally while its pull request stayed open): None, with why in
     github_unreachable(s)."""
     if s.loc["kind"] != "repo" or not shutil.which(GH):
         return None
+    folder = s.loc["folder"]
+    # hashed: a remote's URL may hold a token
+    remotes = git(folder, "remote", "-v")[1] + git(folder, "config", "--get-regexp", "gh-resolved$")[1]
+    remotes = hashlib.sha256(remotes.encode()).hexdigest()
     g = s.data.get("github") or {}
-    if g and now() - g.get("at", 0) < 3600000:
+    if g.get("remotes") == remotes and now() - g.get("at", 0) < 3600000:
         return g.get("repo")
-    ok, out, err = gh("repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner", cwd=s.loc["folder"])
-    if not (ok and out) and not settled(err) and on_github(s.loc["folder"]):
+    ok, url, _ = git(folder, "remote", "get-url", "--push", remote_of(folder))
+    pushed = repo_of(url) if ok else None
+    ok, out, err = gh("repo", "view", *([pushed] if pushed else []), "--json", "nameWithOwner", "-q", ".nameWithOwner",
+                      cwd=folder)
+    if not (ok and out) and not settled(err) and on_github(folder):
         s.github_error = err or "gh couldn't read the repo"
         return None
-    s.data["github"] = {"repo": out if ok and out else None, "at": now()}
+    s.data["github"] = {"repo": out if ok and out else None, "at": now(), "remotes": remotes}
     s.dirty = True
     return s.data["github"]["repo"]
 

@@ -306,6 +306,12 @@ def git(cwd, *args):
     return r.returncode == 0, r.stdout.strip(), err
 
 
+def repo_of(url):
+    """GitHub's "owner/name" in a remote's URL (https or ssh), else None."""
+    m = re.search(r"(?:^|[@/])github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$", url, re.I)
+    return m[1] if m else None
+
+
 # Claude Code keeps reporting "working" after its turn ended while background work of its own still runs, its message
 # only that work ("1 shell still running", "2 shells still running"). That is no turn: its task is at rest, a message
 # goes straight in. The same rule is Shepherdr's core/send.js BG_ONLY.
